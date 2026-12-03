@@ -52,6 +52,12 @@
                 Content="{x:Static resx:AppText.BlockMapButton}"
                 Icon="{ui:SymbolIcon Map24}" />
             <ui:Button
+                x:Name="btnVisibility"
+                Margin="0,0,8,0"
+                Click="BtnVisibility_Click"
+                Content="{x:Static resx:AppText.VisRun}"
+                ToolTip="{x:Static resx:AppText.VisRunHint}" />
+            <ui:Button
                 x:Name="btnNetCheck"
                 Margin="0,0,8,0"
                 Click="BtnNetCheck_Click"

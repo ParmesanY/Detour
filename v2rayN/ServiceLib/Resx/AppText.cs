@@ -710,6 +710,50 @@ public static class AppText
     public static string DiagSave => T("Сохранить…", "Save…");
     public static string DiagRerun => T("Повторить", "Run again");
     public static string DiagCopied => T("Отчёт скопирован", "Report copied");
+
+    public static string VisRun => T("Что видят приложения", "What apps see");
+    public static string VisRunHint => T(
+        "Проверить, по каким признакам программы на этом ПК (банки, маркетплейсы, MAX) могут заметить VPN. Только читает, ничего не меняет.",
+        "Check which signs programs on this PC (banks, marketplaces, MAX) can use to spot the VPN. Read-only, changes nothing.");
+    public static string VisRunning => T("Смотрю процессы, адаптеры, локальные порты и IP выхода…", "Looking at processes, adapters, local ports and the exit IP…");
+    public static string VisTitle => T("Что видят приложения на этом ПК", "What apps on this PC can see");
+    public static string VisIntro => T(
+        "Российские сервисы обязаны выявлять VPN. Ниже — то, что может проверить любая программа без прав администратора.",
+        "Russian services must look for VPNs. Below is what any program can check without admin rights.");
+    public static string VisProcessesNone => T("Процессов VPN не видно.", "No VPN processes visible.");
+    public static string VisProcesses => T("Видны процессы VPN: {0}.", "VPN processes visible: {0}.");
+    public static string VisProcessesFix => T(
+        "Список процессов открыт любой программе, спрятать его нельзя. Защита — пускать российские сервисы напрямую (см. ниже).",
+        "The process list is open to any program and can't be hidden. Protection: let Russian services go direct (see below).");
+    public static string VisAdaptersNone => T("VPN-адаптеров нет.", "No VPN adapters.");
+    public static string VisAdapters => T("Виден сетевой туннель: {0}.", "Tunnel adapter visible: {0}.");
+    public static string VisRoute => T("Интернет по умолчанию идёт через «{0}».", "Internet traffic goes through «{0}» by default.");
+    public static string VisAdaptersFix => T(
+        "Адаптер видят все программы, пока включён режим TUN. Российские сервисы по правилу «напрямую» всё равно идут мимо него.",
+        "Every program sees the adapter while TUN is on. Russian services under a \"direct\" rule still go past it.");
+    public static string VisProxyOpen => T("Порт 127.0.0.1:{0} ({1}) — прокси без пароля: любая программа может пустить через него запрос и узнать адрес сервера.",
+        "Port 127.0.0.1:{0} ({1}) is a proxy without a password: any program can send a request through it and learn the server's address.");
+    public static string VisProxyOpenLan => T("Порт {0} ({1}) — прокси без пароля, открытый всей локальной сети.",
+        "Port {0} ({1}) is a proxy without a password, open to the whole local network.");
+    public static string VisProxyOpenFix => T(
+        "В режиме TUN Detour закрывает свой порт паролем. В режиме системного прокси пароль невозможен: Windows не передаёт его программам. Выключите «Разрешить подключения из локальной сети», если это не нужно.",
+        "In TUN mode Detour locks its port with a password. With the system proxy a password is impossible: Windows can't pass it to apps. Turn off \"Allow LAN\" if you don't need it.");
+    public static string VisProxyLocked => T("Порт {0} ({1}) — прокси под паролем.", "Port {0} ({1}) is a password-protected proxy.");
+    public static string VisPortOther => T("Порт {0} ({1}) открыт, но это не прокси без пароля.", "Port {0} ({1}) is open, but it is not an open proxy.");
+    public static string VisRuDirect => T("{0} идёт напрямую: видит ваш российский IP.", "{0} goes direct: it sees your Russian IP.");
+    public static string VisRuVpn => T("{0} идёт через VPN: видит зарубежный IP и может отказать.", "{0} goes through the VPN: it sees a foreign IP and may refuse.");
+    public static string VisRuVpnFix => T("Добавьте правило «@russia напрямую» (есть в наборе по умолчанию).",
+        "Add the rule \"@russia direct\" (it is in the default set).");
+    public static string VisTimeZoneOk => T("Часовой пояс ({0}) не спорит с IP выхода ({1}).", "Time zone ({0}) matches the exit IP ({1}).");
+    public static string VisTimeZoneMismatch => T("Часовой пояс российский ({0}), а сайты через VPN видят IP из страны «{1}».",
+        "The time zone is Russian ({0}), but sites through the VPN see an IP from {1}.");
+    public static string VisTimeZoneFix => T(
+        "Так видят только сайты, идущие через VPN; российским это не важно, если они идут напрямую. Менять часовой пояс Windows не нужно.",
+        "Only sites going through the VPN see this; it doesn't matter for Russian ones if they go direct. No need to change the Windows time zone.");
+    public static string VisExitUnknown => T("IP выхода узнать не удалось: часовой пояс не сравнивал.", "Couldn't get the exit IP: time zone not compared.");
+    public static string VisSummaryOk => T("Итог: явных утечек нет. Сам факт VPN на ПК скрыть нельзя, но российские сервисы видят обычное подключение.",
+        "Summary: no obvious leaks. The VPN itself can't be hidden on a PC, but Russian services see an ordinary connection.");
+    public static string VisSummaryWarn => T("Итог: стоит исправить пунктов: {0} (помечены [!]).", "Summary: {0} item(s) worth fixing (marked [!]).");
     public static string SubInfoTitle => T("Подписка: ", "Subscription: ");
     public static string SubInfoTraffic => T("{0} из {1}", "{0} of {1}");
     public static string SubInfoUsed => T("израсходовано {0}", "{0} used");

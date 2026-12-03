@@ -1434,7 +1434,7 @@ public sealed partial class V2rayRuntime(
             return null;
         }
 
-        return new WebProxy($"socks5://{Global.Loopback}:{port}");
+        return LocalProxyGuard.LocalProxy(port);
     }
 
     internal static async Task<bool> IsProjectedListenerUnavailableAsync(

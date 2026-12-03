@@ -445,7 +445,7 @@ public class DownloadService : IDisposable
             return null;
         }
 
-        return new WebProxy($"socks5://{Global.Loopback}:{port}");
+        return LocalProxyGuard.LocalProxy(port);
     }
 
     /// <summary>

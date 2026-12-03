@@ -1737,6 +1737,16 @@ public static class ConfigHandler
                 Port = detectedPort,
             };
         }
+
+        // Detour: the custom Xray config's local ports get locked behind the TUN pre-core
+        // (CoreConfigHandler.LockCustomLocalPorts); the pre-core logs in with the session credentials.
+        if (itemSocks is { CoreType: ECoreType.sing_box }
+            && node.ConfigType == EConfigType.Custom
+            && node.CoreType is null or ECoreType.Xray
+            && LocalProxyGuard.ShouldProtect(config, config.TunModeItem.EnableTun))
+        {
+            (itemSocks.Username, itemSocks.Password) = LocalProxyGuard.SessionCredentials;
+        }
         return itemSocks;
     }
 

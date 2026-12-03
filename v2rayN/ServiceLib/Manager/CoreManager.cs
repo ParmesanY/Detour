@@ -100,6 +100,17 @@ public class CoreManager
             await UpdateFunc(true, result.Msg);
             return;
         }
+        // Behind the TUN pre-core nothing but the pre-core needs a custom config's local ports: lock them
+        // with the session credentials the pre-core logs in with (open, any program can learn the server).
+        if (node.ConfigType == EConfigType.Custom && preContext?.Node is { Username.Length: > 0 })
+        {
+            var json = await File.ReadAllTextAsync(fileName);
+            var locked = LocalProxyGuard.LockCustomInbounds(json);
+            if (!ReferenceEquals(locked, json))
+            {
+                await File.WriteAllTextAsync(fileName, locked);
+            }
+        }
 
         await UpdateFunc(false, $"{node.GetSummary()}");
         await UpdateFunc(false, $"{Utils.GetRuntimeInfo()}");

@@ -14,6 +14,7 @@ public partial class DiagnosticsWindow : Window
         Closed += (_, _) => _cts?.Cancel();
         btnRerun.Click += async (_, _) => await RunAsync();
         btnNetCheck.Click += async (_, _) => await NetCheckAsync();
+        btnVisibility.Click += async (_, _) => await VisibilityAsync();
         btnCopy.Click += async (_, _) =>
         {
             await AvaUtils.SetClipboardData(this, txtReport.Text ?? string.Empty);
@@ -81,9 +82,33 @@ public partial class DiagnosticsWindow : Window
         }
     }
 
+    private async Task VisibilityAsync()
+    {
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        SetBusy(true);
+        txtReport.Text = AppText.VisRunning;
+        try
+        {
+            var token = _cts.Token;
+            txtReport.Text = await Task.Run(() => VpnVisibilityReport.BuildAsync(AppManager.Instance.Config, token), token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            txtReport.Text = ex.ToString();
+        }
+        finally
+        {
+            SetBusy(false);
+        }
+    }
+
     private void SetBusy(bool busy)
     {
         progress.IsVisible = busy;
-        btnNetCheck.IsEnabled = btnRerun.IsEnabled = btnCopy.IsEnabled = btnSave.IsEnabled = !busy;
+        btnVisibility.IsEnabled = btnNetCheck.IsEnabled = btnRerun.IsEnabled = btnCopy.IsEnabled = btnSave.IsEnabled = !busy;
     }
 }

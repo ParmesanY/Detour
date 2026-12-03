@@ -113,7 +113,7 @@ public static partial class DiagnosticsReport
         }
 
         await ProbePath(W, "direct / TUN (default route)", null, cancellationToken);
-        await ProbePath(W, $"local proxy socks5 127.0.0.1:{socksPort}", new WebProxy($"socks5://127.0.0.1:{socksPort}"), cancellationToken);
+        await ProbePath(W, $"local proxy socks5 127.0.0.1:{socksPort}", LocalProxyGuard.LocalProxy(socksPort), cancellationToken);
 
         W();
         W("--- core log (last 40 lines, masked)");

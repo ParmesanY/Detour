@@ -193,7 +193,7 @@ public static class SiteCheckManager
     private static SocketsHttpHandler SocksHandler(int port) => new()
     {
         UseProxy = true,
-        Proxy = new WebProxy($"socks5://{Global.Loopback}:{port}"),
+        Proxy = LocalProxyGuard.LocalProxy(port),
         AllowAutoRedirect = true,
     };
 

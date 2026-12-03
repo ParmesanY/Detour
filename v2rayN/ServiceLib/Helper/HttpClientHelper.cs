@@ -95,7 +95,7 @@ public class HttpClientHelper
 
     public static SocketsHttpHandler CreateProxySocketsHttpHandler(int port)
     {
-        return CreateProxySocketsHttpHandler(new WebProxy($"socks5://{Global.Loopback}:{port}"));
+        return CreateProxySocketsHttpHandler(LocalProxyGuard.LocalProxy(port));
     }
 
     public static SocketsHttpHandler CreateProxySocketsHttpHandler(IWebProxy proxy, CookieContainer cookieContainer)

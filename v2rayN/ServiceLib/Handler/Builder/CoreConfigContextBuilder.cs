@@ -294,7 +294,12 @@ public class CoreConfigContextBuilder
             Address = Global.Loopback,
             Port = port,
             Remarks = server.Remarks,
+            // The pre-core logs in with the session credentials: then the main config's ports are locked.
+            Username = IsPreCoreNode(context.Node) ? context.Node.Username ?? string.Empty : string.Empty,
+            Password = IsPreCoreNode(context.Node) ? context.Node.Password ?? string.Empty : string.Empty,
         };
+
+        static bool IsPreCoreNode(ProfileItem n) => n.ConfigType == EConfigType.SOCKS && n.Address == Global.Loopback && n.IndexId.IsNullOrEmpty();
     }
 
     /// <summary>

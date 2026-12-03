@@ -328,7 +328,7 @@ public sealed class FailoverManager
         {
             using var handler = new SocketsHttpHandler
             {
-                Proxy = new WebProxy($"socks5://127.0.0.1:{port}"),
+                Proxy = LocalProxyGuard.LocalProxy(port),
                 UseProxy = true,
                 ConnectTimeout = TimeSpan.FromSeconds(8),
             };
@@ -381,7 +381,7 @@ public sealed class FailoverManager
             {
                 using var handler = new SocketsHttpHandler
                 {
-                    Proxy = new WebProxy($"socks5://127.0.0.1:{port}"),
+                    Proxy = LocalProxyGuard.LocalProxy(port),
                     UseProxy = true,
                     ConnectTimeout = TimeSpan.FromSeconds(8),
                 };

@@ -48,6 +48,40 @@ public static class PortOwner
         }
     }
 
+    /// <summary>Every listening IPv4 TCP socket: local address, port and owner PID (empty if not Windows).</summary>
+    public static List<(IPAddress Address, int Port, int Pid)> Listeners()
+    {
+        var list = new List<(IPAddress, int, int)>();
+        if (!Utils.IsWindows())
+        {
+            return list;
+        }
+        var size = 0;
+        GetExtendedTcpTable(IntPtr.Zero, ref size, false, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+        var buffer = Marshal.AllocHGlobal(size);
+        try
+        {
+            if (GetExtendedTcpTable(buffer, ref size, false, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0) != 0)
+            {
+                return list;
+            }
+            var count = Marshal.ReadInt32(buffer);
+            for (var i = 0; i < count; i++)
+            {
+                var row = buffer + 4 + i * 24;
+                var addr = new IPAddress(Marshal.ReadInt32(row, 4) & 0xFFFFFFFFL);
+                var raw = (uint)Marshal.ReadInt32(row, 8);
+                var localPort = (int)(((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF));
+                list.Add((addr, localPort, Marshal.ReadInt32(row, 20)));
+            }
+            return list;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
     /// <summary>"name.exe (C:\path\name.exe)" of a foreign listener; null if free or one of ours.</summary>
     public static string? ForeignListener(int port)
     {
