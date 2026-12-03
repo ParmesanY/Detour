@@ -52,6 +52,7 @@ public partial class ProfilesViewModel : MyReactiveObject
     public ReactiveCommand<RxVoid, RxVoid> RemoveServerCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> RemoveDuplicateServerCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> CopyServerCmd { get; }
+    public ReactiveCommand<RxVoid, RxVoid> ChainViaServerCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> SetDefaultServerCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> ShareServerCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> GenGroupAllServerCmd { get; }
@@ -130,6 +131,10 @@ public partial class ProfilesViewModel : MyReactiveObject
         CopyServerCmd = ReactiveCommand.CreateFromTask(async () =>
         {
             await CopyServer();
+        }, canEditRemove);
+        ChainViaServerCmd = ReactiveCommand.CreateFromTask(async () =>
+        {
+            await ChainViaServerAsync();
         }, canEditRemove);
         SetDefaultServerCmd = ReactiveCommand.CreateFromTask(async () =>
         {
@@ -557,6 +562,42 @@ public partial class ProfilesViewModel : MyReactiveObject
             await RefreshServers();
             NoticeManager.Instance.Enqueue(ResUI.OperationSuccess);
         }
+    }
+
+    /// <summary>The selected server (e.g. Proton's WireGuard) goes through another one picked in a dialog.</summary>
+    private async Task ChainViaServerAsync()
+    {
+        if (SelectedProfile?.IndexId.IsNullOrEmpty() != false
+            || await AppManager.Instance.GetProfileItem(SelectedProfile.IndexId) is not { } exit)
+        {
+            return;
+        }
+        if (ServerChain.WhyNotExit(exit) is { } notExit)
+        {
+            NoticeManager.Instance.Enqueue(notExit);
+            return;
+        }
+
+        var picker = new ProfilesSelectViewModel();
+        picker.SetConfigTypeFilter(ServerChain.NotEntry, exclude: true);
+        NoticeManager.Instance.Enqueue(string.Format(AppText.ChainPickEntry, exit.Remarks));
+        if (await AppManager.Instance.WindowDialog.ShowDialogAsync(picker) != true
+            || await picker.GetProfileItem() is not { } entry)
+        {
+            return;
+        }
+
+        // A subscription's update replaces its servers: keep the chain out of it.
+        var sub = await AppManager.Instance.GetSubItem(_config.SubIndexId);
+        var subid = sub == null || sub.Url.IsNullOrEmpty() ? _config.SubIndexId : string.Empty;
+        var (chain, error) = await ServerChain.AddAsync(_config, entry, exit, subid);
+        if (chain == null)
+        {
+            NoticeManager.Instance.Enqueue(error ?? ResUI.OperationFailed);
+            return;
+        }
+        await RefreshServers();
+        NoticeManager.Instance.Enqueue(string.Format(subid.IsNullOrEmpty() && _config.SubIndexId.IsNotEmpty() ? AppText.ChainAddedAll : AppText.ChainAdded, chain.Remarks));
     }
 
     public async Task SetDefaultServer()

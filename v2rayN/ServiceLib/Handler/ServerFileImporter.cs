@@ -98,7 +98,7 @@ public static class ServerFileImporter
                 }
                 await ConfigHandler.SaveConfig(config);
                 var msg = string.Format(AppText.ImportAdded, added, Path.GetFileName(path));
-                return new(added, HasAmneziaFields(content) ? msg + " " + AppText.ImportAmneziaNote : msg);
+                return new(added, msg + " " + (HasAmneziaFields(content) ? AppText.ImportAmneziaNote : AppText.ImportWireGuardNote));
             }
 
             case EKind.XrayJson:

@@ -123,6 +123,10 @@
                             InputGesture="Ctrl+D" />
                         <MenuItem x:Name="menuCopyServer" Header="{x:Static resx:ResUI.menuCopyServer}" />
                         <MenuItem
+                            x:Name="menuChainViaServer"
+                            Header="{x:Static resx:AppText.CtxChainVia}"
+                            ToolTip.Tip="{x:Static resx:AppText.CtxChainViaHint}" />
+                        <MenuItem
                             x:Name="menuRemoveServer"
                             Header="{x:Static resx:ResUI.menuRemoveServer}"
                             InputGesture="Back" />

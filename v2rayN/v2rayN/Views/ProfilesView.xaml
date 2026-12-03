@@ -217,6 +217,14 @@
                             <ui:SymbolIcon Symbol="Copy24" />
                         </MenuItem.Icon>
                     </MenuItem>
+                    <MenuItem
+                        x:Name="menuChainViaServer"
+                        Header="{x:Static resx:AppText.CtxChainVia}"
+                        ToolTip="{x:Static resx:AppText.CtxChainViaHint}">
+                        <MenuItem.Icon>
+                            <ui:SymbolIcon Symbol="Link24" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                     <MenuItem x:Name="menuMoveToGroup" Header="{x:Static resx:ResUI.menuMoveToGroup}">
                         <MenuItem.Icon>
                             <ui:SymbolIcon Symbol="FolderArrowRight24" />

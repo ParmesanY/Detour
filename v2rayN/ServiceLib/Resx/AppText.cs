@@ -465,6 +465,9 @@ public static class AppText
     public static string ImportOpenVpn => T(
         "{0}: это OpenVPN, его ядра не поддерживают. У Proton VPN и многих других сервисов можно скачать WireGuard-конфиг (.conf) — он подойдёт.",
         "{0}: OpenVPN is not supported by the cores. Proton VPN and many others offer a WireGuard config (.conf) instead.");
+    public static string ImportWireGuardNote => T(
+        "Обычный WireGuard в России блокируется: пустите его через свой сервер (правый клик → «Подключаться через сервер…»).",
+        "Plain WireGuard is blocked in Russia: send it through your own server (right click → \"Connect through a server…\").");
     public static string ImportAmneziaNote => T(
         "Это сервер AmneziaWG: при первом подключении Detour скачает для него отдельное ядро (sing-box-extended, ~36 МБ).",
         "This is an AmneziaWG server: on the first connect Detour downloads a separate core for it (sing-box-extended, ~36 MB).");
@@ -711,7 +714,24 @@ public static class AppText
     public static string DiagRerun => T("Повторить", "Run again");
     public static string DiagCopied => T("Отчёт скопирован", "Report copied");
 
-    public static string VisRun => T("Что видят приложения", "What apps see");
+    public static string CtxChainVia => T("Подключаться через сервер…", "Connect through a server…");
+    public static string CtxChainViaHint => T(
+        "Цепочка: сначала ваш сервер, который не блокируют, внутри него — этот сервер (например, WireGuard от Proton VPN). Провайдер видит только первый сервер.",
+        "A chain: your unblocked server first, this server inside it (e.g. a Proton VPN WireGuard config). The ISP sees only the first server.");
+    public static string ChainPickEntry => T("Через какой сервер подключаться к «{0}»?", "Which server should carry «{0}»?");
+    public static string ChainRemarks => T("{0} через {1}", "{0} via {1}");
+    public static string ChainAdded => T("Добавлена цепочка «{0}». Выберите её в списке, чтобы подключиться.", "Chain «{0}» added. Select it in the list to connect.");
+    public static string ChainAddedAll => T("Добавлена цепочка «{0}». Она в группе «Все» (обновление подписки её не удалит): выберите её там, чтобы подключиться.",
+        "Chain «{0}» added. It's in the \"All\" group (a subscription update won't remove it): select it there to connect.");
+    public static string ChainNoCustom => T("Полный JSON-конфиг нельзя поставить в цепочку: выберите обычный сервер.", "A full JSON config can't be part of a chain: pick an ordinary server.");
+    public static string ChainNoGroup => T("Группу или цепочку нельзя пустить через другой сервер.", "A group or a chain can't go through another server.");
+    public static string ChainNoAmnezia => T("AmneziaWG в цепочке пока не поддерживается. Внутри вашего сервера маскировка не нужна: возьмите у сервиса обычный WireGuard-конфиг.",
+        "AmneziaWG isn't supported in a chain yet. Inside your server no disguise is needed: get a plain WireGuard config from the service.");
+    public static string ChainSameServer => T("Сервер не может идти через самого себя.", "A server can't go through itself.");
+    public static string ChainBadEntry => T("«{0}» не подходит как первый сервер: нужен сервер, который передаёт UDP (VLESS, Trojan, Shadowsocks, Hysteria2 и т. п.).",
+        "«{0}» can't be the first server: it must carry UDP (VLESS, Trojan, Shadowsocks, Hysteria2 and the like).");
+
+    public static string VisRun =>T("Что видят приложения", "What apps see");
     public static string VisRunHint => T(
         "Проверить, по каким признакам программы на этом ПК (банки, маркетплейсы, MAX) могут заметить VPN. Только читает, ничего не меняет.",
         "Check which signs programs on this PC (banks, marketplaces, MAX) can use to spot the VPN. Read-only, changes nothing.");
