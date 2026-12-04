@@ -25,6 +25,9 @@ public partial class HelpView
 
     private void ShowState()
     {
+        cardInstallPf.Visibility = ProgramFilesInstall.CanOfferInstall(Utils.GetBaseDirectory())
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         if (_busy)
         {
             return;
@@ -97,5 +100,24 @@ public partial class HelpView
     private void BtnDiagnostics_Click(object sender, RoutedEventArgs e)
     {
         new DiagnosticsWindow { Owner = Window.GetWindow(this) }.Show();
+    }
+
+    private async void BtnInstallPf_Click(object sender, RoutedEventArgs e)
+    {
+        if (_busy || !OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var answer = MessageBox.Show(Window.GetWindow(this)!,
+            string.Format(AppText.InstallPfConfirm, ProgramFilesInstall.DefaultInstallDir),
+            "Detour", MessageBoxButton.OKCancel, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.OK)
+        {
+            return;
+        }
+        if (ProgramFilesInstall.LaunchElevatedInstall(Utils.GetBaseDirectory()))
+        {
+            await AppManager.Instance.AppExitAsync(true);
+        }
     }
 }

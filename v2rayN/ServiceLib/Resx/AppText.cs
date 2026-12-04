@@ -910,4 +910,25 @@ public static class AppText
         "The fallback through Cloudflare (for DC1 and DC5, which have no WebSocket) follows the general rules, usually the VPN: Cloudflare is throttled when dialled directly in Russia. " +
         "The @telegram rule no longer affects Telegram Desktop itself: it talks to the local proxy. " +
         "Calls and Telegram Web still follow the @telegram rule.");
+
+    // Program Files installation (folder permissions)
+    public static string InstallPfTitle => T("БЕЗОПАСНОСТЬ ПАПКИ", "FOLDER SECURITY");
+    public static string InstallPfDesc => T(
+        "Detour запущен из папки, в которую могут писать обычные программы. Установка в Program Files защищает файлы от подмены и включает автозапуск без окна UAC.",
+        "Detour runs from a folder regular programs can write to. Installing into Program Files protects its files from tampering and enables autorun without a UAC prompt.");
+    public static string InstallPfButton => T("Установить в Program Files", "Install to Program Files");
+    public static string InstallPfConfirm => T(
+        "Установить Detour в {0}?\n\nПрограмма скопирует файлы, закроет права записи для обычных программ, перенесёт текущие настройки (если там их ещё нет) и создаст ярлык в меню «Пуск». Понадобятся права администратора.",
+        "Install Detour into {0}?\n\nFiles will be copied, write access locked to administrators, current settings migrated (if none are there yet), and a Start Menu shortcut created. Administrator rights are required.");
+    public static string InstallPfDone => T(
+        "Detour установлен в {0}. Права папки защищены, ярлык добавлен в меню «Пуск». Сейчас запустится установленная копия.",
+        "Detour is installed in {0}. Folder permissions are locked and a Start Menu shortcut was added. The installed copy will start now.");
+    public static string InstallPfFailed => T("Не удалось установить Detour: {0}", "Couldn't install Detour: {0}");
+    public static string UninstallPfConfirm => T(
+        "Удалить Detour из {0} вместе с настройками в этой папке?",
+        "Uninstall Detour from {0} including the settings stored in that folder?");
+    public static string UninstallPfDone => T(
+        "Detour удалён из {0}.",
+        "Detour was removed from {0}.");
+    public static string UninstallPfFailed => T("Не удалось удалить Detour: {0}", "Couldn't uninstall Detour: {0}");
 }

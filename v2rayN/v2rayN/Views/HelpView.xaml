@@ -64,6 +64,37 @@
                 </Grid>
             </ui:Card>
 
+            <ui:Card
+                x:Name="cardInstallPf"
+                Margin="0,0,0,16"
+                Padding="16,12"
+                Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                        <TextBlock
+                            FontFamily="{DynamicResource DetourMonoFont}"
+                            FontSize="11"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{x:Static resx:AppText.InstallPfTitle}" />
+                        <TextBlock
+                            Margin="0,4,0,0"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{x:Static resx:AppText.InstallPfDesc}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ui:Button
+                        x:Name="btnInstallPf"
+                        Grid.Column="1"
+                        VerticalAlignment="Center"
+                        Click="BtnInstallPf_Click"
+                        Content="{x:Static resx:AppText.InstallPfButton}" />
+                </Grid>
+            </ui:Card>
+
             <ItemsControl ItemsSource="{x:Static resx:HelpContent.Sections}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>

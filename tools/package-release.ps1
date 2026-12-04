@@ -193,6 +193,9 @@ Copy-Item (Join-Path $root 'extension') (Join-Path $app 'extension') -Recurse -F
 
 $readme = if ($isWin) { 'release-readme.txt' } else { 'release-readme-unix.txt' }
 Copy-Item (Join-Path $PSScriptRoot $readme) (Join-Path $app $(if ($isWin) { 'ПРОЧТИ.txt' } else { 'README.txt' })) -Force
+if ($isWin) {
+    Copy-Item (Join-Path $PSScriptRoot 'install-programfiles.cmd') (Join-Path $app 'Установить в Program Files.cmd') -Force
+}
 
 if ($isWin) {
     $name = if ($Version) { "Detour-$Version-win-x64.zip" } else { 'Detour-win-x64.zip' }
