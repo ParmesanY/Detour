@@ -1,7 +1,7 @@
 name: Submodules
 description: >
-  Checks out the submodules after actions/checkout (with submodules off). detour-map is a private repository the
-  job's token can't read: it comes through its read-only deploy key (secret DETOUR_MAP_KEY), which only exists for
+  Checks out the desktop submodules after actions/checkout (with submodules off). detour-map is a private repository
+  the job's token can't read: it comes through its read-only deploy key (secret DETOUR_MAP_KEY), which only exists for
   the run's few seconds in the runner's temp folder.
 inputs:
   detour-map-key:
@@ -10,7 +10,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Submodules (detour-map through its deploy key)
+    - name: Submodules (desktop only; detour-map through its deploy key)
       shell: bash
       env:
         KEY: ${{ inputs.detour-map-key }}
@@ -26,7 +26,7 @@ runs:
         # A key pasted on Windows arrives with CRLF line ends, which OpenSSH can't load.
         printf '%s\n' "$KEY" | tr -d '\r' > "$key"
         chmod 600 "$key"
-        git submodule init
+        git submodule init v2rayN/GlobalHotKeys external/detour-map
         git config submodule.external/detour-map.url git@github.com:ParmesanY/detour-map.git
         GIT_SSH_COMMAND="ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
-          git submodule update --recursive
+          git submodule update --recursive v2rayN/GlobalHotKeys external/detour-map

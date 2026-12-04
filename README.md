@@ -195,13 +195,25 @@ dotnet publish v2rayN\v2rayN\v2rayN.csproj -c Release -r win-x64 --self-containe
 Ядра (Xray, sing-box), гео-базы и zapret программа скачивает сама при первом запуске.
 Проект и пространства имён по-прежнему называются `v2rayN`, чтобы было проще забирать изменения из оригинала.
 
+## Android (`android/`)
+
+В этом же репозитории находится приложение **Detour для Android** (папка `android/`, подробнее в [android/README.md](android/README.md)):
+- ядро Xray (VLESS/Reality/XHTTP, Hysteria2, WireGuard, Trojan, VMess, Shadowsocks) без открытого локального порта;
+- встроенный **ByeDPI без root** (выборочно для YouTube/Discord/соцсетей или полностью без VPN-сервера) с автоподбором стратегии и пресетами фрагментации TLS;
+- автоматическая **пауза VPN в российских банках и Госуслугах**, самопроверка видимости VPN и диагностика ТСПУ;
+- российские пресеты приложений и маршрутов, автосмена сервера при обрыве или заморозке.
+
+APK собираются в GitHub Actions (`.github/workflows/android.yml`) и публикуются в [Releases](../../releases) под тегами `android-v*` и `android-nightly` (не затрагивая автообновление версии для ПК).
+
 ## Лицензии и благодарности
 
 Detour распространяется под **GPL-3.0** (см. [LICENSE](LICENSE)), как и v2rayN, на котором он основан.
 
 | Компонент | Автор | Лицензия |
 |---|---|---|
-| [v2rayN](https://github.com/2dust/v2rayN) — основа клиента | 2dust и участники | GPL-3.0 |
+| [v2rayN](https://github.com/2dust/v2rayN) — основа клиента для ПК | 2dust и участники | GPL-3.0 |
+| [v2rayNG](https://github.com/2dust/v2rayNG), [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite) — основа клиента для Android | 2dust и участники | GPL-3.0 / MPL-2.0 |
+| [hev-socks5-tunnel](https://github.com/heiher/hev-socks5-tunnel) — TUN-мост для Android | heiher | MIT |
 | [Xray-core](https://github.com/XTLS/Xray-core) | XTLS | MPL-2.0 |
 | [sing-box](https://github.com/SagerNet/sing-box), [sing-box-extended](https://github.com/shtorm-7/sing-box-extended) | SagerNet, shtorm-7 | GPL-3.0 |
 | [zapret](https://github.com/bol-van/zapret), [сборка Flowseal](https://github.com/Flowseal/zapret-discord-youtube) | bol-van, Flowseal | MIT |

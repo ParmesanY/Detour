@@ -1,0 +1,75 @@
+[
+  {
+    "remarks": "Bypass bittorrent",
+    "outboundTag": "direct",
+    "protocol": [
+      "bittorrent"
+    ]
+  },
+  {
+    "remarks": "Block udp443",
+    "outboundTag": "block",
+    "port": "443",
+    "network": "udp"
+  },
+  {
+    "remarks": "Direct LAN IP",
+    "outboundTag": "direct",
+    "ip": [
+      "geoip:private"
+    ]
+  },
+  {
+    "remarks": "Direct LAN domains",
+    "outboundTag": "direct",
+    "domain": [
+      "geosite:private",
+      "geosite:category-ru",
+      "domain:ru",
+      "domain:su",
+      "domain:xn--p1ai"
+    ]
+  },
+  {
+    "remarks": "Proxy blocked services (YouTube, Discord, social, media)",
+    "outboundTag": "proxy",
+    "domain": [
+      "domain:youtube.com",
+      "domain:youtu.be",
+      "domain:googlevideo.com",
+      "domain:ytimg.com",
+      "domain:ggpht.com",
+      "domain:discord.com",
+      "domain:discord.gg",
+      "domain:discordapp.com",
+      "domain:discordapp.net",
+      "domain:discord.media",
+      "domain:instagram.com",
+      "domain:cdninstagram.com",
+      "domain:facebook.com",
+      "domain:fbcdn.net",
+      "domain:x.com",
+      "domain:twitter.com",
+      "domain:twimg.com",
+      "domain:t.co",
+      "domain:spotify.com",
+      "domain:scdn.co",
+      "domain:soundcloud.com",
+      "domain:sndcdn.com",
+      "domain:linkedin.com",
+      "domain:medium.com",
+      "domain:notion.so",
+      "domain:patreon.com",
+      "domain:netflix.com",
+      "domain:nflxvideo.net",
+      "domain:rutracker.org",
+      "domain:cloudflare-dns.com",
+      "domain:dns.google"
+    ]
+  },
+  {
+    "remarks": "Direct everything else",
+    "port": "0-65535",
+    "outboundTag": "direct"
+  }
+]

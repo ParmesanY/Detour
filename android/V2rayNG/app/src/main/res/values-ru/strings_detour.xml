@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detour_pause_title">Скрыть VPN от приложений</string>
+    <string name="detour_pause_enable">Пауза VPN в банках и госприложениях</string>
+    <string name="detour_pause_summary">Пока выбранное приложение на экране, VPN полностью выключается, поэтому оно его не видит. Через ~1,5 с после выхода VPN возвращается сам. Выбранные приложения никогда не идут через VPN.</string>
+    <string name="detour_pause_access_needed">Чтобы видеть, какое приложение сейчас на экране, нужен «Доступ к истории использования». Без него выбранные приложения только обходят туннель.</string>
+    <string name="detour_pause_access_grant">Выдать доступ</string>
+    <string name="detour_pause_access_ok">Доступ выдан.</string>
+    <string name="detour_pause_apply_hint">Изменения применятся при следующем подключении.</string>
+    <string name="detour_pause_notification_title">VPN на паузе</string>
+    <string name="detour_pause_notification_text">Открыто «%1$s». Когда вы выйдете из него, VPN вернётся.</string>
+    <string name="detour_work_profile_show">Максимальная изоляция: Рабочий профиль (Shelter / Island)</string>
+    <string name="detour_work_profile_hide">Скрыть инструкцию про рабочий профиль</string>
+    <string name="detour_work_profile_guide">Для полной изоляции можно вынести банковские приложения в Рабочий профиль Android (через Shelter или Island), а Detour держать в основном профиле — или наоборот. Приложения в одном профиле не видят VPN-интерфейс другого профиля.</string>
+
+    <string name="detour_failover_title">Автосмена сервера</string>
+    <string name="detour_failover_summary">Автоматически переключаться на другой рабочий сервер из той же подписки при обрыве или заморозке.</string>
+
+    <string name="detour_check_title">Видимость VPN и диагностика</string>
+    <string name="detour_check_refresh">Проверить снова</string>
+    <string name="detour_check_subtitle">Выполняет те же проверки без root, которыми банки и госприложения определяют включённый VPN на Android.</string>
+    <string name="detour_check_verdict_ok">Признаков VPN сейчас не видно.</string>
+    <string name="detour_check_verdict_info">VPN работает, локальные порты прокси закрыты, пауза для банков готова.</string>
+    <string name="detour_check_verdict_warn">Есть пункты, которые стоит поправить, чтобы банки не видели VPN.</string>
+    <string name="detour_check_badge_ok">ОК</string>
+    <string name="detour_check_badge_info">ИНФО</string>
+    <string name="detour_check_badge_warn">РИСК</string>
+    <string name="detour_check_port_title">Локальный порт прокси (127.0.0.1)</string>
+    <string name="detour_check_port_closed">Открытых локальных портов прокси не найдено. Приложения не смогут узнать адрес сервера через localhost.</string>
+    <string name="detour_check_port_password">Локальный прокси открыт на порту %1$s с паролем.</string>
+    <string name="detour_check_port_byedpi">Встроенный ByeDPI слушает случайный локальный порт %1$d (не стандартный VPN-порт) и автоматически останавливается во время паузы для банков.</string>
+    <string name="detour_check_port_open">Открыт SOCKS-прокси без пароля на порту %1$s! Любое приложение может заметить VPN. Отключите «Локальный прокси» в Настройках.</string>
+    <string name="detour_check_transport_title">Флаг VPN системы (TRANSPORT_VPN)</string>
+    <string name="detour_check_transport_yes">Сейчас активен. Банки видят его при включённом VPN; пауза Detour автоматически снимает его, когда вы открываете банк.</string>
+    <string name="detour_check_transport_no">Сейчас не активен.</string>
+    <string name="detour_check_iface_title">Сетевой интерфейс туннеля (tun / wg)</string>
+    <string name="detour_check_iface_yes">Виден в списке интерфейсов: %1$s. Исчезает автоматически на время паузы для банков.</string>
+    <string name="detour_check_iface_no">Туннельных интерфейсов нет.</string>
+    <string name="detour_check_http_proxy_title">Системный HTTP-прокси</string>
+    <string name="detour_check_http_proxy_yes">Установлен (%1$s). Приложения видят его; отключите «Добавлять HTTP-прокси к VPN» в Настройках.</string>
+    <string name="detour_check_http_proxy_no">Не задан.</string>
+    <string name="detour_check_pause_title">Пауза VPN для банков и госприложений</string>
+    <string name="detour_check_pause_off">Выключена. Включите в разделе «Скрыть VPN от приложений», чтобы банки не видели tun0 и TRANSPORT_VPN.</string>
+    <string name="detour_check_pause_no_access">Включена, но нет «Доступа к истории использования» — банки только обходят туннель и всё равно видят TRANSPORT_VPN.</string>
+    <string name="detour_check_pause_uncovered">Установлены, но не добавлены в паузу: %1$s.</string>
+    <string name="detour_check_pause_ok">Работает с доступом к истории; под защитой %1$d известных банков и госприложений.</string>
+    <string name="detour_check_add_banks">Добавить установленные банки в паузу</string>
+    <string name="detour_check_open_pause">Открыть «Скрыть VPN от приложений»</string>
+
+    <string name="detour_dpi_title">Обход DPI (ByeDPI)</string>
+    <string name="detour_dpi_ready_title">Встроенный ByeDPI готов к работе (без root)</string>
+    <string name="detour_dpi_ready_summary">Обходит блокировки ТСПУ для YouTube, Discord и соцсетей напрямую без нагрузки на VPN-сервер — либо работает вообще без подписки и серверов.</string>
+    <string name="detour_dpi_missing_title">Модуль ByeDPI не найден в этой сборке</string>
+    <string name="detour_dpi_missing_summary">Установите релизный APK Detour, собранный с нативным модулем ByeDPI.</string>
+    <string name="detour_dpi_mode_section">Режим ByeDPI</string>
+    <string name="detour_dpi_mode_off">Выключен</string>
+    <string name="detour_dpi_mode_off_summary">Обычный режим VPN без локального обхода DPI.</string>
+    <string name="detour_dpi_mode_selective">YouTube, Discord и соцсети через ByeDPI (с VPN)</string>
+    <string name="detour_dpi_mode_selective_summary">YouTube, Discord, Instagram и X открываются напрямую через обход DPI на полной скорости; сайты РФ — напрямую; всё остальное — через VPN.</string>
+    <string name="detour_dpi_mode_standalone">Только ByeDPI (без VPN-сервера)</string>
+    <string name="detour_dpi_mode_standalone_summary">Работает даже без серверов и подписки. Российские сайты идут напрямую, зарубежные — через локальный обход DPI.</string>
+    <string name="detour_dpi_strategy_section">Стратегия ByeDPI</string>
+    <string name="detour_dpi_preset_auto">Авто (рекомендуется)</string>
+    <string name="detour_dpi_preset_yt_discord">YouTube и Discord (split + disorder)</string>
+    <string name="detour_dpi_preset_mobile">Мобильный оператор (OOB + fake TTL)</string>
+    <string name="detour_dpi_preset_tls_soft">Мягкая нарезка TLS</string>
+    <string name="detour_dpi_preset_custom">Свои аргументы</string>
+    <string name="detour_dpi_preset_custom_hint">Произвольные флаги ciadpi (адрес и порт задаются автоматически).</string>
+    <string name="detour_dpi_custom_label">Свои флаги ciadpi</string>
+    <string name="detour_dpi_auto_pick">Подобрать рабочую стратегию</string>
+    <string name="detour_dpi_testing">Проверка стратегий на вашей сети…</string>
+    <string name="detour_dpi_test_found">Выбрана самая быстрая рабочая стратегия (%1$d мс).</string>
+    <string name="detour_dpi_test_applied">Рабочая стратегия ByeDPI выбрана</string>
+    <string name="detour_dpi_test_none">Ни одна стратегия не прошла напрямую. Возможно, оператор блокирует зарубежные IP — используйте VPN-сервер.</string>
+    <string name="detour_dpi_test_fail">Нет ответа</string>
+
+    <string name="detour_frag_section">Фрагментация TLS в Xray (для VPN)</string>
+    <string name="detour_frag_summary">Делит TLS-рукопожатие VPN на части и добавляет UDP-шум, если провайдер режет или тормозит ваш VPN-сервер.</string>
+    <string name="detour_frag_off">Выкл (по умолчанию)</string>
+    <string name="detour_frag_off_summary">Обычное TLS-соединение без фрагментации.</string>
+    <string name="detour_frag_soft">Мягкая (tlshello 50-100)</string>
+    <string name="detour_frag_tspu">Усиленная ТСПУ (1-3, 10-30)</string>
+    <string name="detour_frag_mobile">Мобильный оператор (1-2, 5-15)</string>
+
+    <string name="detour_preset_banks">Банки РФ</string>
+    <string name="detour_preset_gov">Госуслуги</string>
+    <string name="detour_preset_marketplaces">Маркетплейсы</string>
+    <string name="detour_preset_ru_services">Сервисы РФ</string>
+    <string name="detour_preset_blocked">Заблокированные</string>
+
+    <string name="detour_routing_preset_blocked_russia">РФ: только заблокированные сервисы (остальное напрямую)</string>
+
+    <string name="detour_diag_section_title">Диагностика сети и ТСПУ</string>
+    <string name="detour_diag_section_summary">Проверяет прямое подключение вашего оператора/Wi-Fi (мимо VPN) на блокировки DPI, белые списки и доступность WARP.</string>
+    <string name="detour_diag_run">Проверить сеть</string>
+    <string name="detour_diag_running">Проверяем сеть…</string>
+    <string name="detour_diag_verdict_title">Итог диагностики</string>
+    <string name="detour_diag_verdict_open">Прямой интернет сейчас работает без видимых ограничений.</string>
+    <string name="detour_diag_verdict_dpi">Обнаружена блокировка DPI/ТСПУ (YouTube не отвечает напрямую). Поможет встроенный ByeDPI или VPN.</string>
+    <string name="detour_diag_verdict_whitelist">Напрямую открываются только сайты РФ (жёсткие белые списки). Нужен VPN с REALITY / XHTTP.</string>
+    <string name="detour_diag_verdict_offline">Нет прямого доступа к интернету.</string>
+    <string name="detour_diag_probe_ru">Российский интернет (ya.ru)</string>
+    <string name="detour_diag_probe_foreign">Зарубежный HTTPS (Cloudflare)</string>
+    <string name="detour_diag_probe_youtube">YouTube напрямую (проверка ТСПУ)</string>
+    <string name="detour_diag_probe_warp">WARP MASQUE (162.159.198.2:443)</string>
+    <string name="detour_diag_ok_ms">Доступно (%1$d мс, %2$s)</string>
+    <string name="detour_diag_fail">Заблокировано или таймаут (%1$s)</string>
+    <string name="detour_diag_open_dpi">Настроить обход DPI (ByeDPI)</string>
+
+    <string name="detour_chip_dpi_off">ByeDPI: выкл</string>
+    <string name="detour_chip_dpi_selective">ByeDPI: YT/соцсети</string>
+    <string name="detour_chip_dpi_standalone">ByeDPI: без VPN</string>
+    <string name="detour_chip_pause_on">Пауза банков: вкл</string>
+    <string name="detour_chip_pause_off">Пауза банков: выкл</string>
+    <string name="detour_chip_check">Проверка VPN</string>
+    <string name="detour_chip_ping_all">Пинг всех</string>
+    <string name="detour_banner_byedpi_standalone_running">Работает режим «Только ByeDPI» (без VPN-сервера, сайты РФ напрямую).</string>
+    <string name="detour_empty_title">Серверы пока не добавлены</string>
+    <string name="detour_empty_summary">Импортируйте подписку или ключ из буфера обмена, либо включите встроенный ByeDPI для YouTube и Discord без VPN-сервера.</string>
+    <string name="detour_empty_import_clipboard">Импорт из буфера обмена</string>
+    <string name="detour_empty_open_byedpi">Включить ByeDPI без VPN</string>
+
+    <string name="detour_tile_off">Выкл</string>
+    <string name="detour_tile_byedpi_only">ByeDPI (без VPN)</string>
+</resources>

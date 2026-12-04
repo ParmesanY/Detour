@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="detour_pause_title">Hide VPN from apps</string>
+    <string name="detour_pause_enable">Pause VPN in banking and government apps</string>
+    <string name="detour_pause_summary">While a selected app is on screen, the VPN is switched off completely, so the app can\'t see it. It comes back about 1.5 s after you leave the app. Selected apps never go through the VPN.</string>
+    <string name="detour_pause_access_needed">To know which app is on screen, Detour needs \"Usage access\". Without it, selected apps only bypass the VPN.</string>
+    <string name="detour_pause_access_grant">Grant usage access</string>
+    <string name="detour_pause_access_ok">Usage access granted.</string>
+    <string name="detour_pause_apply_hint">Changes apply on the next connection.</string>
+    <string name="detour_pause_notification_title">VPN paused</string>
+    <string name="detour_pause_notification_text">%1$s is open. The VPN will turn back on when you leave it.</string>
+    <string name="detour_work_profile_show">Extra isolation: Work Profile (Shelter / Island)</string>
+    <string name="detour_work_profile_hide">Hide Work Profile guide</string>
+    <string name="detour_work_profile_guide">For maximum separation, you can move banking apps into an Android Work Profile (via open-source Shelter or Island) and run Detour only in your personal profile, or vice versa. Apps in one profile cannot inspect VPN interfaces of the other profile.</string>
+
+    <string name="detour_failover_title">Auto server failover</string>
+    <string name="detour_failover_summary">Automatically switch to another working server in the same subscription if the current one drops or freezes.</string>
+
+    <string name="detour_check_title">VPN visibility &amp; diagnostics</string>
+    <string name="detour_check_refresh">Check again</string>
+    <string name="detour_check_subtitle">Runs the same read-only checks that banks and government apps use to spot an active VPN on Android.</string>
+    <string name="detour_check_verdict_ok">No VPN signs visible right now.</string>
+    <string name="detour_check_verdict_info">VPN is active, local proxy ports are closed, and pause protection for banking apps is ready.</string>
+    <string name="detour_check_verdict_warn">Some checks need attention so banking apps won\'t spot the VPN.</string>
+    <string name="detour_check_badge_ok">OK</string>
+    <string name="detour_check_badge_info">INFO</string>
+    <string name="detour_check_badge_warn">WARN</string>
+    <string name="detour_check_port_title">Local proxy port (127.0.0.1)</string>
+    <string name="detour_check_port_closed">No open local proxy port found. Other apps can\'t probe it to learn the server address.</string>
+    <string name="detour_check_port_password">Local proxy listens on port %1$s with a password.</string>
+    <string name="detour_check_port_byedpi">Built-in ByeDPI listens on random loopback port %1$d (not a standard VPN port) and shuts down automatically while VPN is paused for banking apps.</string>
+    <string name="detour_check_port_open">Unauthenticated SOCKS proxy open on port %1$s! Any app can use it to spot the VPN. Turn off \"Enable local proxy\" in Settings.</string>
+    <string name="detour_check_transport_title">Android VPN flag (TRANSPORT_VPN)</string>
+    <string name="detour_check_transport_yes">Active right now. Banking apps see this while VPN is on; Detour\'s pause switches it off automatically when you open them.</string>
+    <string name="detour_check_transport_no">Not active right now.</string>
+    <string name="detour_check_iface_title">Tunnel interface (tun / wg)</string>
+    <string name="detour_check_iface_yes">Visible in system interfaces: %1$s. Disappears automatically while VPN is paused for a banking app.</string>
+    <string name="detour_check_iface_no">No tunnel interfaces found.</string>
+    <string name="detour_check_http_proxy_title">System HTTP proxy</string>
+    <string name="detour_check_http_proxy_yes">Active (%1$s). Apps can see it; turn off \"Append HTTP proxy to VPN\" in Settings.</string>
+    <string name="detour_check_http_proxy_no">Not set.</string>
+    <string name="detour_check_pause_title">VPN pause for banking &amp; government apps</string>
+    <string name="detour_check_pause_off">Turned off. Turn it on in \"Hide VPN from apps\" so banking apps don\'t see tun0 / TRANSPORT_VPN.</string>
+    <string name="detour_check_pause_no_access">Enabled, but \"Usage access\" is not granted — apps only bypass the tunnel and still see TRANSPORT_VPN.</string>
+    <string name="detour_check_pause_uncovered">Installed banking apps not in the pause list: %1$s.</string>
+    <string name="detour_check_pause_ok">Active with usage access; %1$d known banking/government apps covered.</string>
+    <string name="detour_check_add_banks">Add installed banking apps to pause list</string>
+    <string name="detour_check_open_pause">Open \"Hide VPN from apps\"</string>
+
+    <string name="detour_dpi_title">DPI bypass (ByeDPI)</string>
+    <string name="detour_dpi_ready_title">Built-in ByeDPI is ready (no root required)</string>
+    <string name="detour_dpi_ready_summary">Bypasses ISP DPI blocks on YouTube, Discord and social sites without sending their traffic through a VPN server — or works completely without any VPN subscription.</string>
+    <string name="detour_dpi_missing_title">ByeDPI binary not bundled in this build</string>
+    <string name="detour_dpi_missing_summary">Install an official Detour release APK built with NDK to use built-in ByeDPI.</string>
+    <string name="detour_dpi_mode_section">ByeDPI mode</string>
+    <string name="detour_dpi_mode_off">Off</string>
+    <string name="detour_dpi_mode_off_summary">Standard VPN mode without local DPI desync.</string>
+    <string name="detour_dpi_mode_selective">YouTube, Discord &amp; social via ByeDPI (with VPN)</string>
+    <string name="detour_dpi_mode_selective_summary">YouTube, Discord, Instagram and X bypass DPI directly at full ISP speed; Russian sites stay direct; everything else uses your VPN server.</string>
+    <string name="detour_dpi_mode_standalone">ByeDPI only (without VPN server)</string>
+    <string name="detour_dpi_mode_standalone_summary">Works even with no VPN servers or subscription. Russian sites go direct, foreign sites go through local DPI bypass.</string>
+    <string name="detour_dpi_strategy_section">ByeDPI strategy</string>
+    <string name="detour_dpi_preset_auto">Auto (recommended)</string>
+    <string name="detour_dpi_preset_yt_discord">YouTube &amp; Discord (split + disorder)</string>
+    <string name="detour_dpi_preset_mobile">Mobile carrier (OOB + fake TTL)</string>
+    <string name="detour_dpi_preset_tls_soft">Soft TLS record split</string>
+    <string name="detour_dpi_preset_custom">Custom arguments</string>
+    <string name="detour_dpi_preset_custom_hint">Advanced ciadpi flags (bind IP and port are managed automatically).</string>
+    <string name="detour_dpi_custom_label">Custom ciadpi flags</string>
+    <string name="detour_dpi_auto_pick">Find working strategy</string>
+    <string name="detour_dpi_testing">Testing strategies on your network…</string>
+    <string name="detour_dpi_test_found">Fastest working strategy selected (%1$d ms).</string>
+    <string name="detour_dpi_test_applied">Working ByeDPI strategy selected</string>
+    <string name="detour_dpi_test_none">No strategy responded directly. Your carrier may block foreign IPs or require a VPN server.</string>
+    <string name="detour_dpi_test_fail">No reply</string>
+
+    <string name="detour_frag_section">Xray TLS fragmentation (for VPN)</string>
+    <string name="detour_frag_summary">Splits VPN TLS handshakes into smaller chunks and adds UDP noise when your ISP throttles or blocks your VPN server.</string>
+    <string name="detour_frag_off">Off (default)</string>
+    <string name="detour_frag_off_summary">Standard TLS handshake without fragmentation.</string>
+    <string name="detour_frag_soft">Soft (tlshello 50-100)</string>
+    <string name="detour_frag_tspu">Enhanced (1-3, 10-30)</string>
+    <string name="detour_frag_mobile">Aggressive mobile (1-2, 5-15)</string>
+
+    <string name="detour_preset_banks">RU Banks</string>
+    <string name="detour_preset_gov">Gov &amp; Taxes</string>
+    <string name="detour_preset_marketplaces">Marketplaces</string>
+    <string name="detour_preset_ru_services">RU Services</string>
+    <string name="detour_preset_blocked">Blocked apps</string>
+
+    <string name="detour_routing_preset_blocked_russia">Russia: blocked services only (everything else direct)</string>
+
+    <string name="detour_diag_section_title">ISP &amp; DPI diagnostics</string>
+    <string name="detour_diag_section_summary">Tests your direct carrier/Wi-Fi connection (outside VPN) for DPI blocking, whitelists and WARP reachability.</string>
+    <string name="detour_diag_run">Check network</string>
+    <string name="detour_diag_running">Checking network…</string>
+    <string name="detour_diag_verdict_title">Network verdict</string>
+    <string name="detour_diag_verdict_open">Direct internet looks unrestricted on this network.</string>
+    <string name="detour_diag_verdict_dpi">DPI blocking detected (e.g. YouTube throttled/blocked directly). ByeDPI or VPN can bypass it.</string>
+    <string name="detour_diag_verdict_whitelist">Only Russian sites respond directly (strict whitelist). Use a VPN server with REALITY / XHTTP.</string>
+    <string name="detour_diag_verdict_offline">No direct internet connection detected.</string>
+    <string name="detour_diag_probe_ru">Russian internet (ya.ru)</string>
+    <string name="detour_diag_probe_foreign">Foreign HTTPS (Cloudflare)</string>
+    <string name="detour_diag_probe_youtube">YouTube direct (DPI test)</string>
+    <string name="detour_diag_probe_warp">WARP MASQUE endpoint (162.159.198.2:443)</string>
+    <string name="detour_diag_ok_ms">Reachable (%1$d ms, %2$s)</string>
+    <string name="detour_diag_fail">Blocked or timed out (%1$s)</string>
+    <string name="detour_diag_open_dpi">Open DPI bypass (ByeDPI)</string>
+
+    <string name="detour_chip_dpi_off">ByeDPI: off</string>
+    <string name="detour_chip_dpi_selective">ByeDPI: YT/Social</string>
+    <string name="detour_chip_dpi_standalone">ByeDPI: no VPN</string>
+    <string name="detour_chip_pause_on">Bank pause: on</string>
+    <string name="detour_chip_pause_off">Bank pause: off</string>
+    <string name="detour_chip_check">Check VPN</string>
+    <string name="detour_chip_ping_all">Test ping</string>
+    <string name="detour_banner_byedpi_standalone_running">Running in ByeDPI-only mode (no VPN server; RU sites direct).</string>
+    <string name="detour_empty_title">No servers added yet</string>
+    <string name="detour_empty_summary">Import a subscription or key from clipboard, or enable built-in ByeDPI to unblock YouTube and Discord without a VPN server.</string>
+    <string name="detour_empty_import_clipboard">Import from clipboard</string>
+    <string name="detour_empty_open_byedpi">Enable ByeDPI without VPN</string>
+
+    <string name="detour_tile_off">Off</string>
+    <string name="detour_tile_byedpi_only">ByeDPI (no VPN)</string>
+</resources>

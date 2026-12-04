@@ -4,3 +4,12 @@
 [submodule "external/detour-map"]
 	path = external/detour-map
 	url = ../detour-map.git
+[submodule "android/AndroidLibXrayLite"]
+	path = android/AndroidLibXrayLite
+	url = https://github.com/2dust/AndroidLibXrayLite
+[submodule "android/hev-socks5-tunnel"]
+	path = android/hev-socks5-tunnel
+	url = https://github.com/heiher/hev-socks5-tunnel
+[submodule "android/byedpi"]
+	path = android/byedpi
+	url = https://github.com/hufrea/byedpi
