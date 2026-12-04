@@ -14,9 +14,38 @@ public static class NetCheckReport
     private const string MasqueH2Entry = "162.159.198.2";
 
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(7);
+    private static readonly TimeSpan _packetRoundTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan _packetTotalTimeout = TimeSpan.FromSeconds(15);
     private const int _maxBytes = 64 * 1024;
+    private const int Mss = 1400;
+    private const int MaxPacketRounds = 18;
+    private const int TargetPackets = 40;
+    public const int ClearPacketThreshold = 30;
+    public const long ByteFreezeBoundary = 13_000;
 
     public sealed record HttpsResult(bool Tcp, bool Tls, int Bytes, long Ms, string Status, string Error, bool DpiLike);
+
+    public enum FreezeKind
+    {
+        Unknown,
+        ByBytes,
+        ByPackets,
+    }
+
+    /// <summary>
+    /// Result of sending tiny HTTP/1.1 keep-alive HEAD requests over one TLS connection: separates a ~25-packet
+    /// TSPU freeze (stalls after a few KB and ~20–30 packets) from a 16 KB volume freeze (small packets keep passing).
+    /// </summary>
+    public sealed record PacketProbeResult(
+        bool Tcp,
+        bool Tls,
+        int Rounds,
+        int EstimatedPackets,
+        long BytesSent,
+        long BytesReceived,
+        bool Stalled,
+        bool ServerClosed,
+        string Error);
 
     private static readonly (string Name, string Host, string Path)[] _sites =
     [
@@ -54,7 +83,8 @@ public static class NetCheckReport
         // 1. Sites and hosting: ISP DNS vs DoH, then a 64 KB download over the real address.
         sb.AppendLine(AppText.NetCheckSites);
         var dnsStubs = 0;
-        var frozenHosting = new List<string>();
+        var byteFrozenHosting = new List<string>();
+        var packetFrozenHosting = new List<(string Name, int Packets)>();
         var deadHosting = new List<string>();
         var blockedSites = new List<string>();
         var realIps = new Dictionary<string, IPAddress>();
@@ -80,6 +110,7 @@ public static class NetCheckReport
             }
             var ip = doh.FirstOrDefault() ?? system.FirstOrDefault(a => !IsBogon(a));
             string line;
+            PacketProbeResult? packetProbe = null;
             if (ip == null)
             {
                 line = AppText.NetCheckNoIp;
@@ -91,7 +122,18 @@ public static class NetCheckReport
                 line = Format(r);
                 if (_hosting.Contains(name) && r.Tls && r.Error.Length > 0 && r.Bytes is > 0 and < 40_000)
                 {
-                    frozenHosting.Add(name);
+                    // Distinguish a ~25-packet freeze (stalls on tiny keep-alive packets well under 16 KB) from a
+                    // classic 16 KB volume freeze (small packets keep passing beyond 30+ packets).
+                    progress?.Report(string.Format(AppText.NetCheckPacketsProgress, name));
+                    packetProbe = await ProbePacketsAsync(ip, host, host, path, local, ct);
+                    if (ClassifyFreeze(packetProbe) == FreezeKind.ByPackets)
+                    {
+                        packetFrozenHosting.Add((name, packetProbe.EstimatedPackets));
+                    }
+                    else
+                    {
+                        byteFrozenHosting.Add(name);
+                    }
                 }
                 // A hosting network cut before any data (TLS silence/reset, or no TCP at all): a VPN server there
                 // doesn't work from here whatever its protocol.
@@ -105,6 +147,10 @@ public static class NetCheckReport
                 }
             }
             sb.AppendLine($"{name,-20} {dns}; {line}");
+            if (packetProbe != null)
+            {
+                sb.AppendLine(FormatPackets(packetProbe));
+            }
         }
         sb.AppendLine();
 
@@ -171,14 +217,38 @@ public static class NetCheckReport
 
         // Advice from what was found.
         sb.AppendLine(AppText.NetCheckAdvice);
+        var advice = BuildAdvice(dnsStubs, byteFrozenHosting, packetFrozenHosting, deadHosting, warpOpen, masqueOpen, sniDpi, blockedSites, ipBlocked);
+        foreach (var a in advice)
+        {
+            sb.AppendLine("• " + a);
+        }
+        return sb.ToString();
+    }
+
+    public static List<string> BuildAdvice(
+        int dnsStubs,
+        IReadOnlyList<string> byteFrozenHosting,
+        IReadOnlyList<(string Name, int Packets)> packetFrozenHosting,
+        IReadOnlyList<string> deadHosting,
+        string? warpOpen,
+        bool masqueOpen,
+        bool sniDpi,
+        IReadOnlyList<string> blockedSites,
+        IReadOnlyList<string> ipBlocked)
+    {
         var advice = new List<string>();
         if (dnsStubs > 0)
         {
             advice.Add(AppText.NetCheckAdviceDns);
         }
-        if (frozenHosting.Count > 0)
+        if (packetFrozenHosting.Count > 0)
         {
-            advice.Add(string.Format(AppText.NetCheckAdviceFreeze, string.Join(", ", frozenHosting)));
+            var avgPackets = (int)Math.Round(packetFrozenHosting.Average(x => x.Packets));
+            advice.Add(string.Format(AppText.NetCheckAdvicePacketFreeze, string.Join(", ", packetFrozenHosting.Select(x => x.Name)), avgPackets));
+        }
+        if (byteFrozenHosting.Count > 0)
+        {
+            advice.Add(string.Format(AppText.NetCheckAdviceFreeze, string.Join(", ", byteFrozenHosting)));
         }
         if (deadHosting.Count > 0)
         {
@@ -205,11 +275,34 @@ public static class NetCheckReport
         {
             advice.Add(AppText.NetCheckAdviceNone);
         }
-        foreach (var a in advice)
+        return advice;
+    }
+
+    public static FreezeKind ClassifyFreeze(PacketProbeResult r)
+    {
+        if (!r.Tcp || !r.Tls)
         {
-            sb.AppendLine("• " + a);
+            return FreezeKind.Unknown;
         }
-        return sb.ToString();
+        if (r.Stalled)
+        {
+            return r.BytesReceived < ByteFreezeBoundary ? FreezeKind.ByPackets : FreezeKind.ByBytes;
+        }
+        return r.EstimatedPackets >= ClearPacketThreshold ? FreezeKind.ByBytes : FreezeKind.Unknown;
+    }
+
+    public static string FormatPackets(PacketProbeResult r)
+    {
+        var totalKb = Math.Round((r.BytesSent + r.BytesReceived) / 1024.0, 1);
+        var recvKb = Math.Round(r.BytesReceived / 1024.0, 1);
+        return ClassifyFreeze(r) switch
+        {
+            FreezeKind.ByPackets => string.Format(AppText.NetCheckPacketsFreeze, r.EstimatedPackets, totalKb),
+            FreezeKind.ByBytes when !r.Stalled => string.Format(AppText.NetCheckPacketsPassed, r.EstimatedPackets, totalKb),
+            FreezeKind.ByBytes => string.Format(AppText.NetCheckPacketsBytes, r.EstimatedPackets, recvKb),
+            _ when r.ServerClosed => string.Format(AppText.NetCheckPacketsClosed, r.EstimatedPackets),
+            _ => string.Format(AppText.NetCheckPacketsFail, r.Error.IsNotEmpty() ? r.Error : AppText.NetCheckTimeout),
+        };
     }
 
     public static string Format(HttpsResult r)
@@ -335,6 +428,179 @@ public static class NetCheckReport
         }
     }
 
+    /// <summary>
+    /// Sends a series of tiny HTTP/1.1 keep-alive HEAD requests over one TLS connection bound to the physical NIC.
+    /// Each round-trip adds ≥2 TCP packets for only a few hundred bytes, so a ~25-packet TSPU freeze triggers long
+    /// before 16 KB of data arrive, whereas a pure 16 KB byte freeze lets all small packets pass.
+    /// </summary>
+    public static async Task<PacketProbeResult> ProbePacketsAsync(
+        IPAddress ip,
+        string sni,
+        string host,
+        string path,
+        IPAddress? local,
+        CancellationToken ct,
+        int port = 443,
+        TimeSpan? roundTimeout = null)
+    {
+        var perRound = roundTimeout ?? _packetRoundTimeout;
+        using var totalCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        totalCts.CancelAfter(_packetTotalTimeout);
+        Stream rawStream;
+        try
+        {
+            rawStream = await ZapretWatchdog.ConnectBoundAsync([ip], port, local, totalCts.Token);
+        }
+        catch (Exception ex) when (ex is SocketException or IOException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return new(false, false, 0, 0, 0, 0, false, false, ex is OperationCanceledException ? AppText.NetCheckTimeout : ex.Message);
+        }
+
+        await using var counting = new CountingStream(rawStream);
+        await using var ssl = new SslStream(counting, false, (_, _, _, _) => true);
+        try
+        {
+            using var hsCts = CancellationTokenSource.CreateLinkedTokenSource(totalCts.Token);
+            hsCts.CancelAfter(_timeout);
+            await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions
+            {
+                TargetHost = sni,
+                EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+            }, hsCts.Token);
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException or SocketException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            var (text, dpi) = ClassifyTlsError(ex);
+            var hsPackets = 3 + Math.Max(1, Segments(counting.BytesSent)) + Segments(counting.BytesReceived);
+            return new(true, false, 0, hsPackets, counting.BytesSent, counting.BytesReceived, dpi, false, text);
+        }
+
+        // TCP 3-way handshake (3) + ClientHello + Client Finished + server handshake segments.
+        var packets = 3 + Math.Max(1, Segments(counting.BytesSent)) + 1 + Math.Max(1, Segments(counting.BytesReceived));
+        var request = Encoding.ASCII.GetBytes(
+            $"HEAD {path} HTTP/1.1\r\nHost: {host}\r\nUser-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0\r\nAccept: */*\r\nConnection: keep-alive\r\n\r\n");
+
+        var rounds = 0;
+        var serverClosed = false;
+        for (var i = 0; i < MaxPacketRounds && packets < TargetPackets; i++)
+        {
+            // Already cleared the ~25-packet mark and approaching the 16 KB byte-freeze boundary: stop cleanly so
+            // a pure 16 KB freeze isn't misread as a packet-count freeze.
+            if (rounds > 0 && counting.BytesReceived >= ByteFreezeBoundary && packets >= ClearPacketThreshold)
+            {
+                break;
+            }
+
+            var sentBefore = counting.BytesSent;
+            var recvBefore = counting.BytesReceived;
+            try
+            {
+                using var roundCts = CancellationTokenSource.CreateLinkedTokenSource(totalCts.Token);
+                roundCts.CancelAfter(perRound);
+
+                await ssl.WriteAsync(request, roundCts.Token);
+                await ssl.FlushAsync(roundCts.Token);
+                packets += Math.Max(1, Segments(counting.BytesSent - sentBefore));
+
+                var (eof, close) = await ReadHttpHeadersAsync(ssl, roundCts.Token);
+                if (eof)
+                {
+                    packets += Segments(counting.BytesReceived - recvBefore);
+                    serverClosed = true;
+                    break;
+                }
+
+                packets += Math.Max(1, Segments(counting.BytesReceived - recvBefore));
+                rounds++;
+                if (close)
+                {
+                    serverClosed = true;
+                    break;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or SocketException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+            {
+                packets += Segments(counting.BytesReceived - recvBefore);
+                return new(true, true, rounds, packets, counting.BytesSent, counting.BytesReceived, true, false, AppText.NetCheckStalled);
+            }
+        }
+
+        return new(true, true, rounds, packets, counting.BytesSent, counting.BytesReceived, false, serverClosed, "");
+    }
+
+    private static int Segments(long bytes) => bytes <= 0 ? 0 : (int)((bytes + Mss - 1) / Mss);
+
+    /// <summary>Reads one HTTP response header block (terminated by CRLFCRLF) for a HEAD request.</summary>
+    private static async Task<(bool Eof, bool CloseRequested)> ReadHttpHeadersAsync(Stream stream, CancellationToken ct)
+    {
+        var buf = new byte[8192];
+        var filled = 0;
+        while (filled < buf.Length)
+        {
+            var n = await stream.ReadAsync(buf.AsMemory(filled, buf.Length - filled), ct);
+            if (n == 0)
+            {
+                return (true, true);
+            }
+            filled += n;
+            var end = FindHeaderEnd(buf.AsSpan(0, filled));
+            if (end >= 0)
+            {
+                var headers = Encoding.ASCII.GetString(buf, 0, end);
+                return (false, ServerClosesConnection(headers));
+            }
+        }
+        return (true, true);
+    }
+
+    private static int FindHeaderEnd(ReadOnlySpan<byte> data)
+    {
+        for (var i = 0; i <= data.Length - 4; i++)
+        {
+            if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public static bool ServerClosesConnection(string headers)
+    {
+        var lines = headers.Split("\r\n");
+        if (lines.Length == 0)
+        {
+            return true;
+        }
+        var isHttp10 = lines[0].StartsWith("HTTP/1.0", StringComparison.OrdinalIgnoreCase);
+        var sawKeepAlive = false;
+        for (var i = 1; i < lines.Length; i++)
+        {
+            var colon = lines[i].IndexOf(':');
+            if (colon <= 0)
+            {
+                continue;
+            }
+            if (!lines[i].AsSpan(0, colon).Trim().Equals("Connection", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            foreach (var token in lines[i][(colon + 1)..].Split(','))
+            {
+                var t = token.Trim();
+                if (t.Equals("close", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (t.Equals("keep-alive", StringComparison.OrdinalIgnoreCase))
+                {
+                    sawKeepAlive = true;
+                }
+            }
+        }
+        return isHttp10 && !sawKeepAlive;
+    }
+
     /// <summary>A TLS alert means the server itself refused; a reset or silence is what DPI does.</summary>
     private static (string Text, bool DpiLike) ClassifyTlsError(Exception ex)
     {
@@ -352,5 +618,84 @@ public static class NetCheckReport
             : ex is AuthenticationException
                 ? (AppText.NetCheckTlsAlert, false)
                 : (inner.Message, false);
+    }
+
+    /// <summary>Counts encrypted wire bytes passing beneath SslStream without altering framing.</summary>
+    private sealed class CountingStream(Stream inner) : Stream
+    {
+        public long BytesSent { get; private set; }
+        public long BytesReceived { get; private set; }
+
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => inner.CanWrite;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override void Flush() => inner.Flush();
+        public override Task FlushAsync(CancellationToken ct) => inner.FlushAsync(ct);
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var n = inner.Read(buffer, offset, count);
+            if (n > 0) BytesReceived += n;
+            return n;
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            var n = inner.Read(buffer);
+            if (n > 0) BytesReceived += n;
+            return n;
+        }
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+        {
+            var n = await inner.ReadAsync(buffer, offset, count, ct);
+            if (n > 0) BytesReceived += n;
+            return n;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            var n = await inner.ReadAsync(buffer, ct);
+            if (n > 0) BytesReceived += n;
+            return n;
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            inner.Write(buffer, offset, count);
+            BytesSent += count;
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            inner.Write(buffer);
+            BytesSent += buffer.Length;
+        }
+
+        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken ct)
+        {
+            await inner.WriteAsync(buffer, offset, count, ct);
+            BytesSent += count;
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            await inner.WriteAsync(buffer, ct);
+            BytesSent += buffer.Length;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) inner.Dispose();
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 }

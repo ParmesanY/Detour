@@ -246,6 +246,25 @@ public static class AppText
         "The ISP substitutes DNS answers. Detour already avoids it with DoH; turn on \"Secure DNS\" in the browser.");
     public static string NetCheckAdviceFreeze => T("Соединения с хостингами ({0}) замирают после ~16 КБ. Если VPN-сервер там же, включите «Дробление VPN-трафика» → «Подобрать для сервера».",
         "Connections to hosting ({0}) freeze after ~16 KB. If your VPN server is there, use \"VPN traffic fragmentation\" → \"Pick for this server\".");
+    public static string NetCheckPacketsProgress => T("{0} (пакеты)", "{0} (packets)");
+    public static string NetCheckPacketsFreeze => T(
+        "  мелкие пакеты: ЗАВИС после ~{0} пакетов ({1} КБ) — заморозка по числу пакетов",
+        "  small packets: FROZE after ~{0} packets ({1} KB) — packet-count freeze");
+    public static string NetCheckPacketsPassed => T(
+        "  мелкие пакеты: прошло ~{0} пакетов ({1} КБ) — заморозка по объёму (16 КБ)",
+        "  small packets: ~{0} packets passed ({1} KB) — 16 KB volume freeze");
+    public static string NetCheckPacketsBytes => T(
+        "  мелкие пакеты: завис после ~{0} пакетов ({1} КБ входящих) — похоже на 16 КБ",
+        "  small packets: froze after ~{0} packets ({1} KB received) — looks like 16 KB");
+    public static string NetCheckPacketsClosed => T(
+        "  мелкие пакеты: сервер закрыл соединение после ~{0} пакетов (не удалось отличить)",
+        "  small packets: server closed keep-alive after ~{0} packets (inconclusive)");
+    public static string NetCheckPacketsFail => T(
+        "  мелкие пакеты: не удалось проверить ({0})",
+        "  small packets: check failed ({0})");
+    public static string NetCheckAdvicePacketFreeze => T(
+        "Соединения с хостингами ({0}) замирают по числу пакетов (~{1} пакетов), а не по 16 КБ. Дробление и разрез на записи тратят лимит пакетов и здесь мешают: включите xmux / меньше соединений (≤2), попробуйте UDP-протокол (AmneziaWG, Hysteria2) или сервер у другого хостинга.",
+        "Connections to hosting ({0}) freeze by packet count (~{1} packets), not at 16 KB. Fragmentation and record splitting burn the packet budget here and make it worse: use xmux / fewer connections (≤2), try a UDP protocol (AmneziaWG, Hysteria2), or a server at another hosting.");
     public static string NetCheckAdviceSni => T("Провайдер режет сайты по имени (DPI): {0}. Для них поможет zapret (правило +zapret или +zapret+vpn).",
         "The ISP blocks sites by name (DPI): {0}. zapret helps with them (+zapret or +zapret+vpn rule).");
     public static string NetCheckAdviceIp => T("Заблокированы по IP: {0}. zapret тут не поможет, нужен VPN или WARP.",
