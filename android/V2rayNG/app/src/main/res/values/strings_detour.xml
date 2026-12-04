@@ -122,4 +122,33 @@
 
     <string name="detour_tile_off">Off</string>
     <string name="detour_tile_byedpi_only">ByeDPI (no VPN)</string>
+    <string name="detour_rules_title">Sites &amp; services</string>
+    <string name="detour_rules_subtitle">Choose how specific sites or services open (VPN, ByeDPI without VPN, Direct, or Block). Any ByeDPI rule starts built-in ByeDPI automatically.</string>
+    <string name="detour_rules_custom_section">Add custom site</string>
+    <string name="detour_rules_domain_label">Domain or URL</string>
+    <string name="detour_rules_add_btn">Save site rule</string>
+    <string name="detour_rules_added">Site rule saved</string>
+    <string name="detour_rules_invalid_domain">Enter a valid domain name (e.g. example.com)</string>
+    <string name="detour_rules_delete">Remove rule</string>
+    <string name="detour_rules_services_section">Popular services</string>
+    <string name="detour_rules_act_default">Auto</string>
+    <string name="detour_rules_act_vpn">VPN</string>
+    <string name="detour_rules_act_byedpi">ByeDPI</string>
+    <string name="detour_rules_act_direct">Direct</string>
+    <string name="detour_rules_act_block">Block</string>
+    <string name="detour_svc_music">Music (Spotify, SoundCloud)</string>
+    <string name="detour_svc_video">Video &amp; Streams (Netflix, Twitch)</string>
+    <string name="detour_svc_games">Games (Steam, Epic, Roblox)</string>
+    <string name="detour_svc_dev">Dev (GitHub, Docker, npm, PyPI)</string>
+    <string name="detour_svc_ru_banks">RU Banks &amp; Gov</string>
+    <string name="detour_chip_rules">Sites</string>
+    <string name="detour_chip_rules_count">Sites (%1$d)</string>
+    <string name="detour_chip_fastest">Best server</string>
+    <string name="detour_fastest_testing_first">Testing server latency first — tap \"Best server\" again once results appear.</string>
+    <string name="detour_fastest_selected">Best server: %1$s (%2$d ms)</string>
+    <string name="detour_check_failover_off">Disabled in Settings.</string>
+    <string name="detour_check_failover_ready">Active — monitors connection and 64 KB freeze probes automatically.</string>
+    <string name="detour_check_failover_last">Active. Last switch: %1$s (%2$s).</string>
+    <string name="detour_check_failover_reason_freeze">TCP freeze</string>
+    <string name="detour_check_failover_reason_timeout">timeout</string>
 </resources>

@@ -109,4 +109,22 @@ object FailoverPicker {
             .firstOrNull()
             ?.guid
     }
+
+    /**
+     * Picks the lowest-latency working server (delayMillis > 0), breaking ties by higher Russian-ISP
+     * transport survival prior and original subscription order.
+     */
+    fun pickFastest(candidates: List<Candidate>): Candidate? {
+        return candidates
+            .asSequence()
+            .filter { it.delayMillis > 0L }
+            .sortedWith(
+                compareBy<Candidate>(
+                    { it.delayMillis },
+                    { -it.transportPrior },
+                    { it.order },
+                )
+            )
+            .firstOrNull()
+    }
 }

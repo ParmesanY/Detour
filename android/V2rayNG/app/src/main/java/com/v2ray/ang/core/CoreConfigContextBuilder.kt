@@ -2,6 +2,7 @@ package com.v2ray.ang.core
 
 import android.content.Context
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.detour.QuickRules
 import com.v2ray.ang.dto.CoreConfigContext
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.BalancerStrategyType
@@ -226,8 +227,9 @@ object CoreConfigContextBuilder {
      * outbounds are normalized into three tags only: proxy / direct / block.
      */
     private fun collectRoutingDomainRulesForDns(): List<CoreConfigContext.RoutingDomainRule> {
-        val rulesetItems = MmkvManager.decodeRoutingRulesets() ?: return emptyList()
         val result = mutableListOf<CoreConfigContext.RoutingDomainRule>()
+        result.addAll(QuickRules.toDnsDomainRules())
+        val rulesetItems = MmkvManager.decodeRoutingRulesets() ?: return result
 
         rulesetItems
             .asSequence()

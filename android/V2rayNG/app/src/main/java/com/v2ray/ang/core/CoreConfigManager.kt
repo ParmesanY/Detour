@@ -6,6 +6,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.detour.ByeDpiConfig
+import com.v2ray.ang.detour.QuickRules
 import com.v2ray.ang.dto.ConfigResult
 import com.v2ray.ang.dto.CoreConfigContext
 import com.v2ray.ang.dto.V2rayConfig
@@ -251,8 +252,9 @@ object CoreConfigManager {
             )
         }
 
-        // Detour: in Selective ByeDPI mode, add a local SOCKS5 outbound for ciadpi before routing.
-        if (byeDpiPort in 1..65535 && ByeDpiConfig.isSelective() && v2rayConfig.outbounds.none { it.tag == AppConfig.TAG_BYEDPI }) {
+        // Detour: add a local SOCKS5 outbound for ciadpi when Selective ByeDPI or any QuickRule uses it.
+        val wantByeDpiOutbound = byeDpiPort in 1..65535 && (ByeDpiConfig.isSelective() || QuickRules.needsByeDpi())
+        if (wantByeDpiOutbound && v2rayConfig.outbounds.none { it.tag == AppConfig.TAG_BYEDPI }) {
             val byeDpiProfile = ProfileItem.create(EConfigType.SOCKS).apply {
                 server = AppConfig.LOOPBACK
                 serverPort = byeDpiPort.toString()
@@ -266,8 +268,22 @@ object CoreConfigManager {
         // User routing rules (policyGroupBalancerTags rewrites TAG_PROXY→balancer when main is POLICYGROUP).
         configureRouting(configContext, v2rayConfig, policyGroupBalancerTags)
 
+        val hasByeDpiOutbound = v2rayConfig.outbounds.any { it.tag == AppConfig.TAG_BYEDPI }
+
+        // Detour: insert explicit per-site QuickRules near the top (right after LAN private rules) so they win.
+        val quickXrayRules = QuickRules.toXrayRules(byeDpiAvailable = hasByeDpiOutbound)
+        if (quickXrayRules.isNotEmpty()) {
+            val afterPrivateIdx = v2rayConfig.routing.rules.indexOfLast { rule ->
+                rule.outboundTag == AppConfig.TAG_DIRECT && (
+                    rule.ip?.any { it.contains("private") } == true ||
+                    rule.domain?.any { it.contains("private") } == true
+                )
+            }.let { if (it >= 0) it + 1 else 0 }
+            v2rayConfig.routing.rules.addAll(afterPrivateIdx, quickXrayRules)
+        }
+
         // Detour: route YouTube/Discord/social domains through ByeDPI before any catch-all rule.
-        if (byeDpiPort in 1..65535 && ByeDpiConfig.isSelective() && v2rayConfig.outbounds.any { it.tag == AppConfig.TAG_BYEDPI }) {
+        if (byeDpiPort in 1..65535 && ByeDpiConfig.isSelective() && hasByeDpiOutbound) {
             val insertAt = v2rayConfig.routing.rules.indexOfFirst {
                 it.port == "0-65535" && it.domain.isNullOrEmpty() && it.ip.isNullOrEmpty()
             }.let { if (it >= 0) it else v2rayConfig.routing.rules.size }

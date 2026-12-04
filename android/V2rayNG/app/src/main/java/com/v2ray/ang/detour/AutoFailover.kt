@@ -35,6 +35,28 @@ class AutoFailover(
 ) {
     companion object {
         const val PREF_AUTO_FAILOVER = "detour_auto_failover"
+        private const val PREF_LAST_TARGET = "detour_failover_last_target"
+        private const val PREF_LAST_REASON = "detour_failover_last_reason"
+        private const val PREF_LAST_TIME = "detour_failover_last_time"
+
+        data class LastEvent(
+            val targetName: String,
+            val reason: String,
+            val timestampMs: Long,
+        )
+
+        fun lastEvent(): LastEvent? {
+            val target = MmkvManager.decodeSettingsString(PREF_LAST_TARGET)?.takeIf { it.isNotBlank() } ?: return null
+            val reason = MmkvManager.decodeSettingsString(PREF_LAST_REASON) ?: "timeout"
+            val ts = MmkvManager.decodeSettingsString(PREF_LAST_TIME)?.toLongOrNull() ?: 0L
+            return LastEvent(target, reason, ts)
+        }
+
+        private fun recordLastEvent(targetName: String, reason: String, timestampMs: Long) {
+            MmkvManager.encodeSettings(PREF_LAST_TARGET, targetName)
+            MmkvManager.encodeSettings(PREF_LAST_REASON, reason)
+            MmkvManager.encodeSettings(PREF_LAST_TIME, timestampMs.toString())
+        }
 
         private const val INTERVAL_ACTIVE_MS = 30_000L
         private const val INTERVAL_SCREEN_OFF_MS = 120_000L
@@ -191,13 +213,15 @@ class AutoFailover(
         }
 
         val nextRemarks = MmkvManager.decodeServerConfig(nextGuid)?.remarks.orEmpty()
-        LogUtil.i(AppConfig.TAG, "Detour failover: switching to $nextRemarks (preferUdp=$preferUdp)")
+        val reason = if (frozenEpisode) "freeze" else "timeout"
+        LogUtil.i(AppConfig.TAG, "Detour failover: switching to $nextRemarks (reason=$reason, preferUdp=$preferUdp)")
         switches.add(now)
         failures = 0
         frozenEpisode = false
         quietUntil = now + GRACE_MS
 
         MmkvManager.setSelectServer(nextGuid)
+        recordLastEvent(nextRemarks.ifBlank { nextGuid }, reason, now)
         if (!onSwitchServer(nextGuid, nextRemarks)) {
             LogUtil.w(AppConfig.TAG, "Detour failover: reload failed after switching to $nextRemarks")
         }

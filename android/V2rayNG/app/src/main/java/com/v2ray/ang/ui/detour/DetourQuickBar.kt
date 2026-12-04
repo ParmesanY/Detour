@@ -35,6 +35,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.v2ray.ang.R
 import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.ByeDpiMode
+import com.v2ray.ang.detour.QuickRules
 import com.v2ray.ang.detour.SensitiveApps
 import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.main.MainDestination
@@ -64,6 +65,7 @@ fun DetourQuickBar(
 
     val pauseOn = remember(refreshTick) { SensitiveApps.isPauseEnabled() }
     val byeDpiMode = remember(refreshTick) { ByeDpiConfig.mode() }
+    val quickRulesCount = remember(refreshTick) { QuickRules.activeRuleCount() }
     val scroll = rememberScrollState()
 
     val dpiLabel = when (byeDpiMode) {
@@ -126,6 +128,31 @@ fun DetourQuickBar(
             )
 
             AssistChip(
+                onClick = { onNavigate(MainDestination.QuickRules) },
+                label = {
+                    Text(
+                        if (quickRulesCount > 0) stringResource(R.string.detour_chip_rules_count, quickRulesCount)
+                        else stringResource(R.string.detour_chip_rules)
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_routing_24dp),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                colors = if (quickRulesCount > 0) {
+                    AssistChipDefaults.assistChipColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        labelColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    )
+                } else {
+                    AssistChipDefaults.assistChipColors()
+                },
+            )
+
+            AssistChip(
                 onClick = { onNavigate(MainDestination.VpnCheck) },
                 label = { Text(stringResource(R.string.detour_chip_check)) },
                 leadingIcon = {
@@ -140,7 +167,7 @@ fun DetourQuickBar(
             if (hasServers) {
                 AssistChip(
                     onClick = onTestFastest,
-                    label = { Text(stringResource(R.string.detour_chip_ping_all)) },
+                    label = { Text(stringResource(R.string.detour_chip_fastest)) },
                     leadingIcon = {
                         Icon(
                             painter = painterResource(R.drawable.ic_qu_switch_24dp),

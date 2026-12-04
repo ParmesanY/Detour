@@ -68,4 +68,18 @@ class FailoverPickerTest {
         assertFalse(FailoverPicker.isUdp(EConfigType.VLESS))
         assertFalse(FailoverPicker.isUdp(EConfigType.TROJAN))
     }
+
+    @Test
+    fun pickFastestChoosesLowestPositivePingAndBreaksTiesByPrior() {
+        val candidates = listOf(
+            FailoverPicker.Candidate("dead", delayMillis = -1, order = 0, transportPrior = 0.74),
+            FailoverPicker.Candidate("untested", delayMillis = 0, order = 1, transportPrior = 0.74),
+            FailoverPicker.Candidate("slow", delayMillis = 180, order = 2, transportPrior = 0.74),
+            FailoverPicker.Candidate("fast_low_prior", delayMillis = 45, order = 3, transportPrior = 0.54),
+            FailoverPicker.Candidate("fast_high_prior", delayMillis = 45, order = 4, transportPrior = 0.74),
+        )
+        val best = FailoverPicker.pickFastest(candidates)
+        assertEquals("fast_high_prior", best?.guid)
+        assertEquals(null, FailoverPicker.pickFastest(candidates.take(2)))
+    }
 }

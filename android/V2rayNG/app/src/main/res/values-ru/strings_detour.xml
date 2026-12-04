@@ -122,4 +122,33 @@
 
     <string name="detour_tile_off">Выкл</string>
     <string name="detour_tile_byedpi_only">ByeDPI (без VPN)</string>
+    <string name="detour_rules_title">Сайты и сервисы</string>
+    <string name="detour_rules_subtitle">Задайте путь для конкретных сайтов и сервисов (VPN, ByeDPI без VPN, Напрямую или Блок). Если выбрано правило ByeDPI, встроенный ByeDPI запустится автоматически.</string>
+    <string name="detour_rules_custom_section">Добавить свой сайт</string>
+    <string name="detour_rules_domain_label">Домен или ссылка</string>
+    <string name="detour_rules_add_btn">Сохранить правило</string>
+    <string name="detour_rules_added">Правило сохранено</string>
+    <string name="detour_rules_invalid_domain">Введите корректный домен (например, example.com)</string>
+    <string name="detour_rules_delete">Удалить правило</string>
+    <string name="detour_rules_services_section">Популярные сервисы</string>
+    <string name="detour_rules_act_default">Авто</string>
+    <string name="detour_rules_act_vpn">VPN</string>
+    <string name="detour_rules_act_byedpi">ByeDPI</string>
+    <string name="detour_rules_act_direct">Напрямую</string>
+    <string name="detour_rules_act_block">Блок</string>
+    <string name="detour_svc_music">Музыка (Spotify, SoundCloud)</string>
+    <string name="detour_svc_video">Видео и стримы (Netflix, Twitch)</string>
+    <string name="detour_svc_games">Игры (Steam, Epic, Roblox)</string>
+    <string name="detour_svc_dev">Разработка (GitHub, Docker, npm, PyPI)</string>
+    <string name="detour_svc_ru_banks">Банки РФ и Госуслуги</string>
+    <string name="detour_chip_rules">Сайты</string>
+    <string name="detour_chip_rules_count">Сайты (%1$d)</string>
+    <string name="detour_chip_fastest">Лучший</string>
+    <string name="detour_fastest_testing_first">Сначала измеряем задержку серверов — нажмите «Лучший» снова после проверки.</string>
+    <string name="detour_fastest_selected">Лучший сервер: %1$s (%2$d мс)</string>
+    <string name="detour_check_failover_off">Выключена в Настройках.</string>
+    <string name="detour_check_failover_ready">Активна — отслеживает обрывы и заморозки (проба 64 КБ).</string>
+    <string name="detour_check_failover_last">Активна. Последнее переключение: %1$s (%2$s).</string>
+    <string name="detour_check_failover_reason_freeze">заморозка TCP</string>
+    <string name="detour_check_failover_reason_timeout">обрыв</string>
 </resources>

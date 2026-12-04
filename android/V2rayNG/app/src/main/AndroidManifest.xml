@@ -137,6 +137,9 @@
             android:name=".ui.detour.VpnPauseActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.detour.QuickRulesActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.detour.DpiBypassActivity"
             android:exported="false" />
         <activity

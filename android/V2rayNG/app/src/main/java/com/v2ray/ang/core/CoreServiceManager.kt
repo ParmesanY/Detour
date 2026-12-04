@@ -17,6 +17,8 @@ import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.detour.AutoFailover
 import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.ByeDpiManager
+import com.v2ray.ang.detour.FailoverPicker
+import com.v2ray.ang.detour.QuickRules
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.OutboundTrafficStat
@@ -148,7 +150,8 @@ object CoreServiceManager {
     @Throws(Exception::class)
     private fun launchCore(service: Service, vpnInterface: ParcelFileDescriptor?, isReload: Boolean = false) {
         val standaloneByeDpi = ByeDpiConfig.isStandalone()
-        val byeDpiPort = if (ByeDpiConfig.isEnabled()) {
+        val needByeDpi = ByeDpiConfig.isEnabled() || QuickRules.needsByeDpi()
+        val byeDpiPort = if (needByeDpi) {
             ByeDpiManager.start(service)
         } else {
             ByeDpiManager.stop()
@@ -429,10 +432,16 @@ object CoreServiceManager {
 
             ensureActive()
             val endpoint = if (time >= 0) SpeedtestManager.getRemoteIPInfo() else null
+            val fallbackCountry = if (time >= 0 && endpoint?.country.isNullOrBlank()) {
+                if (ByeDpiConfig.isStandalone()) "ByeDPI"
+                else FailoverPicker.extractCountry(currentConfig?.remarks)
+            } else {
+                endpoint?.country
+            }
             val result = ConnectionTestResult(
                 delayMillis = time,
                 errorMessage = errorStr,
-                country = endpoint?.country,
+                country = fallbackCountry,
                 ipAddress = endpoint?.ipAddress,
             )
             withContext(Dispatchers.Main.immediate) {

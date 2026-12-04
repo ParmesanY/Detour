@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
+import com.v2ray.ang.detour.AutoFailover
 import com.v2ray.ang.detour.NetworkDiagnostics
 import com.v2ray.ang.detour.SensitiveApps
 import com.v2ray.ang.detour.VpnVisibilityCheck
@@ -272,6 +273,28 @@ private fun VpnCheckScreen(
                     level = pauseLevel,
                     title = stringResource(R.string.detour_check_pause_title),
                     detail = pauseDetail,
+                )
+                ItemDivider()
+
+                // 6. Auto-failover status & last switch event
+                val failoverOn = AutoFailover.isEnabled()
+                val lastSwitch = AutoFailover.lastEvent()
+                val failoverDetail = when {
+                    !failoverOn -> stringResource(R.string.detour_check_failover_off)
+                    lastSwitch != null -> {
+                        val reasonLabel = if (lastSwitch.reason == "freeze") {
+                            stringResource(R.string.detour_check_failover_reason_freeze)
+                        } else {
+                            stringResource(R.string.detour_check_failover_reason_timeout)
+                        }
+                        stringResource(R.string.detour_check_failover_last, lastSwitch.targetName, reasonLabel)
+                    }
+                    else -> stringResource(R.string.detour_check_failover_ready)
+                }
+                CheckRow(
+                    level = if (failoverOn) VpnVisibilityCheck.Level.OK else VpnVisibilityCheck.Level.INFO,
+                    title = stringResource(R.string.detour_failover_title),
+                    detail = failoverDetail,
                 )
                 ItemDivider()
 

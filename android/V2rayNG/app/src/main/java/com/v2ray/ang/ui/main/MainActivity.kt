@@ -113,6 +113,7 @@ class MainActivity : HelperBaseComponentActivity() {
                     is MainAction.ImportManually -> importManually(action.type)
                     MainAction.RestartService -> LauncherManager.restartServiceOrStart(this, ::requestServiceStart)
                     MainAction.LocateSelectedServer -> mainViewModel.triggerLocateSelectedServer()
+                    MainAction.SelectFastestServer -> selectFastestServer()
                     is MainAction.SelectServer -> setSelectServer(action.guid)
                     is MainAction.EditServer -> editServer(action.guid, action.profile)
                     is MainAction.ShareClipboard -> shareToClipboard(action.guid)
@@ -151,6 +152,7 @@ class MainActivity : HelperBaseComponentActivity() {
             MainDestination.VpnPause -> Intent(this, com.v2ray.ang.ui.detour.VpnPauseActivity::class.java)
             MainDestination.VpnCheck -> Intent(this, com.v2ray.ang.ui.detour.VpnCheckActivity::class.java)
             MainDestination.DpiBypass -> Intent(this, com.v2ray.ang.ui.detour.DpiBypassActivity::class.java)
+            MainDestination.QuickRules -> Intent(this, com.v2ray.ang.ui.detour.QuickRulesActivity::class.java)
             MainDestination.Routing -> Intent(this, RoutingSettingActivity::class.java)
             MainDestination.UserAssets -> Intent(this, UserAssetActivity::class.java)
             MainDestination.Settings -> Intent(this, SettingsActivity::class.java)
@@ -285,6 +287,45 @@ class MainActivity : HelperBaseComponentActivity() {
             mainViewModel.updateSelectedGuid(guid)
             LauncherManager.restartService(this)
         }
+    }
+
+    private fun selectFastestServer() {
+        val groupId = mainViewModel.uiState.value.selectedGroupId
+        val guids = MmkvManager.decodeServerList(groupId)
+        if (guids.isEmpty()) {
+            toast(R.string.detour_empty_title)
+            return
+        }
+        val candidates = guids.mapIndexedNotNull { idx, guid ->
+            val profile = MmkvManager.decodeServerConfig(guid) ?: return@mapIndexedNotNull null
+            if (profile.configType == EConfigType.POLICYGROUP) return@mapIndexedNotNull null
+            val delay = MmkvManager.decodeServerAffiliationInfo(guid)?.testDelayMillis ?: 0L
+            com.v2ray.ang.detour.FailoverPicker.Candidate(
+                guid = guid,
+                delayMillis = delay,
+                order = idx,
+                transportPrior = com.v2ray.ang.detour.FailoverPicker.transportPrior(
+                    profile.configType,
+                    profile.network,
+                    profile.security,
+                ),
+                isUdp = com.v2ray.ang.detour.FailoverPicker.isUdp(profile.configType),
+            )
+        }
+        val best = com.v2ray.ang.detour.FailoverPicker.pickFastest(candidates)
+        if (best == null) {
+            toast(R.string.detour_fastest_testing_first)
+            mainViewModel.onAction(MainAction.TestRealAllServers)
+            return
+        }
+        val remarks = MmkvManager.decodeServerConfig(best.guid)?.remarks.orEmpty()
+        mainViewModel.updateSelectedGuid(best.guid)
+        if (mainViewModel.uiState.value.isRunning) {
+            LauncherManager.restartService(this)
+        } else {
+            requestServiceStart()
+        }
+        toast(getString(R.string.detour_fastest_selected, remarks, best.delayMillis))
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {

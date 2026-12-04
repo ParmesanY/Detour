@@ -303,6 +303,7 @@ class MainViewModel(
             }
 
             MainAction.ToggleService,
+            MainAction.SelectFastestServer,
             MainAction.TestCurrentServer,
             MainAction.ImportQRcode,
             MainAction.ImportClipboard,

@@ -208,7 +208,7 @@ fun MainScreen(
                     isRunning = isRunning,
                     hasServers = groups.isNotEmpty(),
                     onNavigate = onNavigate,
-                    onTestFastest = { onAction(MainAction.TestRealAllServers) },
+                    onTestFastest = { onAction(MainAction.SelectFastestServer) },
                 )
 
                 if (groups.isEmpty()) {
