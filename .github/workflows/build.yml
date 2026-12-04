@@ -155,6 +155,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Detour-${{ matrix.rid }}
+          # Private repo: artifact storage is small; the release keeps the files, these are only for signing.
+          retention-days: 7
           path: |
             out/Detour*.zip
             out/Detour*.tar.gz
@@ -230,6 +232,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Detour-${{ matrix.rid }}
+          # Private repo: artifact storage is small; the release keeps the files, these are only for signing.
+          retention-days: 7
           path: |
             out/Detour*.tar.gz
             out/Detour*.sha256
