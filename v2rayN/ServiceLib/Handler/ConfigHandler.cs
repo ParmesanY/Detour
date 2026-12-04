@@ -202,6 +202,7 @@ public static class ConfigHandler
         }
         config.WarpItem ??= new();
         config.EmergencyItem ??= new();
+        config.BrowserBridge ??= new();
         config.BlockMapItem ??= new();
         if (config.BlockMapItem.Net is not ("home" or "mobile"))
         {

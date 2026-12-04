@@ -96,6 +96,13 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
                 Load();
             }
         });
+        BrowserBridgeManager.Instance.RulesChanged += () => RxSchedulers.MainThreadScheduler.Schedule(() =>
+        {
+            if (!IsDirty)
+            {
+                Load();
+            }
+        });
     }
 
     private void RefreshProfiles()

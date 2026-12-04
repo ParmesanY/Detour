@@ -472,6 +472,41 @@
                             VerticalAlignment="Center"
                             Text="{x:Static resx:AppText.AutoRunWindows}" />
                     </StackPanel>
+                    <StackPanel
+                        Margin="20,0,0,0"
+                        Orientation="Horizontal"
+                        ToolTip="{x:Static resx:AppText.BrowserBridgeHint}">
+                        <ui:ToggleSwitch IsChecked="{Binding BrowserBridge}" />
+                        <TextBlock
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Text="{x:Static resx:AppText.BrowserBridge}" />
+                    </StackPanel>
+                    <!--  Pairing code: selectable, copied into the extension once.  -->
+                    <StackPanel Margin="20,0,0,0" Orientation="Horizontal">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding BridgeCode}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <TextBox
+                            VerticalAlignment="Center"
+                            BorderThickness="0"
+                            Background="Transparent"
+                            FontFamily="{DynamicResource DetourMonoFont}"
+                            IsReadOnly="True"
+                            Text="{Binding BridgeCode, Mode=OneWay}" />
+                        <ui:Button
+                            Margin="8,0,0,0"
+                            Padding="10,4"
+                            Appearance="Secondary"
+                            Command="{Binding NewBridgeCodeCmd}"
+                            Content="{x:Static resx:AppText.BridgeNewCode}" />
+                    </StackPanel>
                 </WrapPanel>
             </DockPanel>
         </Border>

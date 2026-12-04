@@ -173,6 +173,9 @@ if ($isWin) {
     Set-Content -Path "$bin\byedpi\.version" -Value $bd.tag -NoNewline -Encoding ascii
 }
 
+# The browser extension, ready for "Load unpacked" (see extension/README.md).
+Copy-Item (Join-Path $root 'extension') (Join-Path $app 'extension') -Recurse -Force
+
 $readme = if ($isWin) { 'release-readme.txt' } else { 'release-readme-unix.txt' }
 Copy-Item (Join-Path $PSScriptRoot $readme) (Join-Path $app $(if ($isWin) { 'ПРОЧТИ.txt' } else { 'README.txt' })) -Force
 

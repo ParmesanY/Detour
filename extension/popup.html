@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="" width="20" height="20">
+    <span id="host" class="mono">…</span>
+    <button id="toggleSettings" class="link" type="button" data-i18n="settings"></button>
+  </header>
+
+  <p id="status" class="muted"></p>
+
+  <section id="modes" hidden>
+    <div class="grid">
+      <button type="button" data-mode="vpn" data-i18n="modeVpn"></button>
+      <button type="button" data-mode="zapret" data-i18n="modeZapret"></button>
+      <button type="button" data-mode="zapret-vpn" data-i18n="modeZapretVpn"></button>
+      <button type="button" data-mode="direct" data-i18n="modeDirect"></button>
+      <button type="button" data-mode="block" data-i18n="modeBlock"></button>
+      <button type="button" data-mode="warp" data-i18n="modeWarp"></button>
+    </div>
+    <button id="remove" type="button" class="link" data-mode="remove" data-i18n="remove" hidden></button>
+  </section>
+
+  <section id="pair" hidden>
+    <h2 data-i18n="pairTitle"></h2>
+    <p class="muted" data-i18n="pairHint"></p>
+    <label><span data-i18n="code"></span><input id="code" class="mono" autocomplete="off" spellcheck="false"></label>
+    <label><span data-i18n="port"></span><input id="port" class="mono" type="number" min="1" max="65535"></label>
+    <button id="save" type="button" class="primary" data-i18n="save"></button>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

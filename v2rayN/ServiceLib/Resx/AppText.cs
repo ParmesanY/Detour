@@ -538,7 +538,14 @@ public static class AppText
     public static string GameModeHint => T(
         "Пока запущена игра, Detour не меняет сервер на ходу: новый IP посреди матча рвёт игру, а античиты и антифрод (Roblox, Riot) могут забанить аккаунт. Игра идёт по своему правилу: VPN, zapret или напрямую.",
         "While a game runs, Detour never switches servers on the fly: a new IP mid-match drops the game, and anti-cheat / anti-fraud (Roblox, Riot) may ban the account. The game keeps its own rule: VPN, zapret or direct.");
-    public static string AntiCheatPause => T("zapret и античиты", "zapret and anti-cheats");
+    public static string BrowserBridge => T("Расширение для браузера", "Browser extension");
+    public static string BrowserBridgeHint => T(
+        "Расширение Detour для Chrome, Edge, Яндекс Браузера и Firefox: на любой вкладке — «этот сайт через VPN / zapret / напрямую», правило появляется сразу. Расширение лежит в папке extension рядом с Detour. Detour слушает только 127.0.0.1 и отвечает только расширению с кодом ниже.",
+        "Detour's extension for Chrome, Edge, Yandex Browser and Firefox: on any tab, \"this site through VPN / zapret / direct\", the rule appears at once. The extension is in the extension folder next to Detour. Detour listens on 127.0.0.1 only and answers only the extension with the code below.");
+    public static string BridgeCode => T("Код для расширения: {0}  (порт {1})", "Code for the extension: {0}  (port {1})");
+    public static string BridgeNewCode => T("Новый код", "New code");
+    public static string BridgePortBusy => T("Расширение для браузера: порт {0} занят другой программой.", "Browser extension: port {0} is used by another program.");
+    public static string AntiCheatPause =>T("zapret и античиты", "zapret and anti-cheats");
     public static string AntiCheatPauseHint => T(
         "FACEIT, Riot Vanguard (VALORANT, League of Legends) и Easy Anti-Cheat не любят драйвер WinDivert, на котором работает zapret: игра отказывается запускаться или античит ругается. Пока такая игра или клиент запущены, Detour ставит zapret на паузу и выгружает драйвер, а сайты из правил zapret (Discord, YouTube) идут через ByeDPI — обход без драйвера (если он не запустился — через VPN). Игра закрылась — zapret снова работает.",
         "FACEIT, Riot Vanguard (VALORANT, League of Legends) and Easy Anti-Cheat dislike WinDivert, the driver zapret runs on: the game won't start or the anti-cheat complains. While such a game or client runs, Detour pauses zapret and unloads the driver, and the zapret rules' sites (Discord, YouTube) go through ByeDPI, a bypass without a driver (through the VPN if it can't start). Once the game closes, zapret is back.");

@@ -1,0 +1,28 @@
+/* Detour "graphite": mono readouts, 1px lines, one blue accent. */
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --line: #d9dde3; --text: #1c2027; --muted: #5d6673; --accent: #2f6fe8;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16191e; --panel: #1d2127; --line: #2e343d; --text: #e6e9ee; --muted: #9aa3af; --accent: #4f8cff; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; width: 300px; padding: 12px; background: var(--bg); color: var(--text);
+       font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+.mono { font-family: "Cascadia Mono", Consolas, monospace; }
+.muted { color: var(--muted); }
+header { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+#host { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+#status { margin: 10px 0; min-height: 18px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+button { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+         padding: 7px 8px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; margin-top: 8px; }
+button.link { border: 0; background: none; color: var(--accent); padding: 4px 0; }
+#remove { margin-top: 8px; }
+h2 { font-size: 13px; margin: 10px 0 4px; }
+label { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+label span { width: 48px; color: var(--muted); }
+input { flex: 1; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px; }

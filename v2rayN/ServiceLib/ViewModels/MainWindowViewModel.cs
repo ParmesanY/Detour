@@ -428,6 +428,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         StallWatchManager.Instance.Start();
         GameModeManager.Instance.Start();
         AntiCheatGuard.Instance.Start();
+        BrowserBridgeManager.Instance.Apply(_config);
         NetworkResumeManager.Instance.ReconnectRequested += cardChanged =>
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {

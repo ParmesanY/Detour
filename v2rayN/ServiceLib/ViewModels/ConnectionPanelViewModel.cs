@@ -12,6 +12,10 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     public ReactiveCommand<RxVoid, RxVoid> ToggleCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> UnblockCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> CheckIpCmd { get; }
+    public ReactiveCommand<RxVoid, RxVoid> NewBridgeCodeCmd { get; }
+
+    [Reactive] public partial bool BrowserBridge { get; set; }
+    [Reactive] public partial string BridgeCode { get; set; } = string.Empty;
 
     [Reactive] public partial bool AutoRun { get; set; }
     [Reactive] public partial bool ConnectOnStartup { get; set; }
@@ -208,6 +212,13 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         });
 
         CheckIpCmd = ReactiveCommand.CreateFromTask(CheckIpAsync);
+        NewBridgeCodeCmd = ReactiveCommand.CreateFromTask(async () =>
+        {
+            // A leaked code is useless once replaced: the extension has to be paired again.
+            _config.BrowserBridge.Token = BrowserBridgeManager.NewToken();
+            await ConfigHandler.SaveConfig(_config);
+            BridgeCode = BridgeCodeText();
+        });
 
         KillSwitchEnabled = _config.KillSwitchEnabled;
         this.WhenAnyValue(x => x.KillSwitchEnabled).Skip(1).SubscribeAsync(async v =>
@@ -246,6 +257,16 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
             var text = FormatRuleServers(RuleServerFailover.Instance.Snapshot(), RuleServerFailover.RuleTargets);
             RxSchedulers.MainThreadScheduler.Schedule(() => RuleServersText = text);
         };
+        BrowserBridge = _config.BrowserBridge?.Enabled == true;
+        BridgeCode = BridgeCodeText();
+        this.WhenAnyValue(x => x.BrowserBridge).Skip(1).SubscribeAsync(async v =>
+        {
+            _config.BrowserBridge ??= new();
+            _config.BrowserBridge.Enabled = v;
+            BrowserBridgeManager.Instance.Apply(_config);
+            await ConfigHandler.SaveConfig(_config);
+            BridgeCode = BridgeCodeText();
+        });
         AntiCheatPause = _config.AntiCheatPause != false;
         this.WhenAnyValue(x => x.AntiCheatPause).Skip(1).SubscribeAsync(async v =>
         {
@@ -399,6 +420,12 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
             IpCheckText = AppText.IpCheckFailed;
         }
     }
+
+    /// <summary>"Code for the extension: XXXX (port 10970)" while the bridge is on, else empty.</summary>
+    private string BridgeCodeText() =>
+        _config.BrowserBridge is { Enabled: true, Token: { Length: > 0 } token } b
+            ? string.Format(AppText.BridgeCode, token, b.Port)
+            : string.Empty;
 
     /// <summary>"Game: cs2.exe — server pinned · zapret paused: FACEIT", or empty.</summary>
     private void UpdateGameText()
