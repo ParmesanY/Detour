@@ -23,7 +23,10 @@ public class EmergencyModeTests
     [Test]
     public async Task Torrc_LoopbackOnly_ClientOnly_Bridges()
     {
-        var torrc = TorManager.BuildTorrc(10868, ["webtunnel 192.0.2.10:443 X url=https://e.org"], @"C:\Detour\bin\tor\lyrebird.exe", @"C:\Detour\guiConfigs\tor\data");
+        // Paths in the runner's own format: on Linux "\" isn't a separator and GetFileName would keep the whole string.
+        var root = Path.Combine(Path.GetTempPath(), "Detour");
+        var torrc = TorManager.BuildTorrc(10868, ["webtunnel 192.0.2.10:443 X url=https://e.org"],
+            Path.Combine(root, "bin", "tor", "lyrebird.exe"), Path.Combine(root, "guiConfigs", "tor", "data"));
         await Assert.That(torrc).Contains("SocksPort 127.0.0.1:10868");
         await Assert.That(torrc).Contains("ClientOnly 1");
         await Assert.That(torrc).Contains("UseBridges 1");
