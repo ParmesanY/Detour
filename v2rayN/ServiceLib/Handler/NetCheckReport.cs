@@ -52,6 +52,7 @@ public static class NetCheckReport
         sb.AppendLine(AppText.NetCheckSites);
         var dnsStubs = 0;
         var frozenHosting = new List<string>();
+        var deadHosting = new List<string>();
         var blockedSites = new List<string>();
         var realIps = new Dictionary<string, IPAddress>();
         foreach (var (name, host, path) in _sites)
@@ -88,6 +89,12 @@ public static class NetCheckReport
                 if (_hosting.Contains(name) && r.Tls && r.Error.Length > 0 && r.Bytes is > 0 and < 40_000)
                 {
                     frozenHosting.Add(name);
+                }
+                // A hosting network cut before any data (TLS silence/reset, or no TCP at all): a VPN server there
+                // doesn't work from here whatever its protocol.
+                else if (_hosting.Contains(name) && (r.DpiLike || !r.Tcp))
+                {
+                    deadHosting.Add(name);
                 }
                 if (!_hosting.Contains(name) && (r.DpiLike || !r.Tcp))
                 {
@@ -131,6 +138,24 @@ public static class NetCheckReport
             }
             sb.AppendLine($"{name,-20} {addr}:{port}  {(ok ? AppText.NetCheckOk : AppText.NetCheckNoAnswer)}");
         }
+        // The default WARP entry is closed: look for one of the others the WARP page offers.
+        string? warpOpen = null;
+        if (ipBlocked.Contains("Cloudflare WARP"))
+        {
+            foreach (var ep in WarpManager.Endpoints.Where(e => e != WarpManager.DefaultEndpoint))
+            {
+                ct.ThrowIfCancellationRequested();
+                progress?.Report("WARP " + ep);
+                var i = ep.LastIndexOf(':');
+                if (IPAddress.TryParse(ep[..i].Trim('[', ']'), out var a) && int.TryParse(ep[(i + 1)..], out var p)
+                    && await TcpAsync(a, p, local, ct))
+                {
+                    warpOpen = ep;
+                    break;
+                }
+            }
+            sb.AppendLine(warpOpen != null ? string.Format(AppText.NetCheckWarpAlt, warpOpen) : AppText.NetCheckWarpNone);
+        }
         sb.AppendLine();
 
         // Advice from what was found.
@@ -144,13 +169,22 @@ public static class NetCheckReport
         {
             advice.Add(string.Format(AppText.NetCheckAdviceFreeze, string.Join(", ", frozenHosting)));
         }
+        if (deadHosting.Count > 0)
+        {
+            advice.Add(string.Format(AppText.NetCheckAdviceHostingDead, string.Join(", ", deadHosting)));
+        }
+        if (warpOpen != null)
+        {
+            advice.Add(string.Format(AppText.NetCheckAdviceWarp, warpOpen));
+        }
         if (sniDpi || blockedSites.Count > 0)
         {
             advice.Add(string.Format(AppText.NetCheckAdviceSni, string.Join(", ", blockedSites.DefaultIfEmpty("—"))));
         }
         if (ipBlocked.Count > 0)
         {
-            advice.Add(string.Format(AppText.NetCheckAdviceIp, string.Join(", ", ipBlocked)));
+            var warpClosed = ipBlocked.Contains("Cloudflare WARP") && warpOpen == null;
+            advice.Add(string.Format(warpClosed ? AppText.NetCheckAdviceIpNoWarp : AppText.NetCheckAdviceIp, string.Join(", ", ipBlocked)));
         }
         if (advice.Count == 0)
         {

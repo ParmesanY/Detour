@@ -250,6 +250,16 @@ public static class AppText
         "The ISP blocks sites by name (DPI): {0}. zapret helps with them (+zapret or +zapret+vpn rule).");
     public static string NetCheckAdviceIp => T("Заблокированы по IP: {0}. zapret тут не поможет, нужен VPN или WARP.",
         "Blocked by IP: {0}. zapret won't help, use VPN or WARP.");
+    public static string NetCheckAdviceHostingDead => T(
+        "Хостинги {0} не отвечают ещё до данных (тишина или нет ответа). Похоже, провайдер режет их сети целиком: VPN-сервер там, скорее всего, не заработает. Проверьте свой сервер: «Дробление VPN-трафика» → «Подобрать для сервера»; не помогло — берите сервер у другого хостинга (у провайдера VPN — другой город или страну).",
+        "Hosting networks {0} don't answer before any data (silence or no answer). The ISP seems to cut their networks entirely: a VPN server there most likely won't work. Check yours: \"VPN traffic splitting\" → \"Pick for this server\"; if that fails, take a server at another hosting (another city or country at your VPN provider).");
+    public static string NetCheckAdviceIpNoWarp => T("Заблокированы по IP: {0}. zapret тут не поможет, а все точки входа WARP закрыты — нужен VPN.",
+        "Blocked by IP: {0}. zapret won't help, and every WARP entry is closed: you need the VPN.");
+    public static string NetCheckWarpAlt => T("  WARP: основная точка закрыта, но открыта {0} (по TCP)", "  WARP: the default entry is closed, but {0} is open (TCP)");
+    public static string NetCheckWarpNone => T("  WARP: закрыты все известные точки входа (по TCP)", "  WARP: every known entry is closed (TCP)");
+    public static string NetCheckAdviceWarp => T(
+        "Для WARP выберите точку входа {0} на странице WARP: основная у вашего провайдера закрыта.",
+        "For WARP pick the entry {0} on the WARP page: your ISP closes the default one.");
     public static string NetCheckAdviceNone => T("Явных блокировок не найдено.", "No obvious blocks found.");
 
     // VPN strategies (zapret page): fragmentation of the VPN connection itself + server diagnosis
