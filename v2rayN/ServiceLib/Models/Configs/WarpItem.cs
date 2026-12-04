@@ -18,6 +18,12 @@ public class WarpItem
     /// <summary>Cloudflare endpoint, ip:port.</summary>
     public string Endpoint { get; set; } = WarpManager.DefaultEndpoint;
 
+    /// <summary>
+    /// Transport: "wireguard" (Xray, the registration below), "masque" (usque, HTTP/3 on UDP 443) or "masque-h2"
+    /// (usque, HTTP/2 on TCP 443). See <see cref="UsqueCore" />.
+    /// </summary>
+    public string Mode { get; set; } = UsqueCore.ModeWireGuard;
+
     // Device registration (empty until "Register").
     public string? PrivateKey { get; set; }
     public string? PeerPublicKey { get; set; }

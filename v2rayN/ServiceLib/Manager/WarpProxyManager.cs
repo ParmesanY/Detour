@@ -47,6 +47,10 @@ public sealed class WarpProxyManager
     {
         var config = AppManager.Instance.Config;
         var item = config.WarpItem;
+        if (UsqueCore.UsesUsque(item))
+        {
+            return await StartUsqueAsync(item);
+        }
         var reg = WarpManager.FromItem(item);
         if (reg is null)
         {
@@ -121,6 +125,86 @@ public sealed class WarpProxyManager
         }
     }
 
+    /// <summary>WARP over MASQUE: usque registers once (through the VPN while it has no direct rule), then serves SOCKS.</summary>
+    private async Task<(bool Success, string Message)> StartUsqueAsync(WarpItem item)
+    {
+        if (!UsqueCore.IsInstalled)
+        {
+            return (false, AppText.WarpNoUsque);
+        }
+        await StopAsync();
+        if (!UsqueCore.IsRegistered)
+        {
+            var (ok, message) = await UsqueCore.RegisterAsync();
+            if (!ok)
+            {
+                return (false, message);
+            }
+        }
+        await _lock.WaitAsync();
+        try
+        {
+            if (TgWsProxyManager.IsPortBusy(item.Port))
+            {
+                return (false, string.Format(AppText.WarpPortBusy, item.Port));
+            }
+            _log = new StreamWriter(LogPath, false) { AutoFlush = true };
+            var psi = new ProcessStartInfo
+            {
+                FileName = UsqueCore.ExePath,
+                WorkingDirectory = RootDir,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var a in UsqueCore.SocksArgs(UsqueCore.ConfigPath, item.Port, item.Mode == UsqueCore.ModeMasqueHttp2))
+            {
+                psi.ArgumentList.Add(a);
+            }
+            var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            proc.OutputDataReceived += (_, e) => WriteLog(e.Data);
+            proc.ErrorDataReceived += (_, e) => WriteLog(e.Data);
+            proc.Exited += (_, _) => StateChanged?.Invoke();
+            proc.Start();
+            proc.BeginOutputReadLine();
+            proc.BeginErrorReadLine();
+            _job ??= new WindowsJobService();
+            _job.AddProcess(proc.Handle);
+            _process = proc;
+
+            for (var i = 0; i < 40; i++)
+            {
+                await Task.Delay(250);
+                if (proc.HasExited)
+                {
+                    return (false, string.Format(AppText.WarpExited, proc.ExitCode));
+                }
+                if (TgWsProxyManager.IsPortBusy(item.Port))
+                {
+                    break;
+                }
+            }
+            Logging.SaveLog($"{_tag}: usque ({item.Mode}) on 127.0.0.1:{item.Port}");
+            // From now on usque.exe goes direct (UsqueCore.DirectRule): the core must pick that up.
+            AppEvents.CoreReloadRequested.Publish();
+            return (true, AppText.WarpRunning);
+        }
+        catch (Exception ex)
+        {
+            Logging.SaveLog(_tag, ex);
+            return (false, ex.Message);
+        }
+        finally
+        {
+            _lock.Release();
+            StateChanged?.Invoke();
+        }
+    }
+
+    /// <summary>usque is the running WARP proxy (its process needs the direct rule).</summary>
+    public bool RunsUsque => IsRunning && UsqueCore.UsesUsque(AppManager.Instance.Config.WarpItem);
+
     /// <summary>
     /// Turns WARP on or off the way the page's switch does: remembers it for the next start, starts or
     /// stops the proxy and reloads the core so "+warp" rules follow.
@@ -128,7 +212,8 @@ public sealed class WarpProxyManager
     public async Task<(bool Success, string Message)> SetEnabledAsync(bool enabled)
     {
         var config = AppManager.Instance.Config;
-        if (enabled && !WarpManager.IsRegistered(config.WarpItem))
+        // MASQUE registers by itself on the first start.
+        if (enabled && !UsqueCore.UsesUsque(config.WarpItem) && !WarpManager.IsRegistered(config.WarpItem))
         {
             return (false, AppText.WarpRegisterFirst);
         }

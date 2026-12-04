@@ -142,6 +142,11 @@ public class KillSwitchManager
         {
             list.Add(TgWsProxyManager.ExePath);
         }
+        // WARP over MASQUE is a tunnel too (the Xray WireGuard variant is a core and already allowed).
+        if (AppManager.Instance.Config?.WarpItem is { Enabled: true } warp && UsqueCore.UsesUsque(warp) && File.Exists(UsqueCore.ExePath))
+        {
+            list.Add(UsqueCore.ExePath);
+        }
         // Emergency mode: Tor is the tunnel then, and it dials its bridges itself.
         foreach (var tor in new[] { TorManager.ExePath, TorManager.TransportPath })
         {

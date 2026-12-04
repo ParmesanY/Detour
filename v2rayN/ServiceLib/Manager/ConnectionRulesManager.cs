@@ -29,6 +29,10 @@ public class ConnectionRulesManager
         {
             compiled.RoutingRules.Insert(0, ByeDpiManager.DirectRule());
         }
+        if (WarpProxyManager.Instance.RunsUsque)
+        {
+            compiled.RoutingRules.Insert(0, UsqueCore.DirectRule());
+        }
         if (config.TgWsProxyItem?.Enabled == true)
         {
             compiled.RoutingRules.Insert(0, TgWsProxyManager.DirectRule());

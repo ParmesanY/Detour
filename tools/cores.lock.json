@@ -57,5 +57,13 @@
                    "sha256":  {
                                   "byedpi-17.3-x86_64-w64.zip":  "70d2c94147193cb915f9c6eb5144b8d404dacbcfa90bda2383b6b211afafa456"
                               }
-               }
+               },
+    "usque":  {
+                  "repo":  "Diniboy1123/usque",
+                  "tag":  "v4.2.1",
+                  "bundled":  true,
+                  "sha256":  {
+                                 "usque_4.2.1_windows_amd64.zip":  "f6f7f0a1a2bc9bcc15cf563ec1f892d00690a92c086b23ed3211b802209099e7"
+                             }
+              }
 }

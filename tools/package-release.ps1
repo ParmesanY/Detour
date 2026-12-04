@@ -171,6 +171,21 @@ if ($isWin) {
     # MIT: the license goes with the binary (the release zip has none).
     Fetch "https://raw.githubusercontent.com/$($bd.repo)/$($bd.tag)/LICENSE" "$bin\byedpi\LICENSE-byedpi.txt" 100
     Set-Content -Path "$bin\byedpi\.version" -Value $bd.tag -NoNewline -Encoding ascii
+
+    # WARP over MASQUE (HTTP/3 or HTTP/2 on 443) where WireGuard WARP is closed: usque (MIT).
+    Write-Host 'usque'
+    $uq = Pinned 'usque'
+    $uqAsset = @($uq.sha256.PSObject.Properties.Name)[0]
+    FetchPinned 'usque' $uqAsset "$tmp\usque.zip"
+    $x = Join-Path $tmp 'usque-src'
+    Expand-Archive -Path "$tmp\usque.zip" -DestinationPath $x -Force
+    foreach ($f in 'usque.exe', 'LICENSE.md') {
+        if (-not (Test-Path "$x\$f")) { throw "usque release: $f not found" }
+    }
+    New-Item -ItemType Directory -Force "$bin\usque" | Out-Null
+    Copy-Item "$x\usque.exe" "$bin\usque\usque.exe" -Force
+    Copy-Item "$x\LICENSE.md" "$bin\usque\LICENSE-usque.md" -Force
+    Set-Content -Path "$bin\usque\.version" -Value $uq.tag -NoNewline -Encoding ascii
 }
 
 # The browser extension, ready for "Load unpacked" (see extension/README.md).

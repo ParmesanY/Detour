@@ -18,6 +18,11 @@ public partial class WarpViewModel : MyReactiveObject
     [Reactive] public partial bool IsBusy { get; set; }
     [Reactive] public partial bool Enabled { get; set; }
     [Reactive] public partial bool Noise { get; set; }
+
+    /// <summary>Index into <see cref="UsqueCore.Modes" />: WireGuard, MASQUE (HTTP/3), MASQUE over HTTP/2.</summary>
+    [Reactive] public partial int ModeIndex { get; set; }
+
+    public IReadOnlyList<string> ModeNames { get; } = [AppText.WarpModeWireGuard, AppText.WarpModeMasque, AppText.WarpModeMasqueH2];
     [Reactive] public partial bool NoRulesHint { get; set; }
     [Reactive] public partial string PortText { get; set; } = string.Empty;
     [Reactive] public partial string EndpointText { get; set; } = string.Empty;
@@ -81,6 +86,18 @@ public partial class WarpViewModel : MyReactiveObject
             await ConfigHandler.SaveConfig(_config);
             await RunBusy(RestartIfRunning);
         });
+
+        this.WhenAnyValue(x => x.ModeIndex).Skip(1).SubscribeAsync(async i =>
+        {
+            if (_loading || i < 0 || i >= UsqueCore.Modes.Count)
+            {
+                return;
+            }
+            _config.WarpItem.Mode = UsqueCore.Modes[i];
+            await ConfigHandler.SaveConfig(_config);
+            await RunBusy(RestartIfRunning);
+            Refresh();
+        });
     }
 
     private void Refresh()
@@ -89,9 +106,11 @@ public partial class WarpViewModel : MyReactiveObject
         try
         {
             var item = _config.WarpItem;
-            IsRegistered = WarpManager.IsRegistered(item);
+            // MASQUE registers by itself on the first start.
+            IsRegistered = WarpManager.IsRegistered(item) || UsqueCore.UsesUsque(item);
             Enabled = item.Enabled;
             Noise = item.Noise;
+            ModeIndex = Math.Max(0, UsqueCore.Modes.ToList().IndexOf(item.Mode ?? UsqueCore.ModeWireGuard));
             PortText = item.Port.ToString();
             EndpointText = item.Endpoint;
             DeviceText = IsRegistered ? string.Format(AppText.WarpDevice, item.AddressV4) : AppText.WarpNotRegistered;

@@ -90,7 +90,7 @@ Detour в фоне проверяет прямой путь и переводи�
   Сервер ищется по названию из списка серверов: сначала точное совпадение, потом первое, где есть этот текст.
   Подходят и серверы-конфиги (полный JSON Xray), если основной сервер такой же и включён TUN.
   На главной видно, через какой сервер сейчас идёт каждое такое правило.
-- **Cloudflare WARP** (эксперимент): бесплатная регистрация в один клик, правила `+warp` или набор `@warp`.
+- **Cloudflare WARP** (эксперимент): бесплатная регистрация в один клик, правила `+warp` или набор `@warp`. Где WireGuard-WARP закрыт, есть протокол MASQUE (HTTP/3 или HTTP/2 по 443, через [usque](https://github.com/Diniboy1123/usque)).
 
 **zapret**
 - Встроенная сборка Flowseal, скачивается одной кнопкой; мастер первого запуска подбирает стратегию сам.
@@ -209,10 +209,11 @@ Detour распространяется под **GPL-3.0** (см. [LICENSE](LICE
 | [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) | Flowseal | MIT |
 | [Tor](https://www.torproject.org), [lyrebird / Snowflake](https://gitlab.torproject.org/tpo/anti-censorship) — аварийный режим | The Tor Project | BSD-3 / GPL-3.0 (сборка Tor Expert Bundle) |
 | [ByeDPI](https://github.com/hufrea/byedpi) — обход на время игр с античитом | hufrea | MIT |
+| [usque](https://github.com/Diniboy1123/usque) — WARP через MASQUE | Diniboy1123 | MIT |
 | [WPF-UI](https://github.com/lepoco/wpfui) | lepo.co | MIT |
 | [Twemoji](https://github.com/twitter/twemoji) — флаги стран | Twitter | CC-BY 4.0 |
 
-zapret, TG WS Proxy, Tor, ByeDPI и ядра не входят в исходники: сборка берёт их с официальных страниц релизов (Tor — с dist.torproject.org) и сверяет хеши.
+zapret, TG WS Proxy, Tor, ByeDPI, usque и ядра не входят в исходники: сборка берёт их с официальных страниц релизов (Tor — с dist.torproject.org) и сверяет хеши.
 
 ---
 

@@ -100,6 +100,25 @@
                 </ui:Button>
             </ui:CardControl>
 
+            <!--  Transport  -->
+            <ui:CardControl Margin="0,0,0,4" Icon="{ui:SymbolIcon ArrowSwap24}">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.WarpMode}" />
+                        <TextBlock
+                            Margin="0,2,24,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{x:Static resx:AppText.WarpModeHint}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ComboBox
+                    MinWidth="220"
+                    ItemsSource="{Binding ModeNames}"
+                    SelectedIndex="{Binding ModeIndex}" />
+            </ui:CardControl>
+
             <!--  Noise  -->
             <ui:CardControl Margin="0,0,0,4" Icon="{ui:SymbolIcon ShieldLock24}">
                 <ui:CardControl.Header>

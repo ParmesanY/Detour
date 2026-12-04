@@ -257,7 +257,12 @@ public static class AppText
         "Blocked by IP: {0}. zapret won't help, and every WARP entry is closed: you need the VPN.");
     public static string NetCheckWarpAlt => T("  WARP: основная точка закрыта, но открыта {0} (по TCP)", "  WARP: the default entry is closed, but {0} is open (TCP)");
     public static string NetCheckWarpNone => T("  WARP: закрыты все известные точки входа (по TCP)", "  WARP: every known entry is closed (TCP)");
-    public static string NetCheckAdviceWarp => T(
+    public static string NetCheckMasqueOpen => T("  WARP MASQUE: {0}:443 открыт (TCP)", "  WARP MASQUE: {0}:443 is open (TCP)");
+    public static string NetCheckMasqueClosed => T("  WARP MASQUE: {0}:443 закрыт (TCP)", "  WARP MASQUE: {0}:443 is closed (TCP)");
+    public static string NetCheckAdviceMasque => T(
+        "WireGuard-WARP закрыт, но точка MASQUE отвечает: на странице WARP выберите протокол «MASQUE (HTTP/2, TCP 443)».",
+        "WireGuard WARP is closed, but the MASQUE entry answers: on the WARP page pick the protocol \"MASQUE (HTTP/2, TCP 443)\".");
+    public static string NetCheckAdviceWarp =>T(
         "Для WARP выберите точку входа {0} на странице WARP: основная у вашего провайдера закрыта.",
         "For WARP pick the entry {0} on the WARP page: your ISP closes the default one.");
     public static string NetCheckAdviceNone => T("Явных блокировок не найдено.", "No obvious blocks found.");
@@ -698,6 +703,14 @@ public static class AppText
         "Cloudflare did not answer the registration. Try again with the VPN connected.");
     public static string WarpNoSingbox => T("Для ключей WireGuard нужен sing-box: скачайте ядра.", "sing-box is needed for WireGuard keys: download the cores.");
     public static string WarpNoXray => T("Не найден Xray: скачайте ядра.", "Xray not found: download the cores.");
+    public static string WarpNoUsque => T("Нет usque (bin\\usque\\usque.exe): он входит в архив Detour для Windows.", "usque is missing (bin\\usque\\usque.exe): it ships in Detour's Windows archive.");
+    public static string WarpMode => T("Протокол", "Protocol");
+    public static string WarpModeHint => T(
+        "WireGuard — обычный WARP (у многих провайдеров в России закрыт). MASQUE — новый протокол Cloudflare: HTTP/3 по UDP 443 или HTTP/2 по TCP 443, для провайдера похож на обычный HTTPS. Регистрация MASQUE отдельная и делается сама при первом запуске; если Detour подключён, она идёт через VPN.",
+        "WireGuard is the usual WARP (closed by many Russian ISPs). MASQUE is Cloudflare's newer protocol: HTTP/3 on UDP 443 or HTTP/2 on TCP 443, which looks like ordinary HTTPS to the ISP. MASQUE has its own registration, made by itself on the first start; with Detour connected it goes through the VPN.");
+    public static string WarpModeWireGuard => "WireGuard";
+    public static string WarpModeMasque => T("MASQUE (HTTP/3, UDP 443)", "MASQUE (HTTP/3, UDP 443)");
+    public static string WarpModeMasqueH2 => T("MASQUE (HTTP/2, TCP 443)", "MASQUE (HTTP/2, TCP 443)");
     public static string WarpPortBusy => T("Порт {0} занят другой программой. Укажите другой порт.",
         "Port {0} is used by another program. Choose another port.");
     public static string WarpExited => T("Прокси WARP завершился с кодом {0}. Смотрите журнал.", "The WARP proxy exited with code {0}. See the log.");

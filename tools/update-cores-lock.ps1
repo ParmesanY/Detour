@@ -5,7 +5,8 @@ param(
     [string]$Tpws = '',      # bol-van/zapret
     [string]$TgWs = '',      # Flowseal/tg-ws-proxy (installed by the app, not shipped in the archive)
     [string]$Tor = '',       # Tor Browser version of the Expert Bundle, e.g. 16.0.1; empty = keep the pinned one
-    [string]$ByeDpi = ''     # hufrea/byedpi tag, empty = latest
+    [string]$ByeDpi = '',    # hufrea/byedpi tag, empty = latest
+    [string]$Usque = ''      # Diniboy1123/usque tag, empty = latest
 )
 # Pins the cores a release ships: writes tools/cores.lock.json with each release tag and the SHA-256 of
 # every asset package-release.ps1 downloads. Hashes come from GitHub's asset digests. Run it on purpose
@@ -61,6 +62,7 @@ $lock = [ordered]@{
     tgws = Pin 'Flowseal/tg-ws-proxy' $TgWs @('TgWsProxy_windows.exe', 'TgWsProxy_windows_arm64.exe')
     tor = PinTor $Tor
     byedpi = PinByeDpi $ByeDpi
+    usque = & { $u = Pin 'Diniboy1123/usque' $Usque @('usque_{ver}_windows_amd64.zip'); $u['bundled'] = $true; $u }
 }
 $path = Join-Path $PSScriptRoot 'cores.lock.json'
 [IO.File]::WriteAllText($path, ($lock | ConvertTo-Json -Depth 5) + "`n", (New-Object Text.UTF8Encoding $false))

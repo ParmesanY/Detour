@@ -10,6 +10,9 @@ namespace ServiceLib.Handler;
 /// </summary>
 public static class NetCheckReport
 {
+    /// <summary>Cloudflare's MASQUE entry for HTTP/2 over TCP (usque's default endpoint_h2_v4).</summary>
+    private const string MasqueH2Entry = "162.159.198.2";
+
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(7);
     private const int _maxBytes = 64 * 1024;
 
@@ -156,6 +159,14 @@ public static class NetCheckReport
             }
             sb.AppendLine(warpOpen != null ? string.Format(AppText.NetCheckWarpAlt, warpOpen) : AppText.NetCheckWarpNone);
         }
+        // WireGuard WARP closed: MASQUE's HTTP/2 entry (TCP 443) is what usque would use instead.
+        var masqueOpen = false;
+        if (ipBlocked.Contains("Cloudflare WARP") && warpOpen == null)
+        {
+            progress?.Report("WARP MASQUE");
+            masqueOpen = await TcpAsync(IPAddress.Parse(MasqueH2Entry), 443, local, ct);
+            sb.AppendLine(string.Format(masqueOpen ? AppText.NetCheckMasqueOpen : AppText.NetCheckMasqueClosed, MasqueH2Entry));
+        }
         sb.AppendLine();
 
         // Advice from what was found.
@@ -177,13 +188,17 @@ public static class NetCheckReport
         {
             advice.Add(string.Format(AppText.NetCheckAdviceWarp, warpOpen));
         }
+        if (masqueOpen)
+        {
+            advice.Add(AppText.NetCheckAdviceMasque);
+        }
         if (sniDpi || blockedSites.Count > 0)
         {
             advice.Add(string.Format(AppText.NetCheckAdviceSni, string.Join(", ", blockedSites.DefaultIfEmpty("—"))));
         }
         if (ipBlocked.Count > 0)
         {
-            var warpClosed = ipBlocked.Contains("Cloudflare WARP") && warpOpen == null;
+            var warpClosed = ipBlocked.Contains("Cloudflare WARP") && warpOpen == null && !masqueOpen;
             advice.Add(string.Format(warpClosed ? AppText.NetCheckAdviceIpNoWarp : AppText.NetCheckAdviceIp, string.Join(", ", ipBlocked)));
         }
         if (advice.Count == 0)
