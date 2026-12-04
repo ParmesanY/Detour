@@ -267,7 +267,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
             await ConfigHandler.SaveConfig(_config);
             BridgeCode = BridgeCodeText();
         });
-        AntiCheatPause = _config.AntiCheatPause != false;
+        AntiCheatPause = _config.AntiCheatPause == true;
         this.WhenAnyValue(x => x.AntiCheatPause).Skip(1).SubscribeAsync(async v =>
         {
             _config.AntiCheatPause = v;

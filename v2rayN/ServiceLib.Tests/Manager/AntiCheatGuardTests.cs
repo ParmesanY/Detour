@@ -21,11 +21,11 @@ public class AntiCheatGuardTests
     }
 
     [Test]
-    public async Task Applies_OnlyWithZapretOnAndTheGuardOn()
+    public async Task Applies_OnlyWithZapretOnAndTheGuardSwitchedOn()
     {
-        var on = new Config { ZapretItem = new() { Enabled = true } };
+        var on = new Config { ZapretItem = new() { Enabled = true }, AntiCheatPause = true };
         var zapretOff = new Config { ZapretItem = new() { Enabled = false } };
-        var guardOff = new Config { ZapretItem = new() { Enabled = true }, AntiCheatPause = false };
+        var guardOff = new Config { ZapretItem = new() { Enabled = true } };
 
         await AntiCheatGuard.Applies(on).Should().BeEqualTo(OperatingSystem.IsWindows());
         await AntiCheatGuard.Applies(zapretOff).Should().BeFalse();

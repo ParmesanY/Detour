@@ -64,7 +64,7 @@ public sealed class AntiCheatGuard
 
     /// <summary>Whether this pause makes sense: winws on Windows, zapret on, the guard not switched off.</summary>
     public static bool Applies(Config config) =>
-        Utils.IsWindows() && !ZapretManager.UsesTpws && config.AntiCheatPause != false && config.ZapretItem?.Enabled == true;
+        Utils.IsWindows() && !ZapretManager.UsesTpws && config.AntiCheatPause == true && config.ZapretItem?.Enabled == true;
 
     public void Start()
     {

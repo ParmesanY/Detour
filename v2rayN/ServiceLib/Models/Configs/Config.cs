@@ -64,7 +64,7 @@ public class Config
     /// <summary>Extra game exe names (without path) on top of the built-in list.</summary>
     public List<string>? GameProcesses { get; set; }
 
-    /// <summary>Pause zapret (winws + WinDivert) while a game with a strict anti-cheat runs (null = on).</summary>
+    /// <summary>Pause zapret (winws + WinDivert) while a game with a strict anti-cheat runs (null = off: many anti-cheats live with it).</summary>
     public bool? AntiCheatPause { get; set; }
 
     /// <summary>While paused, zapret rules go through ByeDPI (no driver) instead of the VPN (null = on).</summary>
