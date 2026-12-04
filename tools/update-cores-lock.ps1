@@ -4,7 +4,8 @@ param(
     [string]$Zapret = '',    # Flowseal/zapret-discord-youtube
     [string]$Tpws = '',      # bol-van/zapret
     [string]$TgWs = '',      # Flowseal/tg-ws-proxy (installed by the app, not shipped in the archive)
-    [string]$Tor = ''        # Tor Browser version of the Expert Bundle, e.g. 16.0.1; empty = keep the pinned one
+    [string]$Tor = '',       # Tor Browser version of the Expert Bundle, e.g. 16.0.1; empty = keep the pinned one
+    [string]$ByeDpi = ''     # hufrea/byedpi tag, empty = latest
 )
 # Pins the cores a release ships: writes tools/cores.lock.json with each release tag and the SHA-256 of
 # every asset package-release.ps1 downloads. Hashes come from GitHub's asset digests. Run it on purpose
@@ -42,6 +43,14 @@ function PinTor([string]$ver) {
     if (-not $line) { throw "Tor $ver`: no $asset in the release checksums" }
     [ordered]@{ url = $base; tag = $ver; sha256 = [ordered]@{ $asset = $Matches[1] } }
 }
+# ByeDPI (anti-cheat pause, Windows): its asset names drop the "0." of the tag (v0.17.3 -> byedpi-17.3-...).
+# "bundled": only in the release archive, never installed by the app, so not on the signed trusted list.
+function PinByeDpi([string]$tag) {
+    $r = Release 'hufrea/byedpi' $tag
+    $a = $r.assets | Where-Object name -Like '*-x86_64-w64.zip' | Select-Object -First 1
+    if (-not $a -or $a.digest -notmatch '^sha256:([0-9a-f]{64})$') { throw "byedpi $($r.tag_name): no x86_64-w64 zip with a digest" }
+    [ordered]@{ repo = 'hufrea/byedpi'; tag = $r.tag_name; bundled = $true; sha256 = [ordered]@{ $a.name = $Matches[1] } }
+}
 $existing = Get-Content (Join-Path $PSScriptRoot 'cores.lock.json') -Raw | ConvertFrom-Json
 
 $lock = [ordered]@{
@@ -51,6 +60,7 @@ $lock = [ordered]@{
     tpws = Pin 'bol-van/zapret' $Tpws @('zapret-{tag}.zip')
     tgws = Pin 'Flowseal/tg-ws-proxy' $TgWs @('TgWsProxy_windows.exe', 'TgWsProxy_windows_arm64.exe')
     tor = PinTor $Tor
+    byedpi = PinByeDpi $ByeDpi
 }
 $path = Join-Path $PSScriptRoot 'cores.lock.json'
 [IO.File]::WriteAllText($path, ($lock | ConvertTo-Json -Depth 5) + "`n", (New-Object Text.UTF8Encoding $false))

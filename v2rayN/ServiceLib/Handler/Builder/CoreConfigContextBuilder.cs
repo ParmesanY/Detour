@@ -96,7 +96,8 @@ public class CoreConfigContextBuilder
                 if (ruleItem.OutboundTag == Global.ZapretOutboundRemarks)
                 {
                     // macOS/Linux zapret rules: the tpws SOCKS proxy; direct while it isn't running (as winws off).
-                    if (ZapretManager.Instance.IsRunning)
+                    // Windows while zapret is paused for an anti-cheat: ByeDPI on the same port.
+                    if (ZapretManager.Instance.IsRunning || ByeDpiManager.Instance.IsRunning)
                     {
                         context.AllProxiesMap[$"remark:{ruleItem.OutboundTag}"] = ZapretManager.TpwsProxyNode(config);
                     }

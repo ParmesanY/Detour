@@ -66,6 +66,9 @@ public class Config
     /// <summary>Pause zapret (winws + WinDivert) while a game with a strict anti-cheat runs (null = on).</summary>
     public bool? AntiCheatPause { get; set; }
 
+    /// <summary>While paused, zapret rules go through ByeDPI (no driver) instead of the VPN (null = on).</summary>
+    public bool? AntiCheatByeDpi { get; set; }
+
     /// <summary>Extra exe names that pause zapret, on top of <see cref="AntiCheatGuard.KnownTriggers" />.</summary>
     public List<string>? AntiCheatProcesses { get; set; }
 

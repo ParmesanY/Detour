@@ -540,11 +540,14 @@ public static class AppText
         "While a game runs, Detour never switches servers on the fly: a new IP mid-match drops the game, and anti-cheat / anti-fraud (Roblox, Riot) may ban the account. The game keeps its own rule: VPN, zapret or direct.");
     public static string AntiCheatPause => T("zapret и античиты", "zapret and anti-cheats");
     public static string AntiCheatPauseHint => T(
-        "FACEIT, Riot Vanguard (VALORANT, League of Legends) и Easy Anti-Cheat не любят драйвер WinDivert, на котором работает zapret: игра отказывается запускаться или античит ругается. Пока такая игра или клиент запущены, Detour ставит zapret на паузу и выгружает драйвер, а сайты из правил zapret (Discord, YouTube) идут через VPN. Игра закрылась — zapret снова работает.",
-        "FACEIT, Riot Vanguard (VALORANT, League of Legends) and Easy Anti-Cheat dislike WinDivert, the driver zapret runs on: the game won't start or the anti-cheat complains. While such a game or client runs, Detour pauses zapret and unloads the driver, and the zapret rules' sites (Discord, YouTube) go through the VPN. Once the game closes, zapret is back.");
+        "FACEIT, Riot Vanguard (VALORANT, League of Legends) и Easy Anti-Cheat не любят драйвер WinDivert, на котором работает zapret: игра отказывается запускаться или античит ругается. Пока такая игра или клиент запущены, Detour ставит zapret на паузу и выгружает драйвер, а сайты из правил zapret (Discord, YouTube) идут через ByeDPI — обход без драйвера (если он не запустился — через VPN). Игра закрылась — zapret снова работает.",
+        "FACEIT, Riot Vanguard (VALORANT, League of Legends) and Easy Anti-Cheat dislike WinDivert, the driver zapret runs on: the game won't start or the anti-cheat complains. While such a game or client runs, Detour pauses zapret and unloads the driver, and the zapret rules' sites (Discord, YouTube) go through ByeDPI, a bypass without a driver (through the VPN if it can't start). Once the game closes, zapret is back.");
     public static string AntiCheatPaused => T(
         "{0}: zapret на паузе, драйвер WinDivert выгружен, сайты zapret идут через VPN. Если {0} уже успел пожаловаться на драйвер, перезапустите его.",
         "{0}: zapret paused, the WinDivert driver unloaded, zapret sites go through the VPN. If {0} already complained about the driver, restart it.");
+    public static string AntiCheatPausedByeDpi => T(
+        "{0}: zapret на паузе, драйвер WinDivert выгружен. Сайты zapret идут через ByeDPI — обход без драйвера. Если {0} уже успел пожаловаться на драйвер, перезапустите его.",
+        "{0}: zapret paused, the WinDivert driver unloaded. zapret sites go through ByeDPI, a bypass without a driver. If {0} already complained about the driver, restart it.");
     public static string AntiCheatResumed => T("{0} закрыт: zapret снова работает.", "{0} closed: zapret is back.");
     public static string AntiCheatActive => T("zapret на паузе: {0}", "zapret paused: {0}");
     public static string RuleServerMain =>T("основной сервер", "main server");

@@ -49,5 +49,13 @@
                 "sha256":  {
                                "tor-expert-bundle-windows-x86_64-16.0.3.tar.gz":  "b70cabe2b93b5b1fd144466e42afaabe7a1a470228912657b3b5776e9cb7a9f1"
                            }
-            }
+            },
+    "byedpi":  {
+                   "repo":  "hufrea/byedpi",
+                   "tag":  "v0.17.3",
+                   "bundled":  true,
+                   "sha256":  {
+                                  "byedpi-17.3-x86_64-w64.zip":  "70d2c94147193cb915f9c6eb5144b8d404dacbcfa90bda2383b6b211afafa456"
+                              }
+               }
 }

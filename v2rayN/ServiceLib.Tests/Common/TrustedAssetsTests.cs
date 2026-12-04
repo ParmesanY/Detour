@@ -78,8 +78,9 @@ public class TrustedAssetsTests
         var lockJson = JsonUtils.ParseJson(File.ReadAllText(Path.Combine(dir!, "tools", "cores.lock.json")))!.AsObject();
         foreach (var (_, pin) in lockJson)
         {
-            // Tor (no "repo": not on GitHub) only ships in the archive; the app never downloads it.
-            if (pin!["repo"] is null)
+            // Tor (no "repo": not on GitHub) and "bundled" pins (ByeDPI) only ship in the archive; the app never
+            // downloads them.
+            if (pin!["repo"] is null || pin["bundled"]?.GetValue<bool>() == true)
             {
                 continue;
             }

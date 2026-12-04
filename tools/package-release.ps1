@@ -156,6 +156,21 @@ if ($isWin) {
     Copy-Item "$x\docs\tor.txt" "$bin\tor\LICENSE-tor.txt" -Force
     Copy-Item "$x\docs\lyrebird.txt" "$bin\tor\LICENSE-lyrebird.txt" -Force
     Set-Content -Path "$bin\tor\.version" -Value $tor.tag -NoNewline -Encoding ascii
+
+    # Anti-cheat pause: ByeDPI, a DPI bypass without a packet driver (zapret sites while winws is off).
+    Write-Host 'ByeDPI'
+    $bd = Pinned 'byedpi'
+    $bdAsset = @($bd.sha256.PSObject.Properties.Name)[0]
+    FetchPinned 'byedpi' $bdAsset "$tmp\byedpi.zip"
+    $x = Join-Path $tmp 'byedpi-src'
+    Expand-Archive -Path "$tmp\byedpi.zip" -DestinationPath $x -Force
+    $ciadpi = Get-ChildItem $x -Recurse -File -Filter 'ciadpi.exe' | Select-Object -First 1
+    if (-not $ciadpi) { throw 'ciadpi.exe not found in the ByeDPI release' }
+    New-Item -ItemType Directory -Force "$bin\byedpi" | Out-Null
+    Copy-Item $ciadpi.FullName "$bin\byedpi\ciadpi.exe" -Force
+    # MIT: the license goes with the binary (the release zip has none).
+    Fetch "https://raw.githubusercontent.com/$($bd.repo)/$($bd.tag)/LICENSE" "$bin\byedpi\LICENSE-byedpi.txt" 100
+    Set-Content -Path "$bin\byedpi\.version" -Value $bd.tag -NoNewline -Encoding ascii
 }
 
 $readme = if ($isWin) { 'release-readme.txt' } else { 'release-readme-unix.txt' }

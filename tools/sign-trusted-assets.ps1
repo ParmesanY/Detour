@@ -10,6 +10,8 @@ $lock = Get-Content (Join-Path $PSScriptRoot 'cores.lock.json') -Raw | ConvertFr
 $entries = New-Object System.Collections.Generic.List[string]
 foreach ($key in $lock.PSObject.Properties.Name) {
     $p = $lock.$key
+    # Shipped only inside the release archive (Tor, ByeDPI): the app never downloads them.
+    if (-not $p.repo -or $p.bundled) { continue }
     foreach ($name in $p.sha256.PSObject.Properties.Name) {
         $hash = $p.sha256.$name
         if ($hash -notmatch '^[0-9a-f]{64}$') { throw "bad hash for $key/$name" }

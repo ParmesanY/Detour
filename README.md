@@ -112,6 +112,7 @@ Detour в фоне проверяет прямой путь и переводи�
 - **Автосмена сервера** с порядком «другой транспорт → другая сеть хостинга → по пингу» и подсказками Detour Map о протоколах вашего провайдера.
 - **Сторож соединений** (TUN): соединения без ответа 20 секунд пересоздаются.
 - **Игровой режим:** пока запущена игра, сервер не меняется (новый IP посреди матча рвёт игру и может привести к бану).
+- **zapret и античиты:** FACEIT, Riot Vanguard и Easy Anti-Cheat не любят драйвер WinDivert. Пока такая игра запущена, zapret на паузе, драйвер выгружен, а Discord и YouTube идут через [ByeDPI](https://github.com/hufrea/byedpi) — обход без драйвера.
 - **Переподключение после сна и смены сети.**
 - **Kill switch**, защита локального порта прокси, проверка «видят ли сайты мой IP», журнал соединений.
 - **«Что видят приложения»** (Диагностика): по каким признакам программы на ПК могут заметить VPN — процессы, адаптер, открытые прокси без пароля, через что идут банки и Госуслуги, часовой пояс против IP.
@@ -206,10 +207,11 @@ Detour распространяется под **GPL-3.0** (см. [LICENSE](LICE
 | [WinDivert](https://github.com/basil00/WinDivert) | basil00 | LGPL-3.0 / GPL-2.0 |
 | [TG WS Proxy](https://github.com/Flowseal/tg-ws-proxy) | Flowseal | MIT |
 | [Tor](https://www.torproject.org), [lyrebird / Snowflake](https://gitlab.torproject.org/tpo/anti-censorship) — аварийный режим | The Tor Project | BSD-3 / GPL-3.0 (сборка Tor Expert Bundle) |
+| [ByeDPI](https://github.com/hufrea/byedpi) — обход на время игр с античитом | hufrea | MIT |
 | [WPF-UI](https://github.com/lepoco/wpfui) | lepo.co | MIT |
 | [Twemoji](https://github.com/twitter/twemoji) — флаги стран | Twitter | CC-BY 4.0 |
 
-zapret, TG WS Proxy, Tor и ядра не входят в исходники: сборка берёт их с официальных страниц релизов (Tor — с dist.torproject.org) и сверяет хеши.
+zapret, TG WS Proxy, Tor, ByeDPI и ядра не входят в исходники: сборка берёт их с официальных страниц релизов (Tor — с dist.torproject.org) и сверяет хеши.
 
 ---
 

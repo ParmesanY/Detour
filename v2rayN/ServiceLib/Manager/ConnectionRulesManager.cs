@@ -14,15 +14,21 @@ public class ConnectionRulesManager
 
     public CompiledConnectionRules Compile(Config config)
     {
-        // Paused for an anti-cheat: nothing bypasses DPI on the direct path, so zapret sites take the VPN.
+        // Paused for an anti-cheat: zapret sites go to ByeDPI (no driver) when it runs, else through the VPN.
         var paused = ZapretManager.Instance.PausedFor != null;
-        var compiled = ConnectionRuleCompiler.Compile(config.ConnectionRules, config.ConnectionRulesOverride, IsZapretExpected(config) && !paused,
+        var byeDpi = paused && ByeDpiManager.Instance.IsRunning;
+        var compiled = ConnectionRuleCompiler.Compile(config.ConnectionRules, config.ConnectionRulesOverride,
+            IsZapretExpected(config) && (!paused || byeDpi),
             // tpws not running: zapret rules go direct, as with winws off.
-            ZapretManager.UsesTpws && ZapretManager.Instance.IsRunning ? Global.ZapretOutboundRemarks
+            ZapretManager.UsesTpws && ZapretManager.Instance.IsRunning || byeDpi ? Global.ZapretOutboundRemarks
             // Windows "TLS records" mode: the core cuts the handshake, winws keeps out (see SyncZapretAsync).
             : ZapretManager.SiteRecords(config.ZapretItem) != null ? Global.RecordsTag
             : Global.DirectTag,
-            zapretToVpn: paused);
+            zapretToVpn: paused && !byeDpi);
+        if (byeDpi)
+        {
+            compiled.RoutingRules.Insert(0, ByeDpiManager.DirectRule());
+        }
         if (config.TgWsProxyItem?.Enabled == true)
         {
             compiled.RoutingRules.Insert(0, TgWsProxyManager.DirectRule());

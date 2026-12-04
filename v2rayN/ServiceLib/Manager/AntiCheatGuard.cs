@@ -113,10 +113,18 @@ public sealed class AntiCheatGuard
         if (found != null && zapret.PausedFor == null)
         {
             _missing = 0;
-            Logging.SaveLog($"{_tag}: {found} started, zapret paused, its sites go through the VPN");
             await zapret.PauseAsync(found);
+            // ByeDPI keeps the zapret sites off the VPN without a driver; failing that, the VPN carries them.
+            var viaByeDpi = false;
+            if (config.AntiCheatByeDpi != false && ByeDpiManager.IsInstalled)
+            {
+                var (ok, message) = await ByeDpiManager.Instance.StartAsync(config);
+                viaByeDpi = ok;
+                Logging.SaveLog($"{_tag}: {message}");
+            }
+            Logging.SaveLog($"{_tag}: {found} started, zapret paused, its sites go through {(viaByeDpi ? "ByeDPI" : "the VPN")}");
             AppEvents.CoreReloadRequested.Publish();
-            NoticeManager.Instance.Enqueue(string.Format(AppText.AntiCheatPaused, found));
+            NoticeManager.Instance.Enqueue(string.Format(viaByeDpi ? AppText.AntiCheatPausedByeDpi : AppText.AntiCheatPaused, found));
             StateChanged?.Invoke(found);
             return;
         }
@@ -136,6 +144,7 @@ public sealed class AntiCheatGuard
 
         _missing = 0;
         Logging.SaveLog($"{_tag}: {pausedFor} closed, zapret back");
+        ByeDpiManager.Instance.Stop();
         zapret.Resume();
         await ConnectionRulesManager.Instance.SyncZapretAsync(config);
         AppEvents.CoreReloadRequested.Publish();

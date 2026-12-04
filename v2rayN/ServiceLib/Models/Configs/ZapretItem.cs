@@ -14,8 +14,11 @@ public class ZapretItem
     /// <summary>Game filter mode, same values as Flowseal: disabled, all, tcp, udp.</summary>
     public string GameFilterMode { get; set; } = ZapretStrategyParser.GameFilterDisabled;
 
-    /// <summary>macOS/Linux: local SOCKS port of tpws on 127.0.0.1.</summary>
+    /// <summary>macOS/Linux: local SOCKS port of tpws on 127.0.0.1. Windows: of ByeDPI while zapret is paused.</summary>
     public int SocksPort { get; set; } = ZapretManager.DefaultSocksPort;
+
+    /// <summary>ByeDPI bypass arguments for the anti-cheat pause; empty = the author's default.</summary>
+    public string? ByeDpiArgs { get; set; }
 
     /// <summary>Fragmentation strategy for the VPN connection itself (VpnStrategyManager), "" = off.</summary>
     public string VpnStrategy { get; set; } = string.Empty;
