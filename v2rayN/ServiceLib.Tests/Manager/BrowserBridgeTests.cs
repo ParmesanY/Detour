@@ -153,6 +153,16 @@ public class BrowserBridgeTests
     }
 
     [Test]
+    public async Task Warp_RegistersThroughTheFallbackApiToo()
+    {
+        // api.cloudflareclient.com is cut by DPI on some Russian ISPs; the same API on api.devices.cloudflare.com isn't.
+        await WarpManager.RegUrls.Length.Should().BeEqualTo(2);
+        await WarpManager.RegUrls[1].StartsWith("https://api.devices.cloudflare.com/", StringComparison.Ordinal).Should().BeTrue();
+        await WarpManager.Endpoints.Should().Contain("engage.cloudflareclient.com:2408");
+        await WarpManager.IsValidEndpoint("engage.cloudflareclient.com:2408").Should().BeTrue();
+    }
+
+    [Test]
     public async Task Token_IsLongAndRandom()
     {
         var a = BrowserBridgeManager.NewToken();

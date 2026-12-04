@@ -12,7 +12,15 @@ namespace ServiceLib.Manager;
 public static class WarpManager
 {
     private const string _tag = "WARP";
-    private const string RegUrl = "https://api.cloudflareclient.com/v0a2158/reg";
+    /// <summary>
+    /// Registration API, in order. api.cloudflareclient.com is reported cut by DPI in Russia (usque-app #151, 2026);
+    /// api.devices.cloudflare.com serves the same API and gets through.
+    /// </summary>
+    public static readonly string[] RegUrls =
+    [
+        "https://api.cloudflareclient.com/v0a2158/reg",
+        "https://api.devices.cloudflare.com/v0a2158/reg",
+    ];
 
     /// <summary>Cloudflare anycast WARP endpoint by IP: the engage.* name is often blocked by DNS.</summary>
     public const string DefaultEndpoint = "162.159.192.1:2408";
@@ -22,6 +30,9 @@ public static class WarpManager
     [
         "162.159.192.1:2408", "162.159.192.1:500", "162.159.192.1:1701", "162.159.192.1:4500",
         "162.159.195.1:2408", "188.114.97.1:2408", "188.114.98.1:2408",
+        // By name: resolves to whatever Cloudflare points it at now (reported as the one entry still working on
+        // some Russian ISPs); needs working DNS.
+        "engage.cloudflareclient.com:2408",
     ];
 
     public record Registration(string PrivateKey, string PeerPublicKey, string AddressV4, string? AddressV6, string? ClientId);
@@ -100,20 +111,31 @@ public static class WarpManager
         };
         using var handler = HttpClientHelper.Instance.CreateFallbackHandler(true);
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
-        using var req = new HttpRequestMessage(HttpMethod.Post, RegUrl)
+        foreach (var url in RegUrls)
         {
-            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
-        };
-        req.Headers.UserAgent.ParseAdd("okhttp/3.12.1");
-        req.Headers.TryAddWithoutValidation("CF-Client-Version", "a-6.30-3596");
-        using var resp = await client.SendAsync(req);
-        var text = await resp.Content.ReadAsStringAsync();
-        if (!resp.IsSuccessStatusCode)
-        {
-            Logging.SaveLog($"{_tag}: registration answered {(int)resp.StatusCode}");
-            return null;
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"),
+                };
+                req.Headers.UserAgent.ParseAdd("okhttp/3.12.1");
+                req.Headers.TryAddWithoutValidation("CF-Client-Version", "a-6.30-3596");
+                using var resp = await client.SendAsync(req);
+                var text = await resp.Content.ReadAsStringAsync();
+                if (resp.IsSuccessStatusCode && ParseRegistration(text, keys.Private) is { } reg)
+                {
+                    return reg;
+                }
+                Logging.SaveLog($"{_tag}: {new Uri(url).Host} answered {(int)resp.StatusCode}");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+            {
+                // Cut by DPI (reset, silence): the next API host.
+                Logging.SaveLog($"{_tag}: {new Uri(url).Host}: {ex.GetBaseException().Message}");
+            }
         }
-        return ParseRegistration(text, keys.Private);
+        return null;
     }
 
     public static Registration? ParseRegistration(string json, string privateKey)
