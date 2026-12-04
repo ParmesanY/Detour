@@ -113,7 +113,8 @@ public static class ServerNetworkCheck
 
     /// <summary>UDP protocols: the packet-count freeze is TCP only (so far).</summary>
     public static bool UsesUdp(ProfileItem p)
-        => p.ConfigType is EConfigType.Hysteria2 or EConfigType.TUIC or EConfigType.WireGuard;
+        => p.ConfigType is EConfigType.Hysteria2 or EConfigType.TUIC or EConfigType.WireGuard
+           || (p.ConfigType == EConfigType.Custom && TransportStats.IsUdp(TransportStats.KindOf(p)));
 
     /// <summary>
     /// Servers (by IndexId) whose TCP goes to a frozen hosting network, for the failover order. Looks up at most

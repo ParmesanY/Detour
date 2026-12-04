@@ -121,6 +121,18 @@ public static class VpnStrategyManager
     private static bool HasTls(ProfileItem profile)
         => profile.StreamSecurity == Global.StreamSecurity || profile.StreamSecurity == Global.StreamSecurityReality;
 
+    /// <summary>
+    /// Strategies worth trying in the picker. On a hosting AS known for TSPU's ~25-packet freeze, TCP/TLS
+    /// fragmentation and record splitting burn the packet budget and make freezes worse, so only transport-level
+    /// options (xmux, mux, fingerprints) and winws fake-SNI strategies are tried.
+    /// </summary>
+    public static List<VpnStrategy> SelectCandidates(IReadOnlyList<VpnStrategy> strategies, ProfileItem profile,
+        bool customJson, bool zapretRunning, bool frozenNetwork = false)
+        => strategies.Where(s => (!s.UsesWinws || zapretRunning)
+                                 && (customJson ? !s.UsesTransport : Fits(s, profile))
+                                 && (!frozenNetwork || s.UsesWinws || s.UsesTransport))
+            .ToList();
+
     /// <summary>Whether a per-server strategy makes sense for this server (other strategies always do).</summary>
     public static bool Fits(VpnStrategy strategy, ProfileItem profile) => strategy.Transport switch
     {
@@ -334,9 +346,12 @@ public static class VpnStrategyManager
         var results = new List<VpnStrategyResult>();
         try
         {
-            var candidates = Strategies.Where(s => (!s.UsesWinws || zapretRunning)
-                                                   // custom JSON: no server settings to change or check
-                                                   && (customJson != null ? !s.UsesTransport : Fits(s, profile)));
+            var isFrozenAs = network?.Frozen != null;
+            if (isFrozenAs)
+            {
+                Logging.SaveLog($"{_tag}: server is on a frozen hosting AS: skipping packet-splitting strategies");
+            }
+            var candidates = SelectCandidates(Strategies, profile, customJson != null, zapretRunning, isFrozenAs);
             // ТСПУ (06.2026) freezes a SNI for ~120 s after >3 handshakes to it within a minute, and longer when
             // the client keeps retrying (habr.com/ru/articles/1047442). Trying variants back to back is exactly
             // that: every variant after the first freeze would fail for nothing. So: a pause between variants,

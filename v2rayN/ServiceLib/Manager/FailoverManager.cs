@@ -30,6 +30,8 @@ public sealed class FailoverManager
     private bool _heldNotified;
     private bool _whitelistNotified;
     private bool _frozenNotified;
+    private bool _frozenEpisode;
+    private DateTime _udpFailedAt = DateTime.MinValue;
     private int _ticks;
 
     /// <summary>A 64 KB download every 10 ticks (5 min): the TSPU freeze stops TCP after ~15-20 KB.</summary>
@@ -63,6 +65,7 @@ public sealed class FailoverManager
     public void NotifyReloaded()
     {
         _failures = 0;
+        _frozenEpisode = false;
         _quietUntil = DateTime.Now + Grace;
     }
 
@@ -104,6 +107,7 @@ public sealed class FailoverManager
             if (!ok)
             {
                 alive = false;
+                _frozenEpisode = true;
                 Logging.SaveLog($"{_tag}: data stops after {received / 1024} KB through the VPN: frozen");
                 if (!_frozenNotified)
                 {
@@ -117,6 +121,7 @@ public sealed class FailoverManager
             _failures = 0;
             _heldNotified = false;
             _frozenNotified = false;
+            _frozenEpisode = false;
             return;
         }
         _failures++;
@@ -134,10 +139,16 @@ public sealed class FailoverManager
         }
 
         var now = DateTime.Now;
+        var currentKind = await CurrentKindAsync(config);
+        var currentIsUdp = TransportStats.IsUdp(currentKind);
         if (_failures == FailuresToSwitch)
         {
             // The internet works and the VPN doesn't: one failed check of this transport (once per episode).
-            TransportStats.Instance.Record(await CurrentKindAsync(config), TransportStats.Outcome.Fail);
+            TransportStats.Instance.Record(currentKind, TransportStats.Outcome.Fail);
+            if (currentIsUdp)
+            {
+                _udpFailedAt = now;
+            }
         }
 
         // Russian sites open directly, foreign ones don't even directly: a white list (mobile networks, by IP).
@@ -198,19 +209,29 @@ public sealed class FailoverManager
         var currentHost = ServerHost(current);
         var currentAsn = ServerNetworkCheck.CachedAsn(current?.Address);
         await TransportStats.Instance.RefreshHintsAsync(config, token);
-        var candidates = group.Select(p => new Candidate(p.IndexId,
-                exs.TryGetValue(p.IndexId, out var ex) ? ex.Delay : 0,
-                exs.TryGetValue(p.IndexId, out var ex2) ? ex2.Sort : 0,
-                ServerNameFormatter.ExitCountry(p.Remarks),
-                frozen.Contains(p.IndexId),
-                ServerNameFormatter.IsRussianRelay(p.Remarks),
-                currentHost != null && string.Equals(ServerHost(p), currentHost, StringComparison.OrdinalIgnoreCase),
-                currentAsn > 0 && ServerNetworkCheck.CachedAsn(p.Address) == currentAsn,
-                TransportStats.Instance.ScoreOrPrior(TransportStats.KindOf(p))))
+        var candidates = group.Select(p =>
+            {
+                var kind = TransportStats.KindOf(p);
+                return new Candidate(p.IndexId,
+                    exs.TryGetValue(p.IndexId, out var ex) ? ex.Delay : 0,
+                    exs.TryGetValue(p.IndexId, out var ex2) ? ex2.Sort : 0,
+                    ServerNameFormatter.ExitCountry(p.Remarks),
+                    frozen.Contains(p.IndexId),
+                    ServerNameFormatter.IsRussianRelay(p.Remarks),
+                    currentHost != null && string.Equals(ServerHost(p), currentHost, StringComparison.OrdinalIgnoreCase),
+                    currentAsn > 0 && ServerNetworkCheck.CachedAsn(p.Address) == currentAsn,
+                    TransportStats.Instance.ScoreOrPrior(kind),
+                    TransportStats.IsUdp(kind));
+            })
             .ToList();
+        var preferUdp = ShouldPreferUdp(_frozenEpisode, currentIsUdp, now, _udpFailedAt);
+        if (preferUdp && !whitelist)
+        {
+            Logging.SaveLog($"{_tag}: TCP froze, preferring a UDP backup transport if available");
+        }
         var next = whitelist
             ? PickNextUnderWhitelist(candidates, config.IndexId, _tried.Keys)
-            : PickNext(candidates, config.IndexId, _tried.Keys, ServerNameFormatter.ExitCountry(current?.Remarks));
+            : PickNext(candidates, config.IndexId, _tried.Keys, ServerNameFormatter.ExitCountry(current?.Remarks), preferUdp);
         if (next == null && whitelist)
         {
             Logging.SaveLog($"{_tag}: white list and no Russian relay to try: pausing");
@@ -232,6 +253,7 @@ public sealed class FailoverManager
 
         _switches.Add(now);
         _failures = 0;
+        _frozenEpisode = false;
         _quietUntil = now + Grace;
         var nextItem = group.First(p => p.IndexId == next);
         Logging.SaveLog($"{_tag}: switching to {nextItem.Remarks}");
@@ -239,7 +261,14 @@ public sealed class FailoverManager
     }
 
     public record Candidate(string IndexId, int Delay, int Sort, string? Country = null, bool FrozenNetwork = false, bool RussianRelay = false,
-        bool SameHost = false, bool SameNetwork = false, double? TransportScore = null);
+        bool SameHost = false, bool SameNetwork = false, double? TransportScore = null, bool IsUdp = false);
+
+    /// <summary>
+    /// On wired Russian ISPs TSPU's ~25-packet freeze hits TCP while leaving UDP (AmneziaWG, Hysteria2, TUIC)
+    /// untouched. Prefer a UDP backup after a TCP freeze unless UDP itself failed here in the last window.
+    /// </summary>
+    public static bool ShouldPreferUdp(bool frozenEpisode, bool currentIsUdp, DateTime now, DateTime lastUdpFailure)
+        => frozenEpisode && !currentIsUdp && now - lastUdpFailure > Window;
 
     /// <summary>Detour Map: a transport that passes in fewer than this share of checks on this ISP goes later.</summary>
     public const double PoorTransport = 0.5;
@@ -297,7 +326,8 @@ public sealed class FailoverManager
     /// delay, untested ones in list order, failed pings (delay &lt; 0) last.
     /// The current and recently tried servers are skipped.
     /// </summary>
-    public static string? PickNext(IEnumerable<Candidate> candidates, string currentId, IEnumerable<string> recentlyTried, string? country = null)
+    public static string? PickNext(IEnumerable<Candidate> candidates, string currentId, IEnumerable<string> recentlyTried,
+        string? country = null, bool preferUdp = false)
     {
         var skip = new HashSet<string>(recentlyTried) { currentId };
         return candidates
@@ -306,6 +336,7 @@ public sealed class FailoverManager
             .ThenBy(c => country != null && c.Country == country ? 0 : 1)
             .ThenBy(c => c.FrozenNetwork ? 1 : 0)
             .ThenBy(c => c.TransportScore < PoorTransport ? 1 : 0)
+            .ThenBy(c => preferUdp && c.IsUdp ? 0 : 1)
             .ThenBy(c => c.SameNetwork ? 1 : 0)
             .ThenByDescending(c => c.TransportScore ?? PoorTransport)
             .ThenBy(c => c.Delay > 0 ? 0 : c.Delay == 0 ? 1 : 2)

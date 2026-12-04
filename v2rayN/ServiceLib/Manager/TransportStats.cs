@@ -87,6 +87,7 @@ public sealed class TransportStats
                 "trojan" => EConfigType.Trojan,
                 "shadowsocks" => EConfigType.Shadowsocks,
                 "hysteria" or "hysteria2" => EConfigType.Hysteria2,
+                "tuic" => EConfigType.TUIC,
                 "wireguard" => EConfigType.WireGuard,
                 _ => EConfigType.Custom,
             };
@@ -186,6 +187,10 @@ public sealed class TransportStats
         "hysteria2" or "tuic" => 0.55,
         _ => 0.52,
     };
+
+    /// <summary>UDP-based VPN transports: the TCP packet-count freeze spares them on wired Russian ISPs.</summary>
+    public static bool IsUdp(string? kind)
+        => kind is "amneziawg" or "wireguard" or "hysteria2" or "tuic";
 
     /// <summary>The ISP's own numbers from the map when there are any, else the public prior.</summary>
     public double ScoreOrPrior(string kind) => Score(kind) ?? Prior(kind);
