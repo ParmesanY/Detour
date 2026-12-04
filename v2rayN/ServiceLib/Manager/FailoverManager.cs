@@ -206,7 +206,7 @@ public sealed class FailoverManager
                 ServerNameFormatter.IsRussianRelay(p.Remarks),
                 currentHost != null && string.Equals(ServerHost(p), currentHost, StringComparison.OrdinalIgnoreCase),
                 currentAsn > 0 && ServerNetworkCheck.CachedAsn(p.Address) == currentAsn,
-                TransportStats.Instance.Score(TransportStats.KindOf(p))))
+                TransportStats.Instance.ScoreOrPrior(TransportStats.KindOf(p))))
             .ToList();
         var next = whitelist
             ? PickNextUnderWhitelist(candidates, config.IndexId, _tried.Keys)

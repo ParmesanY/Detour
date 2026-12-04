@@ -168,6 +168,28 @@ public sealed class TransportStats
     /// <summary>Share of clean checks of a transport on this ISP (0..1), or null when the map doesn't know.</summary>
     public double? Score(string kind) => _hints.TryGetValue(kind, out var s) ? s.Ok : null;
 
+    /// <summary>
+    /// Without map data (opt-in off, or this ISP not measured): how transport kinds fare in Russia in public
+    /// measurements (te-st.org review #52, 30.11.2026: HopFox late October — XHTTP 71–74 %, REALITY over TCP
+    /// 59–66 %, AmneziaWG 63 %; WebSocket held up through the June blocks). Only an order among servers that are
+    /// otherwise alike; never under <see cref="FailoverManager.PoorTransport" />, so nothing is pushed to the end.
+    /// </summary>
+    public static double Prior(string kind) => kind switch
+    {
+        "vless-reality-xhttp" => 0.74,
+        "vless-xhttp" => 0.72,
+        "vless-ws" => 0.70,
+        "vless-grpc" => 0.62,
+        "vless-reality" => 0.60,
+        "amneziawg" => 0.60,
+        "vless-tls" or "trojan" => 0.58,
+        "hysteria2" or "tuic" => 0.55,
+        _ => 0.52,
+    };
+
+    /// <summary>The ISP's own numbers from the map when there are any, else the public prior.</summary>
+    public double ScoreOrPrior(string kind) => Score(kind) ?? Prior(kind);
+
     /// <summary>Refreshes the ISP's transports from the map at most once an hour (registry hints on).</summary>
     public async Task RefreshHintsAsync(Config config, CancellationToken ct)
     {
