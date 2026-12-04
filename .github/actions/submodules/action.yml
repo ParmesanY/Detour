@@ -23,7 +23,8 @@ runs:
         dir="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
         key="$dir/detour-map-key"
         trap 'rm -f "$key"' EXIT
-        printf '%s\n' "$KEY" > "$key"
+        # A key pasted on Windows arrives with CRLF line ends, which OpenSSH can't load.
+        printf '%s\n' "$KEY" | tr -d '\r' > "$key"
         chmod 600 "$key"
         git submodule init
         git config submodule.external/detour-map.url git@github.com:ParmesanY/detour-map.git
