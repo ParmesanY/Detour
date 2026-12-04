@@ -14,12 +14,15 @@ public class ConnectionRulesManager
 
     public CompiledConnectionRules Compile(Config config)
     {
-        var compiled = ConnectionRuleCompiler.Compile(config.ConnectionRules, config.ConnectionRulesOverride, IsZapretExpected(config),
+        // Paused for an anti-cheat: nothing bypasses DPI on the direct path, so zapret sites take the VPN.
+        var paused = ZapretManager.Instance.PausedFor != null;
+        var compiled = ConnectionRuleCompiler.Compile(config.ConnectionRules, config.ConnectionRulesOverride, IsZapretExpected(config) && !paused,
             // tpws not running: zapret rules go direct, as with winws off.
             ZapretManager.UsesTpws && ZapretManager.Instance.IsRunning ? Global.ZapretOutboundRemarks
             // Windows "TLS records" mode: the core cuts the handshake, winws keeps out (see SyncZapretAsync).
             : ZapretManager.SiteRecords(config.ZapretItem) != null ? Global.RecordsTag
-            : Global.DirectTag);
+            : Global.DirectTag,
+            zapretToVpn: paused);
         if (config.TgWsProxyItem?.Enabled == true)
         {
             compiled.RoutingRules.Insert(0, TgWsProxyManager.DirectRule());
@@ -119,6 +122,10 @@ public class ConnectionRulesManager
                 records ? [.. compiled.ZapretExcludeDomains, .. compiled.ZapretDomains] : compiled.ZapretExcludeDomains,
                 await ZapretManager.GetVpnServerIpsAsync());
             var shouldRun = config.ZapretItem.Enabled;
+            if (zapret.PausedFor != null)
+            {
+                return null; // AntiCheatGuard starts it again after the game
+            }
 
             if (!shouldRun)
             {

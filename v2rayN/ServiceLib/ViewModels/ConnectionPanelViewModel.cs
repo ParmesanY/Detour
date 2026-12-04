@@ -26,6 +26,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     [Reactive] public partial bool KillSwitchEngaged { get; set; }
     [Reactive] public partial bool AutoFailover { get; set; }
     [Reactive] public partial bool GameMode { get; set; }
+    [Reactive] public partial bool AntiCheatPause { get; set; }
     [Reactive] public partial bool AutoFixSites { get; set; }
 
     // Emergency mode (Tor)
@@ -245,9 +246,14 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
             var text = FormatRuleServers(RuleServerFailover.Instance.Snapshot(), RuleServerFailover.RuleTargets);
             RxSchedulers.MainThreadScheduler.Schedule(() => RuleServersText = text);
         };
-        GameModeManager.Instance.StateChanged += game =>
-            RxSchedulers.MainThreadScheduler.Schedule(() =>
-                GameText = game != null && _config.GameMode != false ? string.Format(AppText.GameModeActive, game) : string.Empty);
+        AntiCheatPause = _config.AntiCheatPause != false;
+        this.WhenAnyValue(x => x.AntiCheatPause).Skip(1).SubscribeAsync(async v =>
+        {
+            _config.AntiCheatPause = v;
+            await ConfigHandler.SaveConfig(_config);
+        });
+        GameModeManager.Instance.StateChanged += _ => RxSchedulers.MainThreadScheduler.Schedule(UpdateGameText);
+        AntiCheatGuard.Instance.StateChanged += _ => RxSchedulers.MainThreadScheduler.Schedule(UpdateGameText);
         var ticks = 0;
         _engagedPoll = new Timer(_ =>
         {
@@ -392,6 +398,21 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
             Logging.SaveLog("CheckIp", ex);
             IpCheckText = AppText.IpCheckFailed;
         }
+    }
+
+    /// <summary>"Game: cs2.exe — server pinned · zapret paused: FACEIT", or empty.</summary>
+    private void UpdateGameText()
+    {
+        var parts = new List<string>();
+        if (GameModeManager.Instance.ActiveGame is { } game && _config.GameMode != false)
+        {
+            parts.Add(string.Format(AppText.GameModeActive, game));
+        }
+        if (AntiCheatGuard.Instance.Active is { } ac)
+        {
+            parts.Add(string.Format(AppText.AntiCheatActive, ac));
+        }
+        GameText = string.Join(" · ", parts);
     }
 
     private void OnStatistics(ServerSpeedItem update)

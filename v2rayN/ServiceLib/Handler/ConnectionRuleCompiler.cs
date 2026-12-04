@@ -44,8 +44,11 @@ public static class ConnectionRuleCompiler
     /// Where zapret traffic goes: direct on Windows (winws catches it on the network card), the tpws
     /// SOCKS proxy (<see cref="Global.ZapretOutboundRemarks" />) on macOS/Linux.
     /// </param>
+    /// <param name="zapretToVpn">
+    /// zapret is paused (an anti-cheat runs): plain "zapret" rules go through the VPN too, not direct.
+    /// </param>
     public static CompiledConnectionRules Compile(IEnumerable<ConnectionRule>? rules, EConnectionMode? overrideMode = null,
-        bool zapretAvailable = true, string zapretOutbound = Global.DirectTag)
+        bool zapretAvailable = true, string zapretOutbound = Global.DirectTag, bool zapretToVpn = false)
     {
         var result = new CompiledConnectionRules();
         if (overrideMode == EConnectionMode.ZapretThenVpn)
@@ -66,7 +69,8 @@ public static class ConnectionRuleCompiler
             }
 
             var mode = overrideMode is { } forced && rule.Mode != EConnectionMode.Block ? forced : EffectiveMode(rule);
-            if (!zapretAvailable && rule.Mode == EConnectionMode.ZapretThenVpn && mode == EConnectionMode.Zapret)
+            if (!zapretAvailable && rule.Mode == EConnectionMode.ZapretThenVpn && mode == EConnectionMode.Zapret
+                || zapretToVpn && mode == EConnectionMode.Zapret)
             {
                 mode = EConnectionMode.Vpn;
             }

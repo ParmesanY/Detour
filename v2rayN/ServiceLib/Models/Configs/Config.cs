@@ -63,6 +63,12 @@ public class Config
     /// <summary>Extra game exe names (without path) on top of the built-in list.</summary>
     public List<string>? GameProcesses { get; set; }
 
+    /// <summary>Pause zapret (winws + WinDivert) while a game with a strict anti-cheat runs (null = on).</summary>
+    public bool? AntiCheatPause { get; set; }
+
+    /// <summary>Extra exe names that pause zapret, on top of <see cref="AntiCheatGuard.KnownTriggers" />.</summary>
+    public List<string>? AntiCheatProcesses { get; set; }
+
     /// <summary>Test both cores on a server the first time it is picked and keep the better one (null = on).</summary>
     public bool? AutoPickCore { get; set; }
 

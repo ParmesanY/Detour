@@ -427,6 +427,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         _ = EmergencyModeManager.Instance.ResumeAsync();
         StallWatchManager.Instance.Start();
         GameModeManager.Instance.Start();
+        AntiCheatGuard.Instance.Start();
         NetworkResumeManager.Instance.ReconnectRequested += cardChanged =>
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {

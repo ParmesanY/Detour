@@ -438,6 +438,16 @@
                     <StackPanel
                         Margin="0,0,20,0"
                         Orientation="Horizontal"
+                        ToolTip="{x:Static resx:AppText.AntiCheatPauseHint}">
+                        <ui:ToggleSwitch IsChecked="{Binding AntiCheatPause}" />
+                        <TextBlock
+                            Margin="8,0,0,0"
+                            VerticalAlignment="Center"
+                            Text="{x:Static resx:AppText.AntiCheatPause}" />
+                    </StackPanel>
+                    <StackPanel
+                        Margin="0,0,20,0"
+                        Orientation="Horizontal"
                         ToolTip="{x:Static resx:AppText.ResumeReconnectHint}">
                         <ui:ToggleSwitch IsChecked="{Binding ResumeReconnect}" />
                         <TextBlock

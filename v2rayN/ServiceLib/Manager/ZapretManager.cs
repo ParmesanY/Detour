@@ -58,6 +58,51 @@ public partial class ZapretManager
 
     public bool IsRunning => _process is { HasExited: false };
 
+    /// <summary>
+    /// Name of the anti-cheat zapret is paused for (<see cref="AntiCheatGuard" />), or null. While paused,
+    /// winws doesn't start whoever asks, and the rules send zapret sites through the VPN.
+    /// </summary>
+    public string? PausedFor { get; private set; }
+
+    /// <summary>Stops winws and unloads the WinDivert driver until <see cref="Resume" />.</summary>
+    public async Task PauseAsync(string reason)
+    {
+        PausedFor = reason;
+        await StopAsync();
+        // The driver stays loaded after winws exits; anti-cheats look at loaded drivers.
+        UnloadWinDivert();
+    }
+
+    public void Resume()
+    {
+        PausedFor = null;
+        StateChanged?.Invoke();
+    }
+
+    /// <summary>Stops the WinDivert driver service (2.x "WinDivert", 1.4 "WinDivert14"); a no-op if it isn't loaded.</summary>
+    public static void UnloadWinDivert()
+    {
+        if (!Utils.IsWindows())
+        {
+            return;
+        }
+        foreach (var service in new[] { "WinDivert", "WinDivert14" })
+        {
+            try
+            {
+                var psi = new ProcessStartInfo { FileName = "sc.exe", UseShellExecute = false, CreateNoWindow = true };
+                psi.ArgumentList.Add("stop");
+                psi.ArgumentList.Add(service);
+                using var p = Process.Start(psi);
+                p?.WaitForExit(5000);
+            }
+            catch (Exception ex)
+            {
+                Logging.SaveLog(_tag, ex);
+            }
+        }
+    }
+
     /// <summary>Network card winws was bound to at its last start (--wf-iface); null if unknown.</summary>
     public int? InterfaceIndex { get; private set; }
 
@@ -362,6 +407,10 @@ public partial class ZapretManager
         if (UsesTpws)
         {
             return await StartTpwsAsync();
+        }
+        if (PausedFor is { } pausedFor)
+        {
+            return (false, $"zapret is paused while {pausedFor} runs");
         }
         // Files the antivirus took (WinDivert, winws) are reported to the user with the fix.
         IntegrityCheck.Run();
