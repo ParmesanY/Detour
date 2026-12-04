@@ -13,7 +13,7 @@ public class ByeDpiTests
     [Test]
     public async Task Args_UserCantMoveItOffLoopback()
     {
-        var args = ByeDpiManager.BuildArgs(10950, "--ip 0.0.0.0 -p 1080 --split 2 --port=81 --fake -1");
+        var args = ByeDpiManager.BuildArgs(10950, "--ip 0.0.0.0 -i0.0.0.0 -p 1080 -p1081 --split 2 --port=81 --fake -1");
 
         await Assert.That(string.Join(' ', args)).IsEqualTo("--ip 127.0.0.1 --port 10950 --split 2 --fake -1");
     }

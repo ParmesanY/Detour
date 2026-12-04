@@ -83,8 +83,8 @@ public static class UsqueCore
             }
             using var proc = Process.Start(psi)!;
             var output = new StringBuilder();
-            proc.OutputDataReceived += (_, e) => output.AppendLine(e.Data);
-            proc.ErrorDataReceived += (_, e) => output.AppendLine(e.Data);
+            proc.OutputDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
+            proc.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (output) output.AppendLine(e.Data); };
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
             // Accept the terms if it asks; harmless if it doesn't.
@@ -101,7 +101,12 @@ public static class UsqueCore
                 proc.Kill(true);
                 return (false, AppText.WarpRegisterFailed);
             }
-            Logging.SaveLog($"WARP (MASQUE) register: exit {proc.ExitCode}: {output.ToString().Trim()}");
+            string text;
+            lock (output)
+            {
+                text = output.ToString().Trim();
+            }
+            Logging.SaveLog($"WARP (MASQUE) register: exit {proc.ExitCode}: {text}");
             return proc.ExitCode == 0 && IsRegistered ? (true, AppText.WarpRegistered) : (false, AppText.WarpRegisterFailed);
         }
         catch (Exception ex)

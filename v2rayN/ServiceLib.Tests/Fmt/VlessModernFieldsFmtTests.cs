@@ -1,6 +1,6 @@
 namespace ServiceLib.Tests.Fmt;
 
-// Providers already hand out these settings (Gemini Deep Research #2, 11.2026): asymmetric XHTTP
+// Providers already hand out these settings: asymmetric XHTTP
 // (downloadSettings inside "extra"), VLESS Encryption (ML-KEM) and the TLS options that replace
 // allowInsecure (pcs = pinnedPeerCertSha256, vcn = verifyPeerCertByName). An import that drops
 // any of them gives a profile that silently fails to connect.

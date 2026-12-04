@@ -92,19 +92,41 @@ public sealed class BrowserBridgeManager
             foreach (var pair in target[(q + 1)..].Split('&', StringSplitOptions.RemoveEmptyEntries))
             {
                 var eq = pair.IndexOf('=');
-                var key = Uri.UnescapeDataString(eq >= 0 ? pair[..eq] : pair);
-                query[key] = eq >= 0 ? Uri.UnescapeDataString(pair[(eq + 1)..].Replace('+', ' ')) : string.Empty;
+                var key = SafeUnescape(eq >= 0 ? pair[..eq] : pair);
+                if (key == null)
+                {
+                    return null;
+                }
+                var val = eq >= 0 ? SafeUnescape(pair[(eq + 1)..].Replace('+', ' ')) : string.Empty;
+                if (val == null)
+                {
+                    return null;
+                }
+                query[key] = val;
             }
         }
         return new(first[0].ToUpperInvariant(), path, query, headers, raw[(headerEnd + 4)..]);
     }
 
+    private static string? SafeUnescape(string value)
+    {
+        try
+        {
+            return Uri.UnescapeDataString(value);
+        }
+        catch (UriFormatException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Only the extension: no Origin (some browsers), or a browser-extension origin. Web pages never.</summary>
     public static bool OriginAllowed(string? origin) =>
         origin.IsNullOrEmpty()
-        || origin!.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase)
-        || origin.StartsWith("moz-extension://", StringComparison.OrdinalIgnoreCase)
-        || origin.StartsWith("safari-web-extension://", StringComparison.OrdinalIgnoreCase);
+        || (!origin!.Contains('\r') && !origin.Contains('\n')
+            && (origin.StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase)
+                || origin.StartsWith("moz-extension://", StringComparison.OrdinalIgnoreCase)
+                || origin.StartsWith("safari-web-extension://", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Host must be the loopback address itself: a rebinding domain pointing at 127.0.0.1 is refused.</summary>
     public static bool HostAllowed(string? host, int port) =>
@@ -326,23 +348,28 @@ public sealed class BrowserBridgeManager
                 break;
             }
             read += n;
-            var text = Encoding.UTF8.GetString(buffer, 0, read);
-            var end = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
-            if (end < 0)
+            var headerEnd = buffer.AsSpan(0, read).IndexOf("\r\n\r\n"u8);
+            if (headerEnd < 0)
             {
                 continue;
             }
+            var headerText = Encoding.ASCII.GetString(buffer, 0, headerEnd);
             var length = 0;
-            foreach (var line in text[..end].Split("\r\n"))
+            foreach (var line in headerText.Split("\r\n"))
             {
                 if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                 {
-                    int.TryParse(line["Content-Length:".Length..].Trim(), out length);
+                    if (!int.TryParse(line["Content-Length:".Length..].Trim(), out length)
+                        || length < 0 || length > MaxRequestBytes - headerEnd - 4)
+                    {
+                        return null;
+                    }
                 }
             }
-            if (Encoding.UTF8.GetByteCount(text[(end + 4)..]) >= length)
+            var bodyBytes = read - (headerEnd + 4);
+            if (bodyBytes >= length)
             {
-                return text;
+                return Encoding.UTF8.GetString(buffer, 0, headerEnd + 4 + length);
             }
         }
         return null;

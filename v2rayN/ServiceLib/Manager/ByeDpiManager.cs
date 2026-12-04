@@ -41,7 +41,10 @@ public sealed class ByeDpiManager
                 i++;
                 continue;
             }
-            if (tokens[i].StartsWith("--ip=", StringComparison.Ordinal) || tokens[i].StartsWith("--port=", StringComparison.Ordinal))
+            if (tokens[i].StartsWith("--ip=", StringComparison.Ordinal)
+                || tokens[i].StartsWith("--port=", StringComparison.Ordinal)
+                || (tokens[i].Length > 2 && !tokens[i].StartsWith("--", StringComparison.Ordinal)
+                    && (tokens[i].StartsWith("-i", StringComparison.Ordinal) || tokens[i].StartsWith("-p", StringComparison.Ordinal))))
             {
                 continue;
             }
