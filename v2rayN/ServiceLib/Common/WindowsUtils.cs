@@ -54,7 +54,8 @@ internal static class WindowsUtils
 
     public static async Task RemoveTunDevice()
     {
-        var tunNameList = new List<string> { "wintunsingbox_tun", "xray_tun" };
+        // sing-box derives the adapter GUID from "wintun" + name, Xray from the name: every name we may have used.
+        var tunNameList = TunNames.AllOwn().SelectMany(n => new[] { "wintun" + n, n }).Distinct().ToList();
         foreach (var tunName in tunNameList)
         {
             try

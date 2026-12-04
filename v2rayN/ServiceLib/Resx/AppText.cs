@@ -768,8 +768,12 @@ public static class AppText
     public static string VisAdapters => T("Виден сетевой туннель: {0}.", "Tunnel adapter visible: {0}.");
     public static string VisRoute => T("Интернет по умолчанию идёт через «{0}».", "Internet traffic goes through «{0}» by default.");
     public static string VisAdaptersFix => T(
-        "Адаптер видят все программы, пока включён режим TUN. Российские сервисы по правилу «напрямую» всё равно идут мимо него.",
-        "Every program sees the adapter while TUN is on. Russian services under a \"direct\" rule still go past it.");
+        "Адаптер видят все программы, пока включён режим TUN. Имя «singbox_tun» можно заменить обычным: Настройки → TUN → «Обычное имя адаптера» (описание драйвера останется видно). Российские сервисы по правилу «напрямую» всё равно идут мимо него.",
+        "Every program sees the adapter while TUN is on. The name \"singbox_tun\" can become an ordinary one: Settings → TUN → \"Ordinary adapter name\" (the driver description stays visible). Russian services under a \"direct\" rule still go past it.");
+    public static string TunNeutralName => T("Обычное имя адаптера", "Ordinary adapter name");
+    public static string TunNeutralNameHint => T(
+        "Вместо «singbox_tun» адаптер TUN будет называться «Local Area Connection 7»: имя не выдаёт VPN программам, которые смотрят список сетей. Описание драйвера (sing-tun) остаётся. Применяется при следующем подключении.",
+        "Instead of \"singbox_tun\" the TUN adapter is called \"Local Area Connection 7\": the name no longer gives the VPN away to programs that list networks. The driver description (sing-tun) stays. Applies on the next connect.");
     public static string VisProxyOpen => T("Порт 127.0.0.1:{0} ({1}) — прокси без пароля: любая программа может пустить через него запрос и узнать адрес сервера.",
         "Port 127.0.0.1:{0} ({1}) is a proxy without a password: any program can send a request through it and learn the server's address.");
     public static string VisProxyOpenLan => T("Порт {0} ({1}) — прокси без пароля, открытый всей локальной сети.",

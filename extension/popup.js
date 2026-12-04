@@ -90,6 +90,29 @@ async function setMode(mode) {
   }
 }
 
+// WebRTC: with the system proxy, browsers send WebRTC (UDP) around the proxy and a site can read the real IP.
+// "disable_non_proxied_udp" keeps it on the proxy (or off); calls and meets then need TCP/TURN, which works.
+const webrtc = api.privacy?.network?.webRTCIPHandlingPolicy;
+async function initWebrtc() {
+  if (!webrtc) { $('webrtc').disabled = true; return; }
+  try {
+    const s = await webrtc.get({});
+    $('webrtc').checked = s.value === 'disable_non_proxied_udp';
+    // Another extension or a policy owns the setting: say so by disabling the box.
+    $('webrtc').disabled = !['controllable_by_this_extension', 'controlled_by_this_extension'].includes(s.levelOfControl);
+  } catch {
+    $('webrtc').disabled = true;
+  }
+}
+$('webrtc').addEventListener('change', async (e) => {
+  try {
+    if (e.target.checked) await webrtc.set({ value: 'disable_non_proxied_udp' });
+    else await webrtc.clear({});
+  } catch { /* keep the box as it was */ }
+  await initWebrtc();
+});
+initWebrtc();
+
 document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
 $('toggleSettings').addEventListener('click', () => showPair($('pair').hidden));
 $('save').addEventListener('click', async () => {

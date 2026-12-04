@@ -96,6 +96,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
     [Reactive] public partial string TunStack { get; set; }
     [Reactive] public partial int TunMtu { get; set; }
     [Reactive] public partial bool TunEnableIPv6Address { get; set; }
+    [Reactive] public partial bool TunNeutralName { get; set; }
     [Reactive] public partial string TunIcmpRouting { get; set; }
     [Reactive] public partial bool TunEnableLegacyProtect { get; set; }
     [Reactive] public partial string TunDnsMode { get; set; }
@@ -223,6 +224,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         TunStack = _config.TunModeItem.Stack;
         TunMtu = _config.TunModeItem.Mtu;
         TunEnableIPv6Address = _config.TunModeItem.EnableIPv6Address;
+        TunNeutralName = _config.TunModeItem.NeutralName;
         TunIcmpRouting = _config.TunModeItem.IcmpRouting;
         TunEnableLegacyProtect = _config.TunModeItem.EnableLegacyProtect;
         TunDnsMode = _config.TunModeItem.DnsMode.NullIfEmpty() ?? Global.TunDnsModeDefault;
@@ -402,6 +404,7 @@ public partial class OptionSettingViewModel : MyReactiveObject, ICloseable
         _config.TunModeItem.Stack = TunStack;
         _config.TunModeItem.Mtu = TunMtu;
         _config.TunModeItem.EnableIPv6Address = TunEnableIPv6Address;
+        _config.TunModeItem.NeutralName = TunNeutralName;
         _config.TunModeItem.IcmpRouting = TunIcmpRouting;
         _config.TunModeItem.EnableLegacyProtect = TunEnableLegacyProtect;
         _config.TunModeItem.DnsMode = TunDnsMode == Global.TunDnsModeDefault ? null : TunDnsMode;

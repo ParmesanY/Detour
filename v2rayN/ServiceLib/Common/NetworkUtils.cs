@@ -128,6 +128,11 @@ public static class NetworkUtils
             return false;
         }
 
+        // Our own tunnel, whatever name it carries (TunNames): never the physical card.
+        if (TunNames.IsOwn(ni.Name, ni.Description))
+        {
+            return false;
+        }
         var interfaceText = $"{ni.Name} {ni.Description}";
         if (_virtualNameBlacklistKeywords.Any(keyword => interfaceText.Contains(keyword, StringComparison.OrdinalIgnoreCase)))
         {

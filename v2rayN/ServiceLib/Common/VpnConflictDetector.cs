@@ -35,8 +35,6 @@ public static class VpnConflictDetector
         ["sing-box"] = "sing-box",
     };
 
-    // Our own TUN adapters (sing-box / xray as started by this client).
-    private static readonly string[] _ownTunNames = ["singbox_tun", "xray_tun"];
 
     /// <summary>Names of conflicting apps / adapters currently active; empty if none.</summary>
     public static List<string> Detect()
@@ -75,7 +73,8 @@ public static class VpnConflictDetector
         {
             foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
             {
-                if (ni.OperationalStatus != OperationalStatus.Up || _ownTunNames.Any(t => ni.Name.Contains(t, StringComparison.OrdinalIgnoreCase)))
+                // Our own TUN adapters (sing-box / xray as started by this client), under any of our names.
+                if (ni.OperationalStatus != OperationalStatus.Up || TunNames.IsOwn(ni.Name, ni.Description))
                 {
                     continue;
                 }

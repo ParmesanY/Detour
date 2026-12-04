@@ -22,5 +22,7 @@
   "remove": { "message": "Remove this site's rule" },
   "done": { "message": "Done: Detour reloads the rules (a second or two)." },
   "tooMany": { "message": "Too many changes in a minute, try again shortly." },
-  "error": { "message": "Detour answered with an error: $CODE$", "placeholders": { "code": { "content": "$1" } } }
+  "error": { "message": "Detour answered with an error: $CODE$", "placeholders": { "code": { "content": "$1" } } },
+  "webrtc": { "message": "Don't leak my IP through WebRTC" },
+  "webrtcHint": { "message": "With the system proxy, video calls and some sites can see your real IP past the VPN. On: WebRTC goes only through the proxy." }
 }

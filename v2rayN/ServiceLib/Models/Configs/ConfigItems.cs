@@ -151,6 +151,9 @@ public class TunModeItem
     public List<string>? RouteExcludeAddress { get; set; }
     public string IPv4Address { get; set; }
     public string IPv6Address { get; set; }
+
+    /// <summary>Give the TUN adapter an ordinary name instead of "singbox_tun" (<see cref="TunNames" />).</summary>
+    public bool NeutralName { get; set; }
 }
 
 public class SpeedTestItem

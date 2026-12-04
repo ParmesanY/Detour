@@ -22,5 +22,7 @@
   "remove": { "message": "Убрать правило этого сайта" },
   "done": { "message": "Готово: Detour перезагружает правила (секунда-две)." },
   "tooMany": { "message": "Слишком много изменений за минуту, попробуйте чуть позже." },
-  "error": { "message": "Detour ответил ошибкой: $CODE$", "placeholders": { "code": { "content": "$1" } } }
+  "error": { "message": "Detour ответил ошибкой: $CODE$", "placeholders": { "code": { "content": "$1" } } },
+  "webrtc": { "message": "Не выдавать IP через WebRTC" },
+  "webrtcHint": { "message": "В режиме системного прокси звонки в браузере и некоторые сайты видят настоящий IP мимо VPN. Включено: WebRTC идёт только через прокси." }
 }
