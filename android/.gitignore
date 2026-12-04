@@ -67,3 +67,8 @@ V2rayNG/app/google-services.json
 # Ignore OS-specific files
 Thumbs.db
 .DS_Store
+
+# Keep gradle wrapper jar and Android ui/backup package
+!V2rayNG/gradle/wrapper/gradle-wrapper.jar
+!V2rayNG/app/src/main/java/com/v2ray/ang/ui/backup/
+!V2rayNG/app/src/main/java/com/v2ray/ang/ui/backup/**
