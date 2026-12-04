@@ -1,0 +1,31 @@
+name: Submodules
+description: >
+  Checks out the submodules after actions/checkout (with submodules off). detour-map is a private repository the
+  job's token can't read: it comes through its read-only deploy key (secret DETOUR_MAP_KEY), which only exists for
+  the run's few seconds in the runner's temp folder.
+inputs:
+  detour-map-key:
+    description: Private SSH key of the read-only deploy key on ParmesanY/detour-map.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Submodules (detour-map through its deploy key)
+      shell: bash
+      env:
+        KEY: ${{ inputs.detour-map-key }}
+      run: |
+        set -euo pipefail
+        if [ -z "$KEY" ]; then
+          echo "::error::secret DETOUR_MAP_KEY is not available (runs from forks don't get secrets)"
+          exit 1
+        fi
+        dir="$(cygpath -u "$RUNNER_TEMP" 2>/dev/null || echo "$RUNNER_TEMP")"
+        key="$dir/detour-map-key"
+        trap 'rm -f "$key"' EXIT
+        printf '%s\n' "$KEY" > "$key"
+        chmod 600 "$key"
+        git submodule init
+        git config submodule.external/detour-map.url git@github.com:ParmesanY/detour-map.git
+        GIT_SSH_COMMAND="ssh -i '$key' -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+          git submodule update --recursive
