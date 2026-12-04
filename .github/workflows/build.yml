@@ -152,10 +152,12 @@ jobs:
           if ($line -ne (Get-FileHash $a.FullName -Algorithm SHA256).Hash.ToLowerInvariant()) { throw 'sha256 file does not match' }
           Write-Host "OK: $($a.Name)"
 
+      # Private repo: artifact storage is small (two archives fill it). Only release tags upload (the publish job
+      # and the signing step need them); branch builds stop at the archive check above.
       - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Detour-${{ matrix.rid }}
-          # Private repo: artifact storage is small; the release keeps the files, these are only for signing.
           retention-days: 7
           path: |
             out/Detour*.zip
