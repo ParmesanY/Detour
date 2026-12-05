@@ -151,4 +151,10 @@
     <string name="detour_check_failover_last">Active. Last switch: %1$s (%2$s).</string>
     <string name="detour_check_failover_reason_freeze">TCP freeze</string>
     <string name="detour_check_failover_reason_timeout">timeout</string>
+    <string name="detour_panel_status_label">STATUS</string>
+    <string name="detour_panel_online">ONLINE</string>
+    <string name="detour_panel_offline">OFFLINE</string>
+    <string name="detour_panel_connect">CONNECT</string>
+    <string name="detour_panel_disconnect">DISCONNECT</string>
+    <string name="detour_panel_no_server">No server selected</string>
 </resources>

@@ -1,7 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.detour.DetourEmptyServersCard
-import com.v2ray.ang.ui.detour.DetourQuickBar
+import com.v2ray.ang.ui.detour.DetourConnectionPanel
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -204,11 +204,13 @@ fun MainScreen(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                DetourQuickBar(
+                DetourConnectionPanel(
                     isRunning = isRunning,
+                    selectedGuid = selectedGuid,
+                    statusText = displayText,
                     hasServers = groups.isNotEmpty(),
+                    onAction = onAction,
                     onNavigate = onNavigate,
-                    onTestFastest = { onAction(MainAction.SelectFastestServer) },
                 )
 
                 if (groups.isEmpty()) {
@@ -267,7 +269,7 @@ fun MainScreen(
                                 start = 0.dp,
                                 top = 0.dp,
                                 end = 0.dp,
-                                bottom = 80.dp
+                                bottom = 16.dp
                             )
                         )
                     }

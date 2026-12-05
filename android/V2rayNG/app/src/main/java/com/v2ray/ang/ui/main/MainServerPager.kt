@@ -60,9 +60,8 @@ import com.v2ray.ang.dto.entities.SubscriptionUsageInfo
 import com.v2ray.ang.ui.compose.ItemDivider
 import com.v2ray.ang.ui.compose.ReorderableGridItem
 import com.v2ray.ang.ui.compose.ReorderableListItem
-import com.v2ray.ang.ui.compose.colorConfigType
-import com.v2ray.ang.ui.compose.colorPing
-import com.v2ray.ang.ui.compose.colorPingRed
+import androidx.compose.ui.text.font.FontFamily
+import com.v2ray.ang.ui.compose.LocalDetourColors
 import com.v2ray.ang.ui.compose.verticalScrollbar
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyGridState
@@ -353,10 +352,12 @@ private fun ServerListItem(
     } else {
         null
     }
+    val detourColors = LocalDetourColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
+            .background(if (isSelected) detourColors.accentSoft.copy(alpha = 0.35f) else detourColors.panel)
             .semantics {
                 if (selectedStateDescription != null) {
                     stateDescription = selectedStateDescription
@@ -366,22 +367,10 @@ private fun ServerListItem(
     ) {
         Box(
             Modifier
-                .width(10.dp)
+                .width(4.dp)
                 .fillMaxHeight()
-        ) {
-            if (isSelected) {
-                Row {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .padding(vertical = 10.dp)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                }
-            }
-        }
+                .background(if (isSelected) detourColors.accent else detourColors.panel)
+        )
 
         Column(
             Modifier
@@ -448,16 +437,23 @@ private fun ServerListItem(
                 Text(
                     row.typeDescription,
                     modifier = Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorConfigType,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = detourColors.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     testResult,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (row.testDelayMillis < 0L) colorPingRed else colorPing,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = when {
+                        row.testDelayMillis < 0L -> detourColors.error
+                        row.testDelayMillis <= 150L -> detourColors.success
+                        row.testDelayMillis <= 350L -> detourColors.warn
+                        else -> detourColors.error
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -151,4 +151,10 @@
     <string name="detour_check_failover_last">Активна. Последнее переключение: %1$s (%2$s).</string>
     <string name="detour_check_failover_reason_freeze">заморозка TCP</string>
     <string name="detour_check_failover_reason_timeout">обрыв</string>
+    <string name="detour_panel_status_label">СТАТУС</string>
+    <string name="detour_panel_online">ПОДКЛЮЧЕНО</string>
+    <string name="detour_panel_offline">ОТКЛЮЧЕНО</string>
+    <string name="detour_panel_connect">ПОДКЛЮЧИТЬ</string>
+    <string name="detour_panel_disconnect">ОТКЛЮЧИТЬ</string>
+    <string name="detour_panel_no_server">Сервер не выбран</string>
 </resources>

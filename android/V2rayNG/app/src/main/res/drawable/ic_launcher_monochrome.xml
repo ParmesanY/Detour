@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Left terminal node -->
+    <path
+        android:pathData="M24,52 h7 v7 h-7 z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round" />
+    <!-- Detour path routing over the central block -->
+    <path
+        android:pathData="M31,55.5 H42 V39 H66 V68 H77"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <!-- Right terminal node -->
+    <path
+        android:pathData="M77,64.5 h7 v7 h-7 z"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.8"
+        android:strokeLineJoin="round" />
+    <!-- Central obstacle block -->
+    <path
+        android:pathData="M49.5,51.5 h9 v9 h-9 z"
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.55" />
+</vector>

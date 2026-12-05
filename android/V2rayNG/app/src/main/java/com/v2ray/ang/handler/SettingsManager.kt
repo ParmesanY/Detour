@@ -38,6 +38,7 @@ object SettingsManager {
     private var runtimeSocksPort: Int? = null
 
     private const val DETOUR_DEFAULTS_KEY = "detour_defaults_v1"
+    private const val DETOUR_THEME_DEFAULTS_KEY = "detour_graphite_v1"
 
     fun initApp(context: Context) {
         ensureDefaultSettings()
@@ -493,6 +494,10 @@ object SettingsManager {
             MmkvManager.encodeSettings(AppConfig.PREF_ENABLE_LOCAL_PROXY, false)
             MmkvManager.encodeSettings(AppConfig.PREF_DYNAMIC_SOCKS_PORT, true)
             MmkvManager.encodeSettings(DETOUR_DEFAULTS_KEY, true)
+        }
+        if (!MmkvManager.decodeSettingsBool(DETOUR_THEME_DEFAULTS_KEY, false)) {
+            MmkvManager.encodeSettings(AppConfig.PREF_DYNAMIC_COLOR, false)
+            MmkvManager.encodeSettings(DETOUR_THEME_DEFAULTS_KEY, true)
         }
     }
 
