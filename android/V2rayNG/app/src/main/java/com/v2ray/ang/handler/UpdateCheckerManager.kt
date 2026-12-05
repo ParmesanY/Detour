@@ -50,7 +50,8 @@ object UpdateCheckerManager {
         if (!shouldRunAutoCheck(now)) return@withContext null
         markAutoChecked(now)
         val result = runCatching { checkForUpdate(includePreRelease = false) }.getOrNull() ?: return@withContext null
-        if (!result.hasUpdate || result.latestVersion.isBlank() || isBannerDismissed(result.latestVersion)) {
+        val latest = result.latestVersion?.takeIf { it.isNotBlank() } ?: return@withContext null
+        if (!result.hasUpdate || isBannerDismissed(latest)) {
             return@withContext null
         }
         result

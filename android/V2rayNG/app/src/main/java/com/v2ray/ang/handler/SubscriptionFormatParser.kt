@@ -453,12 +453,12 @@ object SubscriptionFormatParser {
         get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
     private fun JsonObject.intStr(key: String): String? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.let { p ->
+        get(key)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive?.let { p ->
             if (p.isNumber) p.asInt.toString() else p.asString.trim().takeIf { it.toIntOrNull() != null }
         }
 
     private fun JsonObject.bool(key: String): Boolean? =
-        get(key)?.takeIf { it.isJsonPrimitive }?.let { p ->
+        get(key)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive?.let { p ->
             if (p.isBoolean) p.asBoolean else p.asString.equals("true", ignoreCase = true)
         }
 

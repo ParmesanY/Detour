@@ -131,7 +131,7 @@ class VpnCheckActivity : BaseComponentActivity() {
 
     private fun countWhitelistFriendlyServers(): Int {
         return try {
-            val subId = MmkvManager.getSelectedSubscriptionId()
+            val subId = MmkvManager.decodeSettingsString(AppConfig.CACHE_SUBSCRIPTION_ID, "").orEmpty()
             MmkvManager.decodeServerList(subId).count { guid ->
                 val p = MmkvManager.decodeServerConfig(guid) ?: return@count false
                 FailoverPicker.isWhitelistFriendly(p.server, p.host, p.sni, p.network, p.security)
