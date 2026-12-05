@@ -54,7 +54,7 @@ public static class StrategyRegistry
     /// </summary>
     public static List<Candidate> WithExperiments(IReadOnlyList<Candidate> hints, bool enabled, Func<IEnumerable<string>, bool>? filesExist = null)
     {
-        if (!enabled || ZapretManager.UsesTpws)
+        if (!enabled || ZapretManager.UsesTpws || ZapretManager.IsZapret2Installed)
         {
             return [.. hints];
         }
@@ -70,7 +70,7 @@ public static class StrategyRegistry
     /// <summary>Registry strategies for this ISP, ready for the picker; empty when off, unreachable or nothing fits.</summary>
     public static async Task<List<Candidate>> CandidatesAsync(Config config, IReadOnlyList<string> urls, CancellationToken ct)
     {
-        if (!config.ZapretItem.RegistryHints || ZapretManager.UsesTpws)
+        if (!config.ZapretItem.RegistryHints || ZapretManager.UsesTpws || ZapretManager.IsZapret2Installed)
         {
             return [];
         }

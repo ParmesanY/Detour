@@ -29,7 +29,7 @@ public static class IntegrityCheck
         }
         if (Utils.IsWindows())
         {
-            list.AddRange(new[] { "winws.exe", "WinDivert.dll", "WinDivert64.sys" }
+            list.AddRange(new[] { "winws2.exe", "winws.exe", "WinDivert.dll", "WinDivert64.sys" }
                 .Select(f => Path.Combine(ZapretManager.BinDir, f))
                 .Where(File.Exists));
             if (File.Exists(TgWsProxyManager.ExePath))

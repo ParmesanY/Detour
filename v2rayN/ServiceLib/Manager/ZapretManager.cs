@@ -1,4 +1,4 @@
-﻿using System.IO.Compression;
+using System.IO.Compression;
 
 namespace ServiceLib.Manager;
 
@@ -15,6 +15,7 @@ public partial class ZapretManager
     private const string _tag = "ZapretManager";
     public const string RepoUrl = "https://github.com/Flowseal/zapret-discord-youtube";
     private const string WinwsExe = "winws.exe";
+    private const string Winws2Exe = "winws2.exe";
 
     // Flowseal's own user lists; it also refuses empty list files, hence the placeholders.
     public const string UserHostlistFile = "list-general-user.txt";
@@ -36,8 +37,16 @@ public partial class ZapretManager
     private static string PreviousDir => Path.Combine(RootDir, "previous");
     public static string BinDir => Path.Combine(ReleaseDir, "bin");
     public static string ListsDir => Path.Combine(ReleaseDir, "lists");
+    public static string LuaDir => Path.Combine(ReleaseDir, "lua");
 
-    public bool IsInstalled => UsesTpws ? File.Exists(TpwsExePath) : File.Exists(Path.Combine(BinDir, WinwsExe));
+    public static bool IsZapret2Installed => !UsesTpws && File.Exists(Path.Combine(BinDir, Winws2Exe));
+
+    public static string? ActiveWinwsExePath =>
+        File.Exists(Path.Combine(BinDir, Winws2Exe)) ? Path.Combine(BinDir, Winws2Exe)
+        : File.Exists(Path.Combine(BinDir, WinwsExe)) ? Path.Combine(BinDir, WinwsExe)
+        : null;
+
+    public bool IsInstalled => UsesTpws ? File.Exists(TpwsExePath) : ActiveWinwsExePath is not null;
 
     /// <summary>Version of the release shipped in the zip (tools/package-release.ps1 writes current/.version).</summary>
     public static string? BundledVersion
@@ -179,7 +188,7 @@ public partial class ZapretManager
             var releaseRoot = FindReleaseRoot(stagingDir);
             if (releaseRoot is null)
             {
-                return (false, $"{WinwsExe} not found in the downloaded archive");
+                return (false, $"{Winws2Exe} / {WinwsExe} not found in the downloaded archive");
             }
 
             var wasRunning = IsRunning;
@@ -195,6 +204,8 @@ public partial class ZapretManager
                 Directory.Move(ReleaseDir, PreviousDir);
             }
             Directory.Move(releaseRoot, ReleaseDir);
+            // Switching between zapret1 (winws.exe) and zapret2 (winws2.exe) replaces the exe name on purpose.
+            IntegrityCheck.Forget([Path.Combine(BinDir, WinwsExe), Path.Combine(BinDir, Winws2Exe)]);
             EnsureUserLists();
 
             var config = AppManager.Instance.Config;
@@ -231,10 +242,11 @@ public partial class ZapretManager
         }
     }
 
-    /// <summary>The release zip may or may not have a top-level folder; find the one holding bin/winws.exe.</summary>
+    /// <summary>The release zip may or may not have a top-level folder; find the one holding bin/winws2.exe or bin/winws.exe.</summary>
     private static string? FindReleaseRoot(string dir)
     {
-        var winws = Directory.GetFiles(dir, WinwsExe, SearchOption.AllDirectories).FirstOrDefault();
+        var winws = Directory.GetFiles(dir, Winws2Exe, SearchOption.AllDirectories).FirstOrDefault()
+            ?? Directory.GetFiles(dir, WinwsExe, SearchOption.AllDirectories).FirstOrDefault();
         var binDir = winws is null ? null : Path.GetDirectoryName(winws);
         return binDir is null ? null : Path.GetDirectoryName(binDir);
     }
@@ -431,13 +443,33 @@ public partial class ZapretManager
         }
 
         EnsureUserLists();
-        var args = ZapretStrategyParser.Parse(await File.ReadAllTextAsync(batPath), BinDir, ListsDir, item.GameFilterMode, out var error);
+        var args = ZapretStrategyParser.Parse(
+            await File.ReadAllTextAsync(batPath),
+            BinDir,
+            ListsDir,
+            item.GameFilterMode,
+            item.YoutubeWsMode,
+            LuaDir,
+            out var isZapret2,
+            out var error);
         if (args is null)
         {
             return (false, $"{item.Strategy}: {error}");
         }
 
-        // A strategy from the Detour Map registry replaces the general profile's desync.
+        var exePath = isZapret2
+            ? Path.Combine(BinDir, Winws2Exe)
+            : Path.Combine(BinDir, WinwsExe);
+        if (!File.Exists(exePath))
+        {
+            exePath = ActiveWinwsExePath ?? exePath;
+        }
+        if (!File.Exists(exePath))
+        {
+            return (false, $"zapret binary not found: {Path.GetFileName(exePath)}");
+        }
+
+        // A strategy from the Detour Map registry replaces the general profile's desync (same engine generation only).
         if (ZapretDesync.Tokens(item.Desync) is { } desync)
         {
             if (ZapretDesync.Apply(args, desync, BinDir) is { } layered)
@@ -446,12 +478,12 @@ public partial class ZapretManager
             }
             else
             {
-                Logging.SaveLog($"{_tag}: {item.Strategy} has no general profile, registry strategy not applied");
+                Logging.SaveLog($"{_tag}: {item.Strategy} incompatible or has no general profile, registry strategy not applied");
             }
         }
 
         // By default WinDivert catches outgoing packets on every interface, including VPN TUN adapters:
-        // winws then mangles traffic inside the tunnel (fake packets, splits) and breaks every listed
+        // winws/winws2 then mangles traffic inside the tunnel (fake packets, splits) and breaks every listed
         // site even when it goes through the VPN. Limit it to the physical network card.
         InterfaceIndex = PhysicalInterfaceIndex();
         if (InterfaceIndex is { } ifIndex)
@@ -459,26 +491,12 @@ public partial class ZapretManager
             args.Insert(0, $"--wf-iface={ifIndex}");
         }
 
-        // A winws VPN strategy: its own profile for the traffic to the selected VPN server goes first,
+        // A winws/winws2 VPN strategy: its own profile for the traffic to the selected VPN server goes first,
         // and the server port is added to the capture filter.
-        var (vpnSection, vpnPort) = await VpnStrategyManager.WinwsSectionAsync(AppManager.Instance.Config, ListsDir);
+        var (vpnSection, vpnPort) = await VpnStrategyManager.WinwsSectionAsync(AppManager.Instance.Config, ListsDir, isZapret2);
         if (vpnSection.Count > 0)
         {
-            var wfTcp = args.FindIndex(a => a.StartsWith("--wf-tcp=", StringComparison.Ordinal));
-            if (wfTcp >= 0)
-            {
-                var ports = args[wfTcp]["--wf-tcp=".Length..].Split(',');
-                if (!ports.Contains(vpnPort.ToString()))
-                {
-                    args[wfTcp] += "," + vpnPort;
-                }
-            }
-            else
-            {
-                args.Insert(0, $"--wf-tcp={vpnPort}");
-            }
-            var firstProfile = args.FindIndex(a => a.StartsWith("--filter-", StringComparison.Ordinal));
-            args.InsertRange(firstProfile >= 0 ? firstProfile : args.Count, vpnSection);
+            InsertVpnSection(args, vpnSection, vpnPort, isZapret2);
         }
 
         await StopCoreAsync();
@@ -486,7 +504,7 @@ public partial class ZapretManager
         {
             var psi = new ProcessStartInfo
             {
-                FileName = Path.Combine(BinDir, WinwsExe),
+                FileName = exePath,
                 WorkingDirectory = BinDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,
@@ -559,6 +577,64 @@ public partial class ZapretManager
         }
     }
 
+    /// <summary>
+    /// Merges the VPN server port into the WinDivert TCP capture filter (`--wf-tcp=` for v1,
+    /// `--wf-tcp-out=` for v2) and inserts <paramref name="vpnSection" /> before the first real
+    /// traffic profile (keeping v2 global `--lua-init`, `--blob`, and `--template` definitions ahead of it).
+    /// </summary>
+    public static void InsertVpnSection(List<string> args, IReadOnlyList<string> vpnSection, int vpnPort, bool isZapret2)
+    {
+        var tcpPrefix = isZapret2 ? "--wf-tcp-out=" : "--wf-tcp=";
+        var wfTcp = args.FindIndex(a => a.StartsWith(tcpPrefix, StringComparison.Ordinal));
+        if (wfTcp >= 0)
+        {
+            var ports = args[wfTcp][tcpPrefix.Length..].Split(',');
+            if (!ports.Contains(vpnPort.ToString()))
+            {
+                args[wfTcp] += "," + vpnPort;
+            }
+        }
+        else
+        {
+            args.Insert(0, $"{tcpPrefix}{vpnPort}");
+        }
+
+        int insertAt;
+        if (!isZapret2)
+        {
+            var firstProfile = args.FindIndex(a => a.StartsWith("--filter-", StringComparison.Ordinal));
+            insertAt = firstProfile >= 0 ? firstProfile : args.Count;
+        }
+        else
+        {
+            // Advance past global options and any `--template=... --new` blocks.
+            insertAt = args.Count;
+            var i = 0;
+            while (i < args.Count)
+            {
+                if (args[i].StartsWith("--template=", StringComparison.Ordinal))
+                {
+                    var nextNew = args.FindIndex(i + 1, a => a == "--new" || a.StartsWith("--new=", StringComparison.Ordinal));
+                    if (nextNew < 0)
+                    {
+                        break;
+                    }
+                    i = nextNew + 1;
+                    continue;
+                }
+                if (args[i].StartsWith("--name=", StringComparison.Ordinal) ||
+                    args[i].StartsWith("--filter-", StringComparison.Ordinal))
+                {
+                    insertAt = i;
+                    break;
+                }
+                i++;
+            }
+        }
+
+        args.InsertRange(insertAt, vpnSection);
+    }
+
     private async Task StopCoreAsync()
     {
         if (UsesTpws)
@@ -566,20 +642,23 @@ public partial class ZapretManager
             await StopTpwsAsync();
             return;
         }
-        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(WinwsExe)))
+        foreach (var procName in new[] { Path.GetFileNameWithoutExtension(Winws2Exe), Path.GetFileNameWithoutExtension(WinwsExe) })
         {
-            try
+            foreach (var p in Process.GetProcessesByName(procName))
             {
-                p.Kill(true);
-                await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            }
-            catch (Exception ex)
-            {
-                Logging.SaveLog(_tag, ex);
-            }
-            finally
-            {
-                p.Dispose();
+                try
+                {
+                    p.Kill(true);
+                    await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch (Exception ex)
+                {
+                    Logging.SaveLog(_tag, ex);
+                }
+                finally
+                {
+                    p.Dispose();
+                }
             }
         }
         _process?.Dispose();

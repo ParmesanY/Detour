@@ -7,6 +7,7 @@ public class VpnVisibilityReportTests
     [Arguments("sing-box.exe", true)]
     [Arguments("TOR", true)]
     [Arguments("winws", true)]
+    [Arguments("winws2", true)]
     [Arguments("chrome", false)]
     [Arguments("svchost", false)]
     public async Task IsVpnProcess_MatchesKnownNames(string name, bool expected)

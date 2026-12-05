@@ -17,8 +17,19 @@ public partial class ZapretViewModel : MyReactiveObject
         new("udp", "UDP"),
     ];
 
-    /// <summary>Windows engine (winws): game filter and Flowseal strategies apply.</summary>
+    public List<KeyValuePair<string, string>> YoutubeWsModes { get; } =
+    [
+        new(ZapretStrategyParser.YoutubeWsDefault, AppText.ZapretYoutubeWsDisorder),
+        new(ZapretStrategyParser.YoutubeWsDisorder2, AppText.ZapretYoutubeWsDisorder2),
+        new(ZapretStrategyParser.YoutubeWsFake, AppText.ZapretYoutubeWsFake),
+        new(ZapretStrategyParser.YoutubeWsDisabled, AppText.ZapretGameOff),
+    ];
+
+    /// <summary>Windows engine (winws / winws2): game filter and Flowseal strategies apply.</summary>
     public bool IsWinws => !ZapretManager.UsesTpws;
+
+    [Reactive] public partial bool IsZapret2 { get; set; }
+    [Reactive] public partial string YoutubeWsMode { get; set; } = ZapretStrategyParser.YoutubeWsDefault;
 
     public string SourceText => ZapretManager.UsesTpws
         ? "github.com/bol-van/zapret (tpws, MIT)"
@@ -112,6 +123,16 @@ public partial class ZapretViewModel : MyReactiveObject
             await ConfigHandler.SaveConfig(_config);
             await RestartIfRunning();
         });
+        this.WhenAnyValue(x => x.YoutubeWsMode).Skip(1).Where(s => s.IsNotEmpty()).SubscribeAsync(async m =>
+        {
+            if (_loading || m == _config.ZapretItem.YoutubeWsMode)
+            {
+                return;
+            }
+            _config.ZapretItem.YoutubeWsMode = m;
+            await ConfigHandler.SaveConfig(_config);
+            await RestartIfRunning();
+        });
         AutoHeal = _config.ZapretItem.AutoHeal;
         this.WhenAnyValue(x => x.AutoHeal).Skip(1).SubscribeAsync(async v =>
         {
@@ -147,9 +168,13 @@ public partial class ZapretViewModel : MyReactiveObject
             Strategies.AddRange(ZapretManager.Instance.GetStrategies());
             SelectedStrategy = item.Strategy;
             RegistryNote = item.Desync.IsNullOrEmpty() ? string.Empty : "+ " + (item.DesyncNote ?? string.Empty);
+            IsZapret2 = ZapretManager.IsZapret2Installed;
             GameFilterMode = item.GameFilterMode;
+            YoutubeWsMode = item.YoutubeWsMode.IsNullOrEmpty() ? ZapretStrategyParser.YoutubeWsDefault : item.YoutubeWsMode;
             Enabled = item.Enabled;
-            VersionText = IsInstalled ? string.Format(AppText.ZapretInstalled, item.InstalledVersion ?? ZapretManager.BundledVersion ?? "?") : AppText.ZapretNotInstalled;
+            var ver = item.InstalledVersion ?? ZapretManager.BundledVersion ?? "?";
+            var engineTag = IsZapret2 ? $"{ver} (zapret2)" : ver;
+            VersionText = IsInstalled ? string.Format(AppText.ZapretInstalled, engineTag) : AppText.ZapretNotInstalled;
             RefreshState();
         }
         finally

@@ -14,7 +14,7 @@ namespace ServiceLib.Handler;
 public static partial class DiagnosticsReport
 {
     private static readonly string[] Processes =
-        ["Detour", "xray", "sing-box", "winws", "TgWsProxy", "mihomo", "Throne", "ThroneCore", "nekoray", "Hiddify", "v2rayN"];
+        ["Detour", "xray", "sing-box", "winws2", "winws", "TgWsProxy", "mihomo", "Throne", "ThroneCore", "nekoray", "Hiddify", "v2rayN"];
 
     private static readonly (string Name, string Url)[] Probes =
     [

@@ -13,7 +13,7 @@ function W([string]$s) { $lines.Add($s); Write-Host $s }
 W "=== Detour live diagnostics [$Label] $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
 
 W "`n--- processes"
-Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(Detour|v2rayN|xray|sing-box|winws|Throne|ThroneCore|TgWsProxy.*|mihomo)\.exe$' } |
+Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(Detour|v2rayN|xray|sing-box|winws2|winws|Throne|ThroneCore|TgWsProxy.*|mihomo)\.exe$' } |
     ForEach-Object { W ("{0,-24} pid={1,-6} parent={2,-6} start={3} path={4}" -f $_.Name, $_.ProcessId, $_.ParentProcessId, $_.CreationDate.ToString('HH:mm:ss'), $_.ExecutablePath) }
 
 W "`n--- adapters up / default routes"

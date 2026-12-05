@@ -167,4 +167,138 @@ public class ZapretStrategyParserTests
             Directory.Delete(dir, true);
         }
     }
+
+    private const string Zapret2GeneralBat = """
+        @echo off
+        set "BIN=%~dp0bin\"
+        set "LISTS=%~dp0lists\"
+        set "LUA=%~dp0lua\"
+        start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,443,%GameFilterTCP% --wf-udp-out=443,%GameFilterUDP% %YoutubeWSOptions% ^
+
+        --lua-init=@"%LUA%blobs.lua" ^
+        --lua-init=@"%LUA%zapret-lib.lua" ^
+        --lua-init=@"%LUA%zapret-antidpi.lua" ^
+
+        --template=i ^
+        --ipset-exclude="%LISTS%ipset-exclude.txt" ^
+        --new ^
+
+        %YoutubeWSProfile% ^
+        --name="Domain TLS" ^
+        --filter-tcp=80,443 ^
+        --hostlist="%LISTS%list-general.txt" ^
+        --payload=tls_client_hello,http_req ^
+        --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda ^
+        --new ^
+
+        --name="IP TLS" ^
+        --filter-tcp=80,443 ^
+        --ipset="%LISTS%ipset-all.txt" ^
+        --payload=tls_client_hello ^
+        --lua-desync=multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda
+        """;
+
+    [Test]
+    public async Task Parse_Zapret2_HandlesBlankLinesLuaVarsAndYoutubeWs()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var luaDir = @"C:\z\lua";
+        var args = ZapretStrategyParser.Parse(
+            Zapret2GeneralBat,
+            BinDir,
+            ListsDir,
+            "disabled",
+            ZapretStrategyParser.YoutubeWsDefault,
+            luaDir,
+            out var isZapret2,
+            out var error);
+
+        await error.Should().BeEmpty();
+        await isZapret2.Should().BeTrue();
+        await args.Should().NotBeNull();
+        await args!.Should().Contain("--wf-tcp-out=80,443,12");
+        await args!.Should().Contain("--wf-tcp-empty=1");
+        await args!.Should().Contain(@"--lua-init=@C:\z\lua\blobs.lua");
+        await args!.Should().Contain(@"--lua-init=@C:\z\lua\wssize-compensate.lua");
+        await args!.Should().Contain("--name=GooglevideoWS");
+        await args!.Should().Contain("--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero");
+        await args!.Should().Contain($@"--ipset={ListsDir}\{ZapretStrategyParser.UserIpsetFile}");
+    }
+
+    [Test]
+    public async Task Parse_Zapret2_YoutubeWsDisabledAndFakeModes()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var luaDir = @"C:\z\lua";
+
+        var off = ZapretStrategyParser.Parse(Zapret2GeneralBat, BinDir, ListsDir, "disabled", "disabled", luaDir, out var isV2Off, out var errOff);
+        await errOff.Should().BeEmpty();
+        await isV2Off.Should().BeTrue();
+        await off!.Should().NotContain("--name=GooglevideoWS");
+        await off!.Should().NotContain("--wf-tcp-empty=1");
+
+        var fake = ZapretStrategyParser.Parse(Zapret2GeneralBat, BinDir, ListsDir, "disabled", "ws-fake", luaDir, out _, out var errFake);
+        await errFake.Should().BeEmpty();
+        await fake!.Should().Contain("--blob=gz:0x00000000");
+        await fake!.Should().Contain("--name=GooglevideoWS");
+    }
+
+    [Test]
+    public async Task InsertVpnSection_Zapret2_MergesWfTcpOutAndKeepsTemplatesBeforeVpnProfile()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var args = ZapretStrategyParser.Parse(Zapret2GeneralBat, BinDir, ListsDir, "disabled", "disabled", @"C:\z\lua", out _, out _)!;
+        var vpnSection = new List<string>
+        {
+            "--name=DetourVPN",
+            "--filter-tcp=8443",
+            @"--ipset=C:\z\lists\ipset-vpn-server.txt",
+            "--payload=tls_client_hello",
+            "--lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=6",
+            "--new",
+        };
+
+        ZapretManager.InsertVpnSection(args, vpnSection, 8443, isZapret2: true);
+
+        await args.Should().Contain("--wf-tcp-out=80,443,12,8443");
+        var templateIdx = args.IndexOf("--template=i");
+        var vpnIdx = args.IndexOf("--name=DetourVPN");
+        var domainIdx = args.IndexOf("--name=Domain TLS");
+        await (vpnIdx > templateIdx).Should().BeTrue();
+        await (vpnIdx < domainIdx).Should().BeTrue();
+    }
+
+    [Test]
+    public async Task ZapretDesync_RejectsV1OverlayOnZapret2Args()
+    {
+        var v2Args = new List<string>
+        {
+            "--wf-tcp-out=80,443",
+            "--lua-init=@lua/zapret-lib.lua",
+            "--filter-tcp=443",
+            @"--hostlist=C:\z\lists\list-general.txt",
+            "--payload=tls_client_hello",
+            "--lua-desync=multisplit:pos=1",
+        };
+        await ZapretDesync.IsZapret2(v2Args).Should().BeTrue();
+        await ZapretDesync.Apply(v2Args, ["--dpi-desync=fake", "--dpi-desync-fooling=badseq"], BinDir).Should().BeNull();
+    }
+
+    [Test]
+    public async Task SafeWinws2Args_AllowsLuaDesyncAndDropsInjection()
+    {
+        var safe = VpnStrategyManager.SafeWinws2Args("--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:repeats=6 --lua-init=@evil.lua");
+        await safe.Should().HaveCount(2);
+        await safe[0].Should().BeEqualTo("--payload=tls_client_hello");
+        await safe[1].Should().BeEqualTo("--lua-desync=fake:blob=fake_default_tls:repeats=6");
+    }
 }

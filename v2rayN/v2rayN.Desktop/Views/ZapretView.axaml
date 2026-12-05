@@ -80,6 +80,19 @@
                 </StackPanel>
             </Border>
 
+            <Border Classes="card" IsVisible="{Binding IsZapret2}">
+                <StackPanel>
+                    <TextBlock Classes="head" Text="{x:Static resx:AppText.ZapretYoutubeWs}" />
+                    <TextBlock Classes="hint" Text="{x:Static resx:AppText.ZapretYoutubeWsHint}" />
+                    <ComboBox
+                        MinWidth="200"
+                        DisplayMemberBinding="{ReflectionBinding Value}"
+                        ItemsSource="{Binding YoutubeWsModes}"
+                        SelectedValue="{Binding YoutubeWsMode}"
+                        SelectedValueBinding="{ReflectionBinding Key}" />
+                </StackPanel>
+            </Border>
+
             <Border Classes="note" IsVisible="{Binding !IsWinws}">
                 <TextBlock Classes="body" Text="{x:Static resx:AppText.ZapretTpwsNote}" />
             </Border>

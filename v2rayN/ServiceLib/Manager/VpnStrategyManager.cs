@@ -10,9 +10,9 @@ namespace ServiceLib.Manager;
 /// <param name="Transport">"mux" (Xray multiplexing) or "xmux" (XHTTP connection rotation): changes the
 /// server's own settings instead of cutting packets; null for the other strategies.</param>
 public sealed record VpnStrategy(string Name, string Description, string Packets, string Lengths, string Delays,
-    string MaxSplit = "0", string? Winws = null, string? Transport = null)
+    string MaxSplit = "0", string? Winws = null, string? Transport = null, string? Winws2 = null)
 {
-    public bool UsesWinws => Winws.IsNotEmpty();
+    public bool UsesWinws => Winws.IsNotEmpty() || Winws2.IsNotEmpty();
     public bool UsesTransport => Transport.IsNotEmpty();
 }
 
@@ -73,25 +73,39 @@ public static class VpnStrategyManager
             "tlshello", "10-30", "0"),
         new("records tiny first", "Первая TLS-запись 1–3 байта, остальное сразу следом: DPI не находит начало рукопожатия. Не для REALITY.",
             "tlshello", "1-3", "0", "2"),
-        // Windows: winws on the traffic to the VPN server. Needs zapret turned on (administrator rights).
+        // Windows: winws / winws2 on the traffic to the VPN server. Needs zapret turned on (administrator rights).
         new("zapret fake", "zapret: перед рукопожатием уходит поддельный пакет, который сервер отбросит, а DPI примет за настоящий. Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=badseq"),
+            "", "", "",
+            Winws: "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=badseq",
+            Winws2: "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_seq=-10000:tcp_ack=-66000:repeats=6"),
         new("zapret multisplit", "zapret: рукопожатие режется на части на уровне TCP, с перекрытием. Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=multisplit --dpi-desync-split-pos=1,sniext+1 --dpi-desync-split-seqovl=1"),
+            "", "", "",
+            Winws: "--dpi-desync=multisplit --dpi-desync-split-pos=1,sniext+1 --dpi-desync-split-seqovl=1",
+            Winws2: "--payload=tls_client_hello --lua-desync=multisplit:pos=1,sniext+1:seqovl=1"),
         new("zapret fakedsplit", "zapret: поддельные пакеты вперемешку с кусками рукопожатия, самый сильный вариант. Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=fake,fakedsplit --dpi-desync-repeats=6 --dpi-desync-fooling=ts --dpi-desync-fakedsplit-pattern=0x00"),
+            "", "", "",
+            Winws: "--dpi-desync=fake,fakedsplit --dpi-desync-repeats=6 --dpi-desync-fooling=ts --dpi-desync-fakedsplit-pattern=0x00",
+            Winws2: "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tcp_ts=-600000:repeats=6 --lua-desync=fakedsplit:tcp_ts=-600000:pattern=0x00"),
         // A fake ClientHello with a whitelisted name: the 16–20 KB freeze spares whitelisted SNIs (net4people #490),
         // and a fork test (podkop-engine, 8 Oct 2026) passed 19/21 with spoofed whitelisted SNI + wrong seq/md5/timestamp,
         // 0/2 with a wrong checksum. Names from the cheburcheck whitelist (vk.com, yandex.ru, onetrust.com; max.ru isn't
         // there — and Flowseal's "max_ru" ClientHello file actually carries www.onetrust.com).
         new("zapret fake vk", "zapret: поддельный пакет с адресом vk.com (из белого списка) — DPI пропускает соединение как разрешённое. Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=badseq --dpi-desync-fake-tls-mod=rnd,dupsid,sni=vk.com"),
+            "", "", "",
+            Winws: "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=badseq --dpi-desync-fake-tls-mod=rnd,dupsid,sni=vk.com",
+            Winws2: "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=vk.com:tcp_seq=-10000:tcp_ack=-66000:repeats=6"),
         new("zapret fake vk md5", "zapret: то же, но поддельный пакет помечен TCP-MD5, а не сдвигом номера: другой способ, которым сервер его отбрасывает. Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=md5sig --dpi-desync-fake-tls-mod=rnd,dupsid,sni=vk.com"),
+            "", "", "",
+            Winws: "--dpi-desync=fake --dpi-desync-repeats=6 --dpi-desync-fooling=md5sig --dpi-desync-fake-tls-mod=rnd,dupsid,sni=vk.com",
+            Winws2: "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=vk.com:tcp_md5:repeats=6"),
         new("zapret fake yandex", "zapret: поддельный пакет с адресом yandex.ru и разрезом рукопожатия, отбрасывается по устаревшей метке времени. Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=fake,multisplit --dpi-desync-repeats=6 --dpi-desync-fooling=ts --dpi-desync-split-pos=1,sniext+1 --dpi-desync-fake-tls-mod=rnd,dupsid,sni=yandex.ru"),
+            "", "", "",
+            Winws: "--dpi-desync=fake,multisplit --dpi-desync-repeats=6 --dpi-desync-fooling=ts --dpi-desync-split-pos=1,sniext+1 --dpi-desync-fake-tls-mod=rnd,dupsid,sni=yandex.ru",
+            Winws2: "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=yandex.ru:tcp_ts=-600000:repeats=6 --lua-desync=multisplit:pos=1,sniext+1"),
         new("zapret fake onetrust", "zapret: поддельный пакет с адресом www.onetrust.com (из белого списка; именно он стоял в замере 230 КБ/с против 48 Б/с). Нужен включённый zapret.",
-            "", "", "", Winws: "--dpi-desync=fake,multisplit --dpi-desync-repeats=6 --dpi-desync-fooling=badseq --dpi-desync-split-pos=1,sniext+1 --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.onetrust.com"),
+            "", "", "",
+            Winws: "--dpi-desync=fake,multisplit --dpi-desync-repeats=6 --dpi-desync-fooling=badseq --dpi-desync-split-pos=1,sniext+1 --dpi-desync-fake-tls-mod=rnd,dupsid,sni=www.onetrust.com",
+            Winws2: "--payload=tls_client_hello --lua-desync=fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.onetrust.com:tcp_seq=-10000:tcp_ack=-66000:repeats=6 --lua-desync=multisplit:pos=1,sniext+1"),
         // Settings of the server itself, saved for this server only.
         new("mux", "Мультиплексирование: много запросов идут внутри одного соединения, новых рукопожатий меньше. Не для XTLS-Vision. Только для этого сервера.",
             "", "", "", Transport: "mux"),
@@ -222,11 +236,17 @@ public static class VpnStrategyManager
     {
         var list = JsonUtils.Deserialize<List<VpnStrategy>>(json) ?? [];
         return list.Where(s => s != null && s.Name.IsNotEmpty() && s.Name.Length <= 40 && s.Description.IsNotEmpty())
-            .Select(s => s.UsesWinws ? s with { Winws = string.Join(' ', SafeWinwsArgs(s.Winws)) } : s)
+            .Select(s => s.UsesWinws
+                ? s with
+                {
+                    Winws = s.Winws.IsNotEmpty() ? string.Join(' ', SafeWinwsArgs(s.Winws)) : null,
+                    Winws2 = s.Winws2.IsNotEmpty() ? string.Join(' ', SafeWinws2Args(s.Winws2)) : null,
+                }
+                : s)
             .Where(s => s.UsesTransport
                 ? _transport.IsMatch(s.Transport!)
                 : s.UsesWinws
-                ? s.Winws!.Length > 0
+                ? s.Winws.IsNotEmpty() || s.Winws2.IsNotEmpty()
                 : (s.Packets == "tlshello" || _range.IsMatch(s.Packets)) && _range.IsMatch(s.Lengths) && _range.IsMatch(s.Delays)
                   && _range.IsMatch(s.MaxSplit.IsNullOrEmpty() ? "0" : s.MaxSplit))
             .ToList();
@@ -537,10 +557,15 @@ public static class VpnStrategyManager
     /// ending with --new), or nothing when no winws strategy is chosen. Also returns the server port, which
     /// must be in winws' --wf-tcp filter.
     /// </summary>
-    public static async Task<(List<string> Args, int Port)> WinwsSectionAsync(Config config, string listsDir)
+    public static async Task<(List<string> Args, int Port)> WinwsSectionAsync(Config config, string listsDir, bool isZapret2 = false)
     {
         var strategy = _winwsOverride ?? Find(config.ZapretItem.VpnStrategy);
         if (strategy is not { UsesWinws: true } || await CurrentServerAsync(config) is not { } server)
+        {
+            return ([], 0);
+        }
+        var desyncArgs = isZapret2 ? SafeWinws2Args(strategy.Winws2) : SafeWinwsArgs(strategy.Winws);
+        if (desyncArgs.Count == 0)
         {
             return ([], 0);
         }
@@ -553,7 +578,11 @@ public static class VpnStrategyManager
         }
         var path = Path.Combine(listsDir, VpnServerIpsetFile);
         await File.WriteAllLinesAsync(path, ips.Select(a => a.ToString()));
-        return ([$"--filter-tcp={server.Port}", $"--ipset={path}", .. SafeWinwsArgs(strategy.Winws), "--new"], server.Port);
+        if (isZapret2)
+        {
+            return (["--name=DetourVPN", $"--filter-tcp={server.Port}", $"--ipset={path}", .. desyncArgs, "--new"], server.Port);
+        }
+        return ([$"--filter-tcp={server.Port}", $"--ipset={path}", .. desyncArgs, "--new"], server.Port);
     }
 
     /// <summary>
@@ -565,6 +594,14 @@ public static class VpnStrategyManager
             // "=" inside the value is needed for --dpi-desync-fake-tls-mod=rnd,sni=vk.com; args go through
             // ProcessStartInfo.ArgumentList (no shell), so it carries no meaning beyond winws' own parser.
             .Where(a => Regex.IsMatch(a, @"^--dpi-desync[a-z0-9-]*(=[A-Za-z0-9,.:+_=-]*)?$"))
+            .ToList();
+
+    /// <summary>
+    /// Strict allowlist for zapret2 (winws2.exe) Lua desync tokens coming from built-in or remote strategy lists.
+    /// </summary>
+    public static List<string> SafeWinws2Args(string? args)
+        => (args ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(a => Regex.IsMatch(a, @"^--(payload|lua-desync|out-range|in-range)=[A-Za-z0-9,.:+_=-]+$"))
             .ToList();
 
     private static string? ReadCustomConfig(string? address)

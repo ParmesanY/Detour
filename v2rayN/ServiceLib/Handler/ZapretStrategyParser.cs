@@ -1,13 +1,19 @@
 namespace ServiceLib.Handler;
 
 /// <summary>
-/// Turns a Flowseal zapret-discord-youtube strategy (.bat) into a winws.exe argument list,
-/// so the client can launch winws itself instead of running the batch file.
+/// Turns a Flowseal zapret-discord-youtube strategy (.bat) — both zapret 1 (winws.exe) and
+/// zapret 2 (winws2.exe + Lua scripts + YouTube WS wssize profiles) — into an argument list,
+/// so the client can launch the engine directly without running cmd.exe.
 /// </summary>
 public static class ZapretStrategyParser
 {
     public const string DefaultStrategy = "general.bat";
     public const string GameFilterDisabled = "disabled";
+
+    public const string YoutubeWsDisabled = "disabled";
+    public const string YoutubeWsDefault = "ws-disorder";
+    public const string YoutubeWsDisorder2 = "ws-disorder2";
+    public const string YoutubeWsFake = "ws-fake";
 
     /// <summary>File with IPs/subnets managed by the client; added next to every ipset-all.txt usage.</summary>
     public const string UserIpsetFile = "ipset-all-user.txt";
@@ -29,7 +35,7 @@ public static class ZapretStrategyParser
     }
 
     /// <summary>
-    /// general.bat, then ALT, ALT2 … ALT13 by number, then the FAKE families, unknown ones,
+    /// general.bat, then ALT, ALT2 … ALT14 by number, then the FAKE families, unknown ones,
     /// and the experimental EXP last.
     /// </summary>
     public static List<string> SortStrategies(IEnumerable<string> names)
@@ -81,27 +87,89 @@ public static class ZapretStrategyParser
     }
 
     /// <summary>
-    /// Parses the batch file text. Returns null and an error message if the file has no
-    /// winws.exe command or uses variables the client does not know how to fill in.
+    /// Expands Flowseal zapret 2.0.0's %YoutubeWSOptions% and %YoutubeWSProfile% variables
+    /// matching service.bat (`disabled`, `ws-disorder`, `ws-disorder2`, `ws-fake`).
+    /// </summary>
+    public static (string Options, string Profile) GetYoutubeWsExpansion(string? mode, string luaDir)
+    {
+        var normalized = mode?.Trim().ToLowerInvariant();
+        if (normalized == YoutubeWsDisabled)
+        {
+            return (string.Empty, string.Empty);
+        }
+
+        string actions;
+        string extra = string.Empty;
+        switch (normalized)
+        {
+            case YoutubeWsFake:
+                actions = "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero";
+                extra = " --blob=gz:0x00000000";
+                break;
+            case YoutubeWsDisorder2:
+                actions = "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero";
+                break;
+            default:
+                actions = "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero";
+                break;
+        }
+
+        var luaWithSlash = WithTrailingSlash(luaDir);
+        var options = $"--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@\"{luaWithSlash}wssize-compensate.lua\" --lua-init=@\"{luaWithSlash}wssize-retry.lua\"{extra}";
+        var profile = $"--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello {actions} --new";
+        return (options, profile);
+    }
+
+    /// <summary>
+    /// Parses the batch file text (backward-compatible overload defaulting luaDir next to binDir
+    /// and YouTube WS to <see cref="YoutubeWsDefault" />).
     /// </summary>
     public static List<string>? Parse(string batContent, string binDir, string listsDir, string? gameFilterMode, out string error)
     {
+        var parent = Directory.GetParent(binDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName ?? binDir;
+        var luaDir = Path.Combine(parent, "lua");
+        return Parse(batContent, binDir, listsDir, gameFilterMode, YoutubeWsDefault, luaDir, out _, out error);
+    }
+
+    /// <summary>
+    /// Parses a zapret 1 (.bat targeting winws.exe) or zapret 2 (.bat targeting winws2.exe) strategy.
+    /// Returns null and an error message if no engine command is found or an unknown variable remains.
+    /// </summary>
+    public static List<string>? Parse(
+        string batContent,
+        string binDir,
+        string listsDir,
+        string? gameFilterMode,
+        string? youtubeWsMode,
+        string? luaDir,
+        out bool isZapret2,
+        out string error)
+    {
         error = string.Empty;
-        var command = ExtractWinwsCommand(batContent);
+        var command = ExtractWinwsCommand(batContent, out isZapret2);
         if (command is null)
         {
-            error = "winws.exe command not found in strategy";
+            error = "winws.exe / winws2.exe command not found in strategy";
             return null;
         }
 
+        var resolvedLuaDir = string.IsNullOrWhiteSpace(luaDir)
+            ? Path.Combine(Directory.GetParent(binDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))?.FullName ?? binDir, "lua")
+            : luaDir;
+
         var (tcp, udp) = GetGameFilterPorts(gameFilterMode);
+        var (ytWsOptions, ytWsProfile) = GetYoutubeWsExpansion(youtubeWsMode, resolvedLuaDir);
+
         var vars = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["BIN"] = WithTrailingSlash(binDir),
             ["LISTS"] = WithTrailingSlash(listsDir),
+            ["LUA"] = WithTrailingSlash(resolvedLuaDir),
             ["GameFilter"] = tcp != GameFilterOffPort ? tcp : udp,
             ["GameFilterTCP"] = tcp,
             ["GameFilterUDP"] = udp,
+            ["YoutubeWSOptions"] = ytWsOptions,
+            ["YoutubeWSProfile"] = ytWsProfile,
         };
 
         var expanded = Regex.Replace(command, "%([A-Za-z0-9_]+)%",
@@ -133,25 +201,59 @@ public static class ZapretStrategyParser
         return args;
     }
 
-    /// <summary>Joins the "^"-continued lines of the winws command and returns the text after "winws.exe".</summary>
-    internal static string? ExtractWinwsCommand(string batContent)
+    internal static string? ExtractWinwsCommand(string batContent) => ExtractWinwsCommand(batContent, out _);
+
+    /// <summary>
+    /// Joins the "^"-continued lines of the winws.exe / winws2.exe command and returns the text after
+    /// the executable name. Properly skips blank lines after "^", matching Windows cmd.exe behavior
+    /// used in Flowseal zapret 2.0.0 strategy files.
+    /// </summary>
+    internal static string? ExtractWinwsCommand(string batContent, out bool isZapret2)
     {
+        isZapret2 = false;
         var lines = batContent.Replace("\r\n", "\n").Split('\n');
         var sb = new StringBuilder();
         var capturing = false;
+        var pendingContinuation = false;
 
         foreach (var raw in lines)
         {
             var line = raw.TrimEnd();
             if (!capturing)
             {
-                var idx = line.IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase);
-                if (idx < 0 || line.TrimStart().StartsWith("::") || line.TrimStart().StartsWith("rem ", StringComparison.OrdinalIgnoreCase))
+                var trimmedStart = line.TrimStart();
+                if (trimmedStart.StartsWith("::") || trimmedStart.StartsWith("rem ", StringComparison.OrdinalIgnoreCase))
                 {
                     continue;
                 }
-                capturing = true;
-                line = line[(idx + "winws.exe".Length)..].TrimStart('"');
+
+                var idx2 = line.IndexOf("winws2.exe", StringComparison.OrdinalIgnoreCase);
+                var idx1 = line.IndexOf("winws.exe", StringComparison.OrdinalIgnoreCase);
+                if (idx2 >= 0)
+                {
+                    isZapret2 = true;
+                    capturing = true;
+                    line = line[(idx2 + "winws2.exe".Length)..].TrimStart('"');
+                }
+                else if (idx1 >= 0)
+                {
+                    isZapret2 = false;
+                    capturing = true;
+                    line = line[(idx1 + "winws.exe".Length)..].TrimStart('"');
+                }
+                else
+                {
+                    continue;
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(line))
+            {
+                // In cmd.exe, a blank line immediately following a line ending in "^" does not end the command.
+                if (pendingContinuation)
+                {
+                    continue;
+                }
+                break;
             }
 
             var continues = line.EndsWith('^');
@@ -160,6 +262,7 @@ public static class ZapretStrategyParser
                 line = line[..^1];
             }
             sb.Append(line).Append(' ');
+            pendingContinuation = continues;
             if (!continues)
             {
                 break;

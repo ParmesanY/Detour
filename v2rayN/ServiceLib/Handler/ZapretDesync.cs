@@ -10,10 +10,18 @@ public static partial class ZapretDesync
     /// <summary>Prefix of registry candidates in the strategy picker's list ("registry:&lt;id&gt;").</summary>
     public const string RegistryPrefix = "registry:";
 
-    [GeneratedRegex(@"^--(dpi-desync(-[a-z0-9]+)*|ip-id|dup(-[a-z0-9]+)*|orig(-[a-z0-9]+)*)(=|$)")]
+    [GeneratedRegex(@"^--(dpi-desync(-[a-z0-9]+)*|lua-desync|payload|out-range|in-range|ip-id|dup(-[a-z0-9]+)*|orig(-[a-z0-9]+)*)(=|$)")]
     private static partial Regex DesyncOption();
 
     public static bool IsDesyncOption(string token) => DesyncOption().IsMatch(token);
+
+    /// <summary>True when <paramref name="args" /> target zapret2 (winws2.exe / Lua desync).</summary>
+    public static bool IsZapret2(IReadOnlyList<string> args) =>
+        args.Any(a =>
+            a.StartsWith("--lua-init=", StringComparison.Ordinal) ||
+            a.StartsWith("--lua-desync=", StringComparison.Ordinal) ||
+            a.StartsWith("--wf-tcp-out=", StringComparison.Ordinal) ||
+            a.StartsWith("--template=", StringComparison.Ordinal));
 
     /// <summary>
     /// [start, end) of the general profile: profiles are separated by "--new"; the general one filters TCP 443
@@ -24,7 +32,7 @@ public static partial class ZapretDesync
         var start = 0;
         for (var i = 0; i <= args.Count; i++)
         {
-            if (i < args.Count && args[i] != "--new")
+            if (i < args.Count && args[i] != "--new" && !args[i].StartsWith("--new=", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -48,13 +56,26 @@ public static partial class ZapretDesync
     /// </summary>
     public static List<string>? Apply(IReadOnlyList<string> args, IEnumerable<string> desync, string binDir)
     {
+        var desyncList = desync as IReadOnlyList<string> ?? desync.ToList();
+        if (desyncList.Count == 0)
+        {
+            return null;
+        }
+        // Guard against overlaying zapret1 --dpi-desync flags onto a zapret2 (winws2) strategy or vice versa.
+        var targetIsV2 = IsZapret2(args);
+        var overlayHasV1 = desyncList.Any(a => a.StartsWith("--dpi-desync", StringComparison.Ordinal));
+        var overlayHasV2 = desyncList.Any(a => a.StartsWith("--lua-desync", StringComparison.Ordinal));
+        if ((targetIsV2 && overlayHasV1) || (!targetIsV2 && overlayHasV2))
+        {
+            return null;
+        }
         if (GeneralProfile(args) is not var (start, end))
         {
             return null;
         }
         var bin = binDir.EndsWith(Path.DirectorySeparatorChar) ? binDir : binDir + Path.DirectorySeparatorChar;
         var profile = args.Skip(start).Take(end - start).Where(a => !IsDesyncOption(a)).ToList();
-        profile.AddRange(desync.Select(a => a.Replace(Detour.NetProbe.TuneCandidate.BinToken, bin, StringComparison.Ordinal)));
+        profile.AddRange(desyncList.Select(a => a.Replace(Detour.NetProbe.TuneCandidate.BinToken, bin, StringComparison.Ordinal)));
         return [.. args.Take(start), .. profile, .. args.Skip(end)];
     }
 

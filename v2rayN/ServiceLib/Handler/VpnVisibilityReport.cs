@@ -39,7 +39,7 @@ public static class VpnVisibilityReport
     private static readonly HashSet<string> _vpnProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
         "xray", "sing-box", "v2ray", "mihomo", "clash", "clash-meta", "verge-mihomo", "tor", "lyrebird",
-        "snowflake-client", "winws", "tpws", "goodbyedpi", "Detour", "v2rayN", "Throne", "ThroneCore",
+        "snowflake-client", "winws2", "winws", "tpws", "goodbyedpi", "Detour", "v2rayN", "Throne", "ThroneCore",
         "nekoray", "nekobox", "Happ", "Hiddify", "HiddifyCli", "AmneziaVPN", "AmneziaWG", "amneziawg",
         "wireguard", "openvpn", "openvpn-gui", "warp-svc", "ProtonVPN", "tg-ws-proxy", "TgWsProxy",
     };

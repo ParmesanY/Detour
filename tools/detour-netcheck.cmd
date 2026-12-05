@@ -28,7 +28,7 @@ Out-Line ("Подключение: " + $(if ($kind -eq '2') { 'мобильно�
 $vpnNics = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
     $_.Status -eq 'Up' -and ($_.InterfaceDescription -match 'TAP|TUN|Wintun|WireGuard|OpenVPN|sing-box|Xray|Amnezia|Outline' -or $_.Name -match 'tun|wg|vpn')
 }
-$dpiProcs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(winws|goodbyedpi|byedpi|ciadpi|zapret)$' }
+$dpiProcs = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(winws2|winws|goodbyedpi|byedpi|ciadpi|zapret)$' }
 if ($vpnNics) { Out-Line ("ВНИМАНИЕ: включён VPN-адаптер: " + (($vpnNics | ForEach-Object { $_.InterfaceDescription }) -join ', ') + ". Выключите VPN и запустите заново.") }
 if ($dpiProcs) { Out-Line ("ВНИМАНИЕ: запущен обход DPI: " + (($dpiProcs | ForEach-Object { $_.ProcessName }) -join ', ') + ". Выключите его и запустите заново.") }
 

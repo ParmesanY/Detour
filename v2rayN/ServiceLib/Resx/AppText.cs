@@ -419,6 +419,13 @@ public static class AppText
         "Also process game ports (1024–65535). Turn on only if games don't work without it.");
     public static string ZapretGameOff => T("Выключен", "Off");
     public static string ZapretGameAll => "TCP + UDP";
+    public static string ZapretYoutubeWs => T("YouTube WS (zapret2)", "YouTube WS (zapret2)");
+    public static string ZapretYoutubeWsHint => T(
+        "Отдельный wssize-профиль zapret2 для googlevideo.com — помогает починить загрузку видео YouTube (может снижать пиковую скорость).",
+        "Dedicated zapret2 wssize profile for googlevideo.com — helps fix YouTube video loading (may reduce peak throughput).");
+    public static string ZapretYoutubeWsDisorder => T("ws-disorder (рекомендуется)", "ws-disorder (recommended)");
+    public static string ZapretYoutubeWsDisorder2 => "ws-disorder2";
+    public static string ZapretYoutubeWsFake => "ws-fake";
     public static string ZapretNeedsAdmin => T(
         "Для zapret нужны права администратора (драйвер WinDivert). Перезапустите клиент от имени администратора.",
         "zapret needs administrator rights (WinDivert driver). Restart the client as administrator.");

@@ -14,6 +14,9 @@ public class ZapretItem
     /// <summary>Game filter mode, same values as Flowseal: disabled, all, tcp, udp.</summary>
     public string GameFilterMode { get; set; } = ZapretStrategyParser.GameFilterDisabled;
 
+    /// <summary>Zapret 2 YouTube WS (wssize) mode: disabled, ws-disorder, ws-disorder2, ws-fake.</summary>
+    public string YoutubeWsMode { get; set; } = ZapretStrategyParser.YoutubeWsDefault;
+
     /// <summary>macOS/Linux: local SOCKS port of tpws on 127.0.0.1. Windows: of ByeDPI while zapret is paused.</summary>
     public int SocksPort { get; set; } = ZapretManager.DefaultSocksPort;
 

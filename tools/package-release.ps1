@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$OutDir = 'out',
     [string]$Version = '',          # release tag, e.g. v1.0.0; empty = dev build
     [string]$Repo = $env:GITHUB_REPOSITORY,   # owner/name, enables self-update in the build
@@ -118,7 +118,7 @@ if ($isWin) {
     $zp = Pinned 'zapret'
     FetchPinned 'zapret' "zapret-discord-youtube-$($zp.tag).zip" "$tmp\zapret.zip"
     Unzip-Into "$tmp\zapret.zip" "$bin\zapret\current"
-    if (-not (Test-Path "$bin\zapret\current\bin\winws.exe")) { throw 'winws.exe not found in the zapret release' }
+    if (-not ((Test-Path "$bin\zapret\current\bin\winws2.exe") -or (Test-Path "$bin\zapret\current\bin\winws.exe"))) { throw 'winws2.exe / winws.exe not found in the zapret release' }
     Set-Content -Path "$bin\zapret\current\.version" -Value $zp.tag -NoNewline -Encoding ascii
 } else {
     Write-Host 'zapret (bol-van, tpws)'
