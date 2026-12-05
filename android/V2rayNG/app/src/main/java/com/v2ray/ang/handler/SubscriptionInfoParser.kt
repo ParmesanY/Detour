@@ -41,10 +41,10 @@ object SubscriptionInfoParser {
         profileTitle: String?,
         supportUrl: String?,
         webPageUrl: String?,
+        decodeBase64: (String) -> String = Utils::decode,
         updateInterval: String? = null,
         announce: String? = null,
         announceUrl: String? = null,
-        decodeBase64: (String) -> String = Utils::decode,
     ): SubscriptionUsageInfo? {
         val fields = parseUserInfoFields(userInfo)
         val title = decodeTextHeader(profileTitle, MAX_TITLE_LENGTH, decodeBase64)
