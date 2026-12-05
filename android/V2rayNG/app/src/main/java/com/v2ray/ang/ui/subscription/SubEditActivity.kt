@@ -77,6 +77,17 @@ class SubEditActivity : BaseComponentActivity() {
     }
 
     private fun saveServer(subItem: SubscriptionItem): Boolean {
+        val rawUrl = subItem.url.trim()
+        val unwrappedUrl = if (rawUrl.isNotEmpty()) {
+            com.v2ray.ang.detour.ProviderLinks.extractImportPayload(rawUrl) ?: rawUrl
+        } else {
+            ""
+        }
+        subItem.url = unwrappedUrl
+        if (subItem.remarks.isBlank() && unwrappedUrl.isNotEmpty()) {
+            val host = runCatching { java.net.URI(Utils.fixIllegalUrl(unwrappedUrl)).host }.getOrNull()
+            subItem.remarks = host?.takeIf { it.isNotBlank() } ?: "import sub"
+        }
         if (TextUtils.isEmpty(subItem.remarks)) {
             return false
         }
@@ -93,9 +104,27 @@ class SubEditActivity : BaseComponentActivity() {
             return false
         }
 
-        MmkvManager.encodeSubscription(editSubId, subItem)
-        SubscriptionUpdater.syncOne(subId = editSubId)
+        val targetId = editSubId.ifBlank { Utils.getUuid() }
+        MmkvManager.encodeSubscription(targetId, subItem)
+        SubscriptionUpdater.syncOne(subId = targetId)
         SettingsChangeManager.makeSetupGroupTab()
+        if (subItem.url.isNotEmpty()) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val res = com.v2ray.ang.handler.AngConfigManager.updateConfigViaSub(
+                    com.v2ray.ang.dto.entities.SubscriptionCache(targetId, subItem)
+                )
+                SettingsChangeManager.makeSetupGroupTab()
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    if (res.configCount > 0) {
+                        toastSuccess(getString(R.string.title_import_config_count, res.configCount))
+                    } else {
+                        toastSuccess(R.string.toast_success)
+                    }
+                    finish()
+                }
+            }
+            return true
+        }
         toastSuccess(R.string.toast_success)
         finish()
         return true
@@ -173,9 +202,16 @@ fun SubEditScreen(
                         }
                     }
                     IconButton(onClick = {
-                        val remarksErr = remarks.isBlank()
-                        val urlErr = url.isNotEmpty() && (
-                            !Utils.isValidUrl(url) || (!Utils.isValidSubUrl(url) && !allowInsecureUrl)
+                        val trimmedUrl = url.trim()
+                        val normalizedUrl = if (trimmedUrl.isNotEmpty()) {
+                            com.v2ray.ang.detour.ProviderLinks.extractImportPayload(trimmedUrl) ?: trimmedUrl
+                        } else {
+                            ""
+                        }
+                        if (normalizedUrl != url) url = normalizedUrl
+                        val remarksErr = remarks.isBlank() && normalizedUrl.isEmpty()
+                        val urlErr = normalizedUrl.isNotEmpty() && (
+                            !Utils.isValidUrl(normalizedUrl) || (!Utils.isValidSubUrl(normalizedUrl) && !allowInsecureUrl)
                         )
                         val intervalErr = autoUpdate && updateInterval.toLongEx() < AppConfig.SUBSCRIPTION_MIN_INTERVAL_MINUTES
 

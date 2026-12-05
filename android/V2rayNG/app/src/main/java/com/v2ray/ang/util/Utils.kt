@@ -400,9 +400,57 @@ object Utils {
      * @return The URL string with illegal characters replaced.
      */
     fun fixIllegalUrl(str: String): String {
-        return str.replace(" ", "%20")
-            .replace("|", "%7C")
+        val clean = str.trim().removePrefix("\uFEFF")
+        val schemeEnd = clean.indexOf("://")
+        val authorityEnd = if (schemeEnd >= 0) {
+            val start = schemeEnd + 3
+            var idx = clean.length
+            for (i in start until clean.length) {
+                val c = clean[i]
+                if (c == '/' || c == '?' || c == '#') {
+                    idx = i
+                    break
+                }
+            }
+            idx
+        } else {
+            0
+        }
+
+        val sb = StringBuilder(clean.length + 16)
+        var i = 0
+        while (i < clean.length) {
+            val c = clean[i]
+            val inAuthority = schemeEnd >= 0 && i >= schemeEnd + 3 && i < authorityEnd
+            when {
+                c == '\r' || c == '\n' || c == '\t' -> {}
+                c == ' ' -> sb.append("%20")
+                c == '|' -> sb.append("%7C")
+                c == '{' -> sb.append("%7B")
+                c == '}' -> sb.append("%7D")
+                c == '"' -> sb.append("%22")
+                c == '<' -> sb.append("%3C")
+                c == '>' -> sb.append("%3E")
+                c == '\\' -> sb.append("%5C")
+                c == '^' -> sb.append("%5E")
+                c == '`' -> sb.append("%60")
+                c == '[' && !inAuthority -> sb.append("%5B")
+                c == ']' && !inAuthority -> sb.append("%5D")
+                c == '%' -> {
+                    val hasHex = i + 2 < clean.length &&
+                        isHexDigit(clean[i + 1]) &&
+                        isHexDigit(clean[i + 2])
+                    if (hasHex) sb.append('%') else sb.append("%25")
+                }
+                else -> sb.append(c)
+            }
+            i++
+        }
+        return sb.toString()
     }
+
+    private fun isHexDigit(c: Char): Boolean =
+        c in '0'..'9' || c in 'a'..'f' || c in 'A'..'F'
 
     /**
      * Find a random free port.
