@@ -259,8 +259,9 @@ fun AppTheme(
     ) {
         MaterialTheme(colorScheme = colorScheme) {
             Box(modifier = Modifier.fillMaxSize()) {
+                AppSnackbarBridge(controller = snackbarController)
                 content()
-                AppSnackbarHost(controller = snackbarController)
+                AppSnackbarHost(hostState = snackbarController.hostState)
             }
         }
     }
