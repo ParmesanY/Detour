@@ -289,13 +289,26 @@ object Utils {
      */
     fun decodeURIComponent(url: String): String {
         return try {
-            // Decode strictly according to RFC 3986 / encodeURIComponent semantics.
-            // '+' is a literal plus and MUST NOT be interpreted as space.
-            // Inputs using '+' for spaces are non-conforming and rejected deliberately
-            // to avoid cross-language interoperability issues.
-            URLDecoder.decode(url.replace("+", "%2B"), Charsets.UTF_8.toString())
-        } catch (e: Exception) {
-            LogUtil.e(AppConfig.TAG, "Failed to decode encodeURIComponent", e)
+            // Escape literal '+' and bare '%' (not followed by 2 hex digits) so remarks like "100% Fast"
+            // survive decoding even when java.net.URI.fragment already decoded "%25" to "%".
+            val sb = StringBuilder(url.length + 8)
+            var i = 0
+            while (i < url.length) {
+                val c = url[i]
+                when {
+                    c == '+' -> sb.append("%2B")
+                    c == '%' -> {
+                        val validHex = i + 2 < url.length &&
+                            isHexDigit(url[i + 1]) &&
+                            isHexDigit(url[i + 2])
+                        if (validHex) sb.append('%') else sb.append("%25")
+                    }
+                    else -> sb.append(c)
+                }
+                i++
+            }
+            URLDecoder.decode(sb.toString(), Charsets.UTF_8.toString())
+        } catch (_: Exception) {
             url
         }
     }
