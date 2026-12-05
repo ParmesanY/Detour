@@ -27,6 +27,19 @@
     ]
   },
   {
+    "remarks": "Always proxy YouTube GGC",
+    "outboundTag": "proxy",
+    "domain": [
+      "domain:googlevideo.com",
+      "domain:youtube.com",
+      "domain:youtu.be",
+      "domain:ytimg.com",
+      "domain:ggpht.com",
+      "domain:youtube-nocookie.com",
+      "domain:youtubei.googleapis.com"
+    ]
+  },
+  {
     "remarks": "Bypass Russia domains",
     "outboundTag": "direct",
     "domain": [

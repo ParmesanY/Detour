@@ -179,6 +179,7 @@ class MainActivity : HelperBaseComponentActivity() {
             MainDestination.VpnPause -> Intent(this, com.v2ray.ang.ui.detour.VpnPauseActivity::class.java)
             MainDestination.VpnCheck -> Intent(this, com.v2ray.ang.ui.detour.VpnCheckActivity::class.java)
             MainDestination.DpiBypass -> Intent(this, com.v2ray.ang.ui.detour.DpiBypassActivity::class.java)
+            MainDestination.TgProxy -> Intent(this, com.v2ray.ang.ui.detour.TgProxyActivity::class.java)
             MainDestination.QuickRules -> Intent(this, com.v2ray.ang.ui.detour.QuickRulesActivity::class.java)
             MainDestination.AddQsTile -> {
                 requestAddQuickTile()

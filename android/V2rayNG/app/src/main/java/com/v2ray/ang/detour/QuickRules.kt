@@ -88,7 +88,7 @@ object QuickRules {
     )
 
     fun isAdBlockEnabled(): Boolean =
-        MmkvManager.decodeSettingsBool(PREF_ADBLOCK_ENABLED, false)
+        runCatching { MmkvManager.decodeSettingsBool(PREF_ADBLOCK_ENABLED, false) }.getOrDefault(false)
 
     fun setAdBlockEnabled(enabled: Boolean) {
         MmkvManager.encodeSettings(PREF_ADBLOCK_ENABLED, enabled)

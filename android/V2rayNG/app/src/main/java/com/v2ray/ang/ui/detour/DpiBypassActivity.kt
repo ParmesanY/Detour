@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,6 +49,9 @@ import com.v2ray.ang.R
 import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.ByeDpiManager
 import com.v2ray.ang.detour.ByeDpiMode
+import com.v2ray.ang.detour.ByeDpiStrategyTester
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import com.v2ray.ang.extension.toastSuccess
 import com.v2ray.ang.handler.SettingsChangeManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
@@ -75,6 +81,12 @@ class DpiBypassActivity : BaseComponentActivity() {
     private var testing by mutableStateOf(false)
     private var testSummary by mutableStateOf<String?>(null)
     private val probeResults = mutableStateMapOf<String, ByeDpiManager.ProbeResult>()
+    private var whiteSni by mutableStateOf(ByeDpiStrategyTester.savedWhiteSni())
+    private var deepTesting by mutableStateOf(false)
+    private var deepCompleted by mutableStateOf(0)
+    private var deepTotal by mutableStateOf(0)
+    private var deepResults by mutableStateOf<List<ByeDpiStrategyTester.StrategyScore>>(emptyList())
+    private var deepJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,8 +154,72 @@ class DpiBypassActivity : BaseComponentActivity() {
         SettingsChangeManager.makeRestartService()
     }
 
+    private fun selectWhiteSni(sni: String) {
+        whiteSni = sni
+        ByeDpiStrategyTester.setWhiteSni(sni)
+    }
+
+    private fun applyPickedStrategy(args: String) {
+        saveCustomArgs(args)
+        updatePreset(ByeDpiConfig.PRESET_CUSTOM)
+        toastSuccess(R.string.detour_dpi_test_applied)
+    }
+
+    private fun stopDeepTest() {
+        deepJob?.cancel()
+        deepJob = null
+        deepTesting = false
+    }
+
+    private fun runDeepStrategyTest() {
+        if (deepTesting || testing || !binaryAvailable) return
+        deepTesting = true
+        deepCompleted = 0
+        deepTotal = 0
+        deepResults = emptyList()
+        testSummary = null
+
+        deepJob = lifecycleScope.launch {
+            try {
+                val ranked = ByeDpiStrategyTester.runDeepTest(
+                    context = applicationContext,
+                    sni = whiteSni,
+                    onProgress = { progress ->
+                        withContext(Dispatchers.Main) {
+                            deepCompleted = progress.completed
+                            deepTotal = progress.total
+                            deepResults = progress.topResults
+                        }
+                    },
+                )
+                deepResults = ranked.take(6)
+                val winner = ranked.firstOrNull()
+                if (winner != null) {
+                    applyPickedStrategy(winner.args)
+                    testSummary = getString(
+                        R.string.detour_dpi_deep_winner,
+                        winner.percent,
+                        winner.avgLatencyMs,
+                    )
+                } else {
+                    testSummary = getString(R.string.detour_dpi_test_none)
+                }
+            } catch (_: CancellationException) {
+                testSummary = getString(R.string.detour_dpi_deep_stopped)
+            } finally {
+                deepTesting = false
+                deepJob = null
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        deepJob?.cancel()
+        super.onDestroy()
+    }
+
     private fun runAutoTest() {
-        if (testing || !binaryAvailable) return
+        if (testing || deepTesting || !binaryAvailable) return
         testing = true
         testSummary = null
         probeResults.clear()
@@ -195,7 +271,7 @@ class DpiBypassActivity : BaseComponentActivity() {
                 AppTopBar(
                     title = stringResource(R.string.detour_dpi_title),
                     onBackClick = { finish() },
-                    isLoading = testing,
+                    isLoading = testing || deepTesting,
                 )
             },
         ) { paddingValues ->
@@ -381,7 +457,7 @@ class DpiBypassActivity : BaseComponentActivity() {
                 ) {
                     Button(
                         onClick = { runAutoTest() },
-                        enabled = binaryAvailable && !testing,
+                        enabled = binaryAvailable && !testing && !deepTesting,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -391,6 +467,91 @@ class DpiBypassActivity : BaseComponentActivity() {
                             )
                         )
                     }
+
+                    // Russian white-list SNI selector for deep ByeDPI strategies (-n {sni})
+                    Text(
+                        text = stringResource(R.string.detour_dpi_white_sni_title),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ByeDpiStrategyTester.WHITE_SNI_PRESETS.forEach { candidateSni ->
+                            FilterChip(
+                                selected = whiteSni == candidateSni,
+                                onClick = { selectWhiteSni(candidateSni) },
+                                label = { Text(candidateSni) },
+                            )
+                        }
+                    }
+
+                    if (deepTesting) {
+                        val frac = if (deepTotal > 0) (deepCompleted.toFloat() / deepTotal).coerceIn(0f, 1f) else 0f
+                        LinearProgressIndicator(
+                            progress = { frac },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.detour_dpi_deep_progress, deepCompleted, deepTotal.coerceAtLeast(1)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedButton(onClick = { stopDeepTest() }) {
+                                Text(stringResource(R.string.detour_dpi_deep_stop))
+                            }
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { runDeepStrategyTest() },
+                            enabled = binaryAvailable && !testing,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.detour_dpi_deep_start))
+                        }
+                    }
+
+                    if (deepResults.isNotEmpty()) {
+                        deepResults.take(5).forEach { score ->
+                            val rowShape = RoundedCornerShape(5.dp)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(rowShape)
+                                    .background(detourColors.panel)
+                                    .border(1.dp, detourColors.line, rowShape)
+                                    .clickable { applyPickedStrategy(score.args) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = score.args,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = detourColors.textPrimary,
+                                    maxLines = 2,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${score.percent}% · ${score.avgLatencyMs}ms",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = detourColors.accent,
+                                )
+                            }
+                        }
+                    }
+
                     testSummary?.let { msg ->
                         Text(
                             text = msg,

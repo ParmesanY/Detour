@@ -145,6 +145,9 @@
             android:name=".ui.detour.DpiBypassActivity"
             android:exported="false" />
         <activity
+            android:name=".ui.detour.TgProxyActivity"
+            android:exported="false" />
+        <activity
             android:name=".ui.detour.VpnCheckActivity"
             android:exported="false" />
         <activity
@@ -329,6 +332,15 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".service.TgWsProxyService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="telegram_ws_proxy" />
+        </service>
 
         <service
             android:name=".service.QSTileService"
