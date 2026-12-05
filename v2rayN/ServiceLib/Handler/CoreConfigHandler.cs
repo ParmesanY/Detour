@@ -71,15 +71,16 @@ public static class CoreConfigHandler
             File.Copy(addressFileName, fileName);
             File.SetAttributes(fileName, FileAttributes.Normal); //Copy will keep the attributes of addressFileName, so we need to add write permissions to fileName just in case of addressFileName is a read-only file.
 
-            // Detour: the chosen VPN fragmentation strategy also applies to custom Xray configs.
-            if (VpnStrategyManager.Find(AppManager.Instance.Config.ZapretItem.VpnStrategy) is { UsesWinws: false } strategy
-                && node.CoreType is null or ECoreType.Xray)
+            // Detour: auto-fix broken provider finalmask fields and apply standalone Finalmask / VPN strategy on custom Xray configs.
+            if (node.CoreType is null or ECoreType.Xray)
             {
+                var zapretItem = AppManager.Instance.Config.ZapretItem;
+                var strategy = VpnStrategyManager.Find(zapretItem.VpnStrategy) is { UsesWinws: false, UsesTransport: false } s ? s : null;
                 var json = await File.ReadAllTextAsync(fileName);
-                var fragmented = CustomConfigFragment.Apply(json, strategy);
-                if (!ReferenceEquals(fragmented, json))
+                var updated = CustomConfigFragment.ApplyPolicy(json, zapretItem.FinalmaskMode, zapretItem.FinalmaskPreset, strategy);
+                if (!ReferenceEquals(updated, json))
                 {
-                    await File.WriteAllTextAsync(fileName, fragmented);
+                    await File.WriteAllTextAsync(fileName, updated);
                 }
             }
 

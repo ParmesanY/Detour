@@ -327,11 +327,31 @@ public partial class ZapretManager
         try
         {
             var profiles = await AppManager.Instance.ProfileItems("") ?? [];
-            var hosts = profiles
-                .Where(p => p.ConfigType != EConfigType.Custom && p.Address.IsNotEmpty())
-                .Select(p => p.Address.Trim().Trim('[', ']'))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var hostSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in profiles)
+            {
+                if (p.Address.IsNullOrEmpty())
+                {
+                    continue;
+                }
+                if (p.ConfigType != EConfigType.Custom)
+                {
+                    hostSet.Add(p.Address.Trim().Trim('[', ']'));
+                }
+                else if (p.IndexId == AppManager.Instance.Config.IndexId)
+                {
+                    // Include balancer/proxy hosts of the active custom Xray JSON so winws ipset-all doesn't mangle them.
+                    var cfgPath = File.Exists(p.Address) ? p.Address : Utils.GetConfigPath(p.Address);
+                    if (File.Exists(cfgPath))
+                    {
+                        foreach (var (host, _) in CustomConfigFragment.AllServers(await File.ReadAllTextAsync(cfgPath)))
+                        {
+                            hostSet.Add(host.Trim().Trim('[', ']'));
+                        }
+                    }
+                }
+            }
+            var hosts = hostSet.ToList();
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
             await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (host, _) =>

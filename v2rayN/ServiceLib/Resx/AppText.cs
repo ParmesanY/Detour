@@ -323,6 +323,39 @@ public static class AppText
     public static string VpnDiagBlocked => T("Сервер отвечает, но через него ничего не проходит ни с одной стратегией. Возможно, истекла подписка или сервер заблокирован по протоколу.",
         "The server answers, but nothing gets through with any strategy. The subscription may have expired, or the protocol is blocked.");
 
+    // Standalone Xray Finalmask & zapret conflict guard
+    public static string FinalmaskTitle => T("Фрагментация Xray (Finalmask)", "Xray Fragmentation (Finalmask)");
+    public static string FinalmaskHint => T(
+        "Встроенное дробление пакетов Xray (работает без прав администратора и подходит для TLS/REALITY и WireGuard). " +
+        "В режиме «Авто» Detour сам исправляет частые ошибки подписок (tlshello на REALITY → 1-3, interval → delay).",
+        "Built-in Xray packet masking (no admin rights needed; supports TLS/REALITY fragmentation and WireGuard UDP noise). " +
+        "In Auto mode Detour automatically fixes common provider mistakes (tlshello on REALITY -> 1-3, interval -> delay).");
+    public static string FinalmaskModeLabel => T("Режим Finalmask", "Finalmask mode");
+    public static string FinalmaskPresetLabel => T("Пресет Finalmask", "Finalmask preset");
+    public static string FinalmaskModeAuto => T("Авто (сохранять маску сервера + автоисправление)", "Auto (keep server mask + auto-fix)");
+    public static string FinalmaskModeOverride => T("Перезаписать маску сервера пресетом Detour", "Override server mask with Detour preset");
+    public static string FinalmaskModeStrip => T("Отключить (снять finalmask с сервера)", "Disable (strip finalmask from server)");
+    public static string FinalmaskPresetOff => T("выкл", "off");
+    public static string FinalmaskPresetTlsMild => T("TLS / REALITY 1-3 · 50–100 байт (мягкий)", "TLS / REALITY 1-3 · 50–100 B (mild)");
+    public static string FinalmaskPresetTlsFine => T("TLS / REALITY 1-3 · 10–20 байт (как Happ/Proxen)", "TLS / REALITY 1-3 · 10–20 B (Happ/Proxen style)");
+    public static string FinalmaskPresetTlsTiny => T("TLS / REALITY 1-3 · 3–8 байт (жёсткий ТСПУ)", "TLS / REALITY 1-3 · 3–8 B (aggressive DPI)");
+    public static string FinalmaskPresetWgNoise => T("WireGuard UDP-шум (для Proton VPN / WG)", "WireGuard UDP noise (Proton VPN / WG)");
+    public static string FinalmaskAutoDisableZapret => T("Автоотключать zapret для VPN при наличии finalmask", "Auto-skip zapret VPN desync on finalmask servers");
+    public static string FinalmaskAutoDisableZapretHint => T(
+        "Если сервер уже дробит рукопожатие через finalmask, обход VPN в zapret отключается для него автоматически (сайты YouTube/Discord в zapret продолжат работать).",
+        "When the server already fragments handshakes via finalmask, zapret's VPN desync is skipped for it automatically (zapret for direct sites keeps running).");
+    public static string FinalmaskZapretAutoSkippedNotice => T(
+        "Сервер «{0}» уже использует finalmask: обход VPN в zapret отключён автоматически, чтобы избежать двойной фрагментации.",
+        "Server \"{0}\" already uses finalmask: zapret VPN desync was auto-skipped to avoid double fragmentation.");
+    public static string FinalmaskZapretActiveConflictWarning => T(
+        "Внимание: сервер «{0}» уже использует finalmask, но автоотключение zapret выключено — двойная фрагментация может ломать рукопожатие.",
+        "Warning: server \"{0}\" already uses finalmask while zapret auto-skip is off — double fragmentation may break handshakes.");
+    public static string FinalmaskProviderDetectedInfo => T(
+        "На текущем сервере «{0}» обнаружен finalmask из подписки — ошибки REALITY/interval исправляются автоматически.",
+        "Active server \"{0}\" carries a provider finalmask — REALITY/interval mistakes are auto-fixed.");
+    public static string SubUserAgentPresetsHint => T("Быстрый выбор:", "Presets:");
+    public static string SubUserAgentDefault => T("По умолчанию", "Default");
+
     // Block check and list updates (rules page)
     public static string CheckTitle => T("Проверка блокировок", "Block check");
     public static string CheckHint => T(

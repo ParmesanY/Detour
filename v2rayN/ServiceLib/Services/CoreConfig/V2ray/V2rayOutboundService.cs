@@ -731,6 +731,24 @@ public partial class CoreConfigV2rayService
             {
                 streamSettings.finalmask = JsonUtils.ParseJson(_node.Finalmask) as JsonObject;
             }
+
+            var isWireGuard = _node.ConfigType == EConfigType.WireGuard;
+            var updatedFinalmask = FinalmaskHelper.ApplyPolicy(
+                streamSettings.finalmask,
+                streamSettings.security,
+                isWireGuard,
+                _config.ZapretItem?.FinalmaskMode,
+                _config.ZapretItem?.FinalmaskPreset,
+                out var fmChanged);
+            if (fmChanged)
+            {
+                streamSettings.finalmask = updatedFinalmask;
+                if (isWireGuard && updatedFinalmask != null)
+                {
+                    streamSettings.network = null;
+                }
+                Logging.SaveLog($"{_tag}: finalmask sanitized/applied (mode={FinalmaskHelper.NormalizeMode(_config.ZapretItem?.FinalmaskMode)}, preset={FinalmaskHelper.NormalizePreset(_config.ZapretItem?.FinalmaskPreset)})");
+            }
         }
         catch (Exception ex)
         {
@@ -887,6 +905,10 @@ public partial class CoreConfigV2rayService
 
     private void ApplyOutboundFragment()
     {
+        if (FinalmaskHelper.NormalizeMode(_config.ZapretItem?.FinalmaskMode) == FinalmaskHelper.ModeStrip)
+        {
+            return;
+        }
         var actOutboundWithTlsList =
             _coreConfig.outbounds.Where(n => n.streamSettings?.security.IsNullOrEmpty() == false
                                              && (n.streamSettings?.sockopt?.dialerProxy?.IsNullOrEmpty() ?? true))

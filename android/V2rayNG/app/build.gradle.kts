@@ -13,8 +13,8 @@ android {
         applicationId = "app.detour.android"
         minSdk = 24
         targetSdk = 37
-        versionCode = 700
-        versionName = "0.7.0"
+        versionCode = 701
+        versionName = "0.7.1"
 
         val abiFilterList = (properties["ABI_FILTERS"] as? String)?.split(';')
         splits {

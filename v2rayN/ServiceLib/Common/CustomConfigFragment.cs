@@ -34,31 +34,88 @@ public static class CustomConfigFragment
         => (root["outbounds"] as JsonArray ?? []).OfType<JsonObject>()
             .Where(o => o["protocol"]?.GetValue<string>() is { } p && !_notProxies.Contains(p, StringComparer.OrdinalIgnoreCase));
 
+    /// <summary>True when any proxy outbound in the custom Xray JSON already defines a TCP fragment finalmask.</summary>
+    public static bool HasTcpFragment(string? json)
+    {
+        var root = Parse(json);
+        if (root == null)
+        {
+            return false;
+        }
+        foreach (var ob in ProxyOutbounds(root))
+        {
+            if (ob["streamSettings"] is JsonObject stream
+                && FinalmaskHelper.HasTcpFragment(stream["finalmask"] as JsonObject))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>Returns the config with the fragment mask added (unchanged when there is nothing to add or it isn't Xray JSON).</summary>
     public static string Apply(string json, VpnStrategy strategy)
+        => ApplyPolicy(json, FinalmaskHelper.ModeAuto, FinalmaskHelper.PresetOff, strategy);
+
+    /// <summary>
+    /// Auto-fixes provider <c>finalmask</c> mistakes (REALITY <c>tlshello</c> -> <c>1-3</c>, <c>interval</c> -> <c>delay</c>),
+    /// applies Detour's standalone Finalmask mode/preset, and optionally layers a non-winws <paramref name="strategy"/>.
+    /// </summary>
+    public static string ApplyPolicy(string json, string? finalmaskMode, string? finalmaskPreset, VpnStrategy? strategy = null)
     {
         var root = Parse(json);
         if (root == null)
         {
             return json;
         }
+        var normMode = FinalmaskHelper.NormalizeMode(finalmaskMode);
         var changed = false;
+
         foreach (var ob in ProxyOutbounds(root))
         {
-            if (ob["streamSettings"] is not JsonObject stream
-                || stream["security"]?.GetValue<string>() is not ("tls" or "reality")
-                || stream["sockopt"]?["dialerProxy"] is JsonValue)
+            var protocol = ob["protocol"]?.GetValue<string>() ?? "";
+            var isWireGuard = protocol.Equals("wireguard", StringComparison.OrdinalIgnoreCase);
+            var stream = ob["streamSettings"] as JsonObject;
+            var security = stream?["security"]?.GetValue<string>();
+            var hasDialerProxy = stream?["sockopt"]?["dialerProxy"] is JsonValue;
+
+            if (stream != null || (isWireGuard && FinalmaskHelper.NormalizePreset(finalmaskPreset) == FinalmaskHelper.PresetWgNoise))
+            {
+                var existing = stream?["finalmask"] as JsonObject;
+                var updated = FinalmaskHelper.ApplyPolicy(existing, security, isWireGuard, normMode, finalmaskPreset, out var policyChanged);
+                if (policyChanged)
+                {
+                    stream ??= new JsonObject();
+                    if (updated != null)
+                    {
+                        stream["finalmask"] = updated;
+                    }
+                    else
+                    {
+                        stream.Remove("finalmask");
+                    }
+                    ob["streamSettings"] = stream;
+                    changed = true;
+                }
+            }
+
+            if (normMode == FinalmaskHelper.ModeStrip
+                || strategy is not { UsesWinws: false, UsesTransport: false }
+                || stream == null
+                || hasDialerProxy
+                || security is not ("tls" or "reality"))
             {
                 continue;
             }
+
             var mask = stream["finalmask"] as JsonObject ?? [];
             var tcp = mask["tcp"] as JsonArray ?? [];
             if (tcp.Count > 0)
             {
-                continue; // the provider set its own masks: leave them
+                continue; // provider or FinalmaskPreset already set a TCP mask
             }
             // Xray's "tlshello" fragment is incompatible with REALITY: cut the first writes instead.
-            var packets = stream["security"]!.GetValue<string>() == "reality" && strategy.Packets == "tlshello" ? "1-3" : strategy.Packets;
+            var packets = security == "reality" && strategy.Packets == "tlshello" ? "1-3" : strategy.Packets;
             tcp.Add(new JsonObject
             {
                 ["type"] = "fragment",
@@ -79,12 +136,18 @@ public static class CustomConfigFragment
 
     /// <summary>First proxy server address and port, for the plain reachability check.</summary>
     public static (string Host, int Port)? FirstServer(string? json)
+        => AllServers(json, maxCount: 1).FirstOrDefault() is { Host.Length: > 0 } s ? s : null;
+
+    /// <summary>All distinct proxy server endpoints in a custom Xray JSON (including balancer nodes).</summary>
+    public static List<(string Host, int Port)> AllServers(string? json, int maxCount = 32)
     {
+        var list = new List<(string Host, int Port)>();
         var root = Parse(json);
         if (root == null)
         {
-            return null;
+            return list;
         }
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var ob in ProxyOutbounds(root))
         {
             var settings = ob["settings"] as JsonObject;
@@ -92,10 +155,18 @@ public static class CustomConfigFragment
             if (server?["address"] is JsonValue a && a.TryGetValue(out string? host) && host.IsNotEmpty()
                 && server["port"] is JsonValue p && p.TryGetValue(out int port) && port > 0)
             {
-                return (host!, port);
+                var key = $"{host}:{port}";
+                if (seen.Add(key))
+                {
+                    list.Add((host!, port));
+                    if (list.Count >= maxCount)
+                    {
+                        break;
+                    }
+                }
             }
         }
-        return null;
+        return list;
     }
 
     /// <summary>

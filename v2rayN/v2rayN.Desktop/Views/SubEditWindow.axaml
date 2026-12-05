@@ -174,14 +174,30 @@
                     Margin="{StaticResource Margin4}"
                     VerticalAlignment="Center"
                     Text="{x:Static resx:ResUI.LvUserAgent}" />
-                <TextBox
-                    x:Name="txtUserAgent"
-                    Grid.Row="7"
-                    Grid.Column="1"
-                    Margin="{StaticResource Margin4}"
-                    VerticalAlignment="Center"
-                    PlaceholderText="{x:Static resx:ResUI.SubUrlTips}"
-                    TextWrapping="Wrap" />
+                <StackPanel Grid.Row="7" Grid.Column="1" Margin="{StaticResource Margin4}" Spacing="4">
+                    <TextBox
+                        x:Name="txtUserAgent"
+                        VerticalAlignment="Center"
+                        PlaceholderText="{x:Static resx:ResUI.SubUrlTips}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Button
+                            x:Name="btnUaDefault"
+                            Padding="8,2"
+                            Content="{x:Static resx:AppText.SubUserAgentDefault}"
+                            FontSize="11" />
+                        <Button
+                            x:Name="btnUaHapp"
+                            Padding="8,2"
+                            Content="Happ/3.0.0"
+                            FontSize="11" />
+                        <Button
+                            x:Name="btnUaV2rayNg"
+                            Padding="8,2"
+                            Content="v2rayNG/1.10.0"
+                            FontSize="11" />
+                    </StackPanel>
+                </StackPanel>
 
                 <TextBlock
                     Grid.Row="8"

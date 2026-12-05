@@ -11,6 +11,8 @@ public class ConnectionRulesManager
 
     private const string _tag = "ConnectionRulesManager";
     private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private string? _lastVpnDesyncKey;
+    private string? _lastFinalmaskNoticeServer;
 
     public CompiledConnectionRules Compile(Config config)
     {
@@ -131,6 +133,16 @@ public class ConnectionRulesManager
                 records ? [] : compiled.ZapretIps,
                 records ? [.. compiled.ZapretExcludeDomains, .. compiled.ZapretDomains] : compiled.ZapretExcludeDomains,
                 await ZapretManager.GetVpnServerIpsAsync());
+
+            var fmInfo = await VpnStrategyManager.ActiveServerFinalmaskInfoAsync(config);
+            var usesWinwsStrategy = VpnStrategyManager.Find(config.ZapretItem.VpnStrategy) is { UsesWinws: true };
+            var skipWinwsForFm = usesWinwsStrategy && config.ZapretItem.AutoDisableVpnOnFinalmask && fmInfo.HasFragment;
+            var vpnDesyncKey = $"{config.IndexId}|{config.ZapretItem.VpnStrategy}|{config.ZapretItem.AutoDisableVpnOnFinalmask}|{config.ZapretItem.FinalmaskMode}|{config.ZapretItem.FinalmaskPreset}|{skipWinwsForFm}";
+            if (!string.Equals(_lastVpnDesyncKey, vpnDesyncKey, StringComparison.Ordinal))
+            {
+                changed = true;
+            }
+
             var shouldRun = config.ZapretItem.Enabled;
             if (zapret.PausedFor != null)
             {
@@ -139,6 +151,7 @@ public class ConnectionRulesManager
 
             if (!shouldRun)
             {
+                _lastVpnDesyncKey = null;
                 if (zapret.IsRunning)
                 {
                     await zapret.StopAsync();
@@ -152,7 +165,20 @@ public class ConnectionRulesManager
             }
 
             var (success, message) = await zapret.StartAsync();
-            if (!success)
+            if (success)
+            {
+                _lastVpnDesyncKey = vpnDesyncKey;
+                if (skipWinwsForFm && !string.Equals(_lastFinalmaskNoticeServer, fmInfo.ServerName, StringComparison.Ordinal))
+                {
+                    _lastFinalmaskNoticeServer = fmInfo.ServerName;
+                    NoticeManager.Instance.Enqueue(string.Format(AppText.FinalmaskZapretAutoSkippedNotice, fmInfo.ServerName));
+                }
+                else if (!skipWinwsForFm)
+                {
+                    _lastFinalmaskNoticeServer = null;
+                }
+            }
+            else
             {
                 Logging.SaveLog($"{_tag}: {message}");
             }

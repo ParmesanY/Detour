@@ -3,6 +3,7 @@ package com.v2ray.ang.core
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.detour.FinalmaskSanitizer
 import com.v2ray.ang.dto.V2rayConfig.OutboundBean
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.enums.EConfigType
@@ -283,11 +284,16 @@ object CoreOutboundBuilder {
             wireguard.reserved = profileItem.reserved?.takeIf { it.isNotBlank() }?.split(",")?.filter { it.isNotBlank() }?.map { it.trim().toInt() }
         }
 
-        if (!profileItem.finalMask.isNullOrBlank()) {
-            outboundBean?.streamSettings = OutboundBean.StreamSettingsBean()
-            outboundBean?.streamSettings?.let {
-                updateOutboundFinalMask(it, profileItem)
-                it.network = null
+        val wgParsed = profileItem.finalMask?.takeIf { it.isNotBlank() }?.let { JsonUtil.parseString(it) }
+        val wgFinalmask = FinalmaskSanitizer.applyToFinalMask(
+            existing = wgParsed,
+            security = null,
+            isWireGuard = true,
+        )
+        if (wgFinalmask != null) {
+            outboundBean?.streamSettings = OutboundBean.StreamSettingsBean().apply {
+                finalmask = wgFinalmask
+                network = null
             }
         }
         return outboundBean
@@ -539,7 +545,12 @@ object CoreOutboundBuilder {
         finalMask?.let {
             val parsedFinalMask = JsonUtil.parseString(finalMask)
             if (parsedFinalMask != null) {
-                streamSettings.finalmask = parsedFinalMask
+                val sanitized = FinalmaskSanitizer.applyToFinalMask(
+                    existing = parsedFinalMask,
+                    security = profileItem.security,
+                    isWireGuard = false,
+                )
+                streamSettings.finalmask = sanitized
             } else {
                 LogUtil.w("V2rayConfigManager", "Invalid finalMask JSON, keeping previously generated finalmask")
             }
@@ -592,7 +603,8 @@ object CoreOutboundBuilder {
             streamSettings.realitySettings = tlsSetting
         }
 
-        if (profileItem.finalMask.isNullOrEmpty()) {
+        val fmMode = FinalmaskSanitizer.mode()
+        if (fmMode != FinalmaskSanitizer.MODE_STRIP && (profileItem.finalMask.isNullOrEmpty() || fmMode == FinalmaskSanitizer.MODE_OVERRIDE)) {
             updateOutboundFragment(streamSettings)
         }
     }

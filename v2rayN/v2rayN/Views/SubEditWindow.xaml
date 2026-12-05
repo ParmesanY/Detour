@@ -218,16 +218,37 @@
                     Margin="{StaticResource Margin4}"
                     VerticalAlignment="Center"
                     Text="{x:Static resx:ResUI.LvUserAgent}" />
-                <TextBox
-                    x:Name="txtUserAgent"
-                    Grid.Row="7"
-                    Grid.Column="1"
-                    Margin="{StaticResource Margin4}"
-                    VerticalAlignment="Center"
-                    materialDesign:HintAssist.Hint="{x:Static resx:ResUI.SubUrlTips}"
-                    AcceptsReturn="True"
-                    Style="{StaticResource MyOutlinedTextBox}"
-                    TextWrapping="Wrap" />
+                <StackPanel Grid.Row="7" Grid.Column="1" Margin="{StaticResource Margin4}">
+                    <TextBox
+                        x:Name="txtUserAgent"
+                        VerticalAlignment="Center"
+                        materialDesign:HintAssist.Hint="{x:Static resx:ResUI.SubUrlTips}"
+                        AcceptsReturn="True"
+                        Style="{StaticResource MyOutlinedTextBox}"
+                        TextWrapping="Wrap" />
+                    <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                        <Button
+                            x:Name="btnUaDefault"
+                            Margin="0,0,6,0"
+                            Padding="8,2"
+                            Content="{x:Static resx:AppText.SubUserAgentDefault}"
+                            FontSize="11"
+                            Style="{StaticResource DefButton}" />
+                        <Button
+                            x:Name="btnUaHapp"
+                            Margin="0,0,6,0"
+                            Padding="8,2"
+                            Content="Happ/3.0.0"
+                            FontSize="11"
+                            Style="{StaticResource DefButton}" />
+                        <Button
+                            x:Name="btnUaV2rayNg"
+                            Padding="8,2"
+                            Content="v2rayNG/1.10.0"
+                            FontSize="11"
+                            Style="{StaticResource DefButton}" />
+                    </StackPanel>
+                </StackPanel>
 
                 <TextBlock
                     Grid.Row="8"

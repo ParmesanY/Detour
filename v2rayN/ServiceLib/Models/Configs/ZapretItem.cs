@@ -26,6 +26,15 @@ public class ZapretItem
     /// <summary>Fragmentation strategy for the VPN connection itself (VpnStrategyManager), "" = off.</summary>
     public string VpnStrategy { get; set; } = string.Empty;
 
+    /// <summary>Automatically skip winws/winws2 VPN desync when the active server already uses Xray finalmask fragmentation.</summary>
+    public bool AutoDisableVpnOnFinalmask { get; set; } = true;
+
+    /// <summary>Standalone Xray finalmask policy: "auto" (sanitize + keep), "override" (replace with preset), or "strip".</summary>
+    public string FinalmaskMode { get; set; } = FinalmaskHelper.ModeAuto;
+
+    /// <summary>Standalone Xray finalmask preset: "", "tls_mild", "tls_fine", "tls_tiny", or "wg_noise".</summary>
+    public string FinalmaskPreset { get; set; } = FinalmaskHelper.PresetOff;
+
     /// <summary>
     /// Self-healing: when zapret→VPN rules are stuck on the VPN, pick a new strategy in the background
     /// and, if no strategy helps, install a newer Flowseal release (ZapretHealer).

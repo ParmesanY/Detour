@@ -565,5 +565,14 @@
     <string name="sub_info_open_page">Open subscription page</string>
     <string name="sub_info_traffic" translatable="false">%1$s / %2$s</string>
     <string name="sub_info_unlimited">Unlimited</string>
+    <string name="detour_finalmask_mode_header">Finalmask mode</string>
+    <string name="detour_finalmask_mode_auto">Auto (keep server mask + auto-fix)</string>
+    <string name="detour_finalmask_mode_auto_summary">Fixes REALITY tlshello -> 1-3 and interval -> delay in subscriptions</string>
+    <string name="detour_finalmask_mode_override">Override with Detour preset</string>
+    <string name="detour_finalmask_mode_override_summary">Replaces provider TCP fragment with the preset chosen above</string>
+    <string name="detour_finalmask_mode_strip">Strip finalmask from server</string>
+    <string name="detour_finalmask_mode_strip_summary">Disables TCP fragmentation from both subscription and Detour</string>
+    <string name="detour_wg_udp_noise_title">WireGuard UDP noise (Proton / WG)</string>
+    <string name="detour_wg_udp_noise_summary">Sends random UDP packets before WireGuard handshake to bypass DPI</string>
 
 </resources>

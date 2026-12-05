@@ -568,5 +568,14 @@
     <string name="sub_info_open_support">Открыть ссылку поддержки</string>
     <string name="sub_info_open_page">Открыть страницу подписки</string>
     <string name="sub_info_unlimited">Без ограничений</string>
+    <string name="detour_finalmask_mode_header">Режим Finalmask</string>
+    <string name="detour_finalmask_mode_auto">Авто (сохранять маску + автофикс)</string>
+    <string name="detour_finalmask_mode_auto_summary">Автоматически чинит tlshello на REALITY → 1-3 и interval → delay в подписках</string>
+    <string name="detour_finalmask_mode_override">Перезаписать пресетом Detour</string>
+    <string name="detour_finalmask_mode_override_summary">Заменяет провайдерскую TCP-фрагментацию на пресет, выбранный выше</string>
+    <string name="detour_finalmask_mode_strip">Отключить (снять finalmask)</string>
+    <string name="detour_finalmask_mode_strip_summary">Убирает TCP-фрагментацию и с подписки, и из настроек Detour</string>
+    <string name="detour_wg_udp_noise_title">WireGuard UDP-шум (Proton / WG)</string>
+    <string name="detour_wg_udp_noise_summary">Шлёт случайные UDP-пакеты перед рукопожатием WireGuard для обхода ТСПУ</string>
 
 </resources>

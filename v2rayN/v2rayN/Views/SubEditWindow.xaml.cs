@@ -7,6 +7,9 @@ public partial class SubEditWindow
         InitializeComponent();
 
         Loaded += Window_Loaded;
+        btnUaDefault.Click += (_, _) => txtUserAgent.Text = string.Empty;
+        btnUaHapp.Click += (_, _) => txtUserAgent.Text = "Happ/3.0.0";
+        btnUaV2rayNg.Click += (_, _) => txtUserAgent.Text = "v2rayNG/1.10.0";
 
         cmbConvertTarget.ItemsSource = Global.SubConvertTargets;
         cmbPreResolve.ItemsSource = Global.DomainDNS4PreResolveAddress;

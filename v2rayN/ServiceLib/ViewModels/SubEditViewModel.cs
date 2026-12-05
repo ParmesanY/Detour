@@ -18,6 +18,7 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
 
     public ReactiveCommand<RxVoid, RxVoid> SelectPrevProfileCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> SelectNextProfileCmd { get; }
+    public ReactiveCommand<string, RxVoid> SetUserAgentPresetCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> SaveCmd { get; }
 
     public SubEditViewModel(SubItem subItem)
@@ -39,6 +40,12 @@ public partial class SubEditViewModel : MyReactiveObject, ICloseable
             {
                 NextProfile = profileItem.Remarks;
             }
+        });
+        SetUserAgentPresetCmd = ReactiveCommand.Create<string, RxVoid>(ua =>
+        {
+            SelectedSource.UserAgent = ua ?? string.Empty;
+            this.RaisePropertyChanged(nameof(SelectedSource));
+            return RxVoid.Default;
         });
         SaveCmd = ReactiveCommand.CreateFromTask(async () =>
         {

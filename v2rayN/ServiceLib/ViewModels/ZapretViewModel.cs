@@ -171,7 +171,11 @@ public partial class ZapretViewModel : MyReactiveObject
             IsZapret2 = ZapretManager.IsZapret2Installed;
             GameFilterMode = item.GameFilterMode;
             YoutubeWsMode = item.YoutubeWsMode.IsNullOrEmpty() ? ZapretStrategyParser.YoutubeWsDefault : item.YoutubeWsMode;
+            FinalmaskMode = FinalmaskHelper.NormalizeMode(item.FinalmaskMode);
+            FinalmaskPreset = FinalmaskHelper.NormalizePreset(item.FinalmaskPreset);
+            AutoDisableVpnOnFinalmask = item.AutoDisableVpnOnFinalmask;
             Enabled = item.Enabled;
+            _ = RefreshFinalmaskWarningAsync();
             var ver = item.InstalledVersion ?? ZapretManager.BundledVersion ?? "?";
             var engineTag = IsZapret2 ? $"{ver} (zapret2)" : ver;
             VersionText = IsInstalled ? string.Format(AppText.ZapretInstalled, engineTag) : AppText.ZapretNotInstalled;

@@ -222,8 +222,60 @@
                     TextWrapping="Wrap" />
             </StackPanel>
 
+            <!--  Standalone Xray Finalmask fragmentation + zapret conflict guard  -->
+            <ui:InfoBar
+                Margin="0,12,0,4"
+                IsClosable="False"
+                IsOpen="{Binding HasFinalmaskWarning}"
+                Message="{Binding FinalmaskWarning}"
+                Severity="Warning" />
+
+            <ui:CardControl Margin="0,8,0,4" Icon="{ui:SymbolIcon Options24}">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.FinalmaskTitle}" />
+                        <TextBlock
+                            Margin="0,2,24,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{x:Static resx:AppText.FinalmaskHint}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <StackPanel>
+                    <ComboBox
+                        Width="260"
+                        ItemsSource="{Binding FinalmaskModes}"
+                        SelectedValue="{Binding FinalmaskMode}"
+                        SelectedValuePath="Key"
+                        DisplayMemberPath="Value" />
+                    <ComboBox
+                        Width="260"
+                        Margin="0,6,0,0"
+                        ItemsSource="{Binding FinalmaskPresets}"
+                        SelectedValue="{Binding FinalmaskPreset}"
+                        SelectedValuePath="Key"
+                        DisplayMemberPath="Value" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <ui:CardControl Margin="0,4,0,4" Icon="{ui:SymbolIcon ShieldCheckmark24}">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.FinalmaskAutoDisableZapret}" />
+                        <TextBlock
+                            Margin="0,2,24,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{x:Static resx:AppText.FinalmaskAutoDisableZapretHint}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+                <ui:ToggleSwitch IsChecked="{Binding AutoDisableVpnOnFinalmask}" />
+            </ui:CardControl>
+
             <!--  Fragmentation of the VPN connection itself + server diagnosis  -->
-            <ui:CardControl Margin="0,16,0,4" Icon="{ui:SymbolIcon ShieldLock24}">
+            <ui:CardControl Margin="0,12,0,4" Icon="{ui:SymbolIcon ShieldLock24}">
                 <ui:CardControl.Header>
                     <StackPanel>
                         <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.VpnStrategyTitle}" />

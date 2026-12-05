@@ -552,6 +552,60 @@ public static class VpnStrategyManager
 
     public const string VpnServerIpsetFile = "ipset-vpn-server.txt";
 
+    /// <summary>Name of the active server when winws VPN desync was auto-skipped to avoid double fragmentation.</summary>
+    public static string? LastSkippedForFinalmaskServer { get; private set; }
+
+    public static event Action? ConflictStateChanged;
+
+    /// <summary>
+    /// True when the active server will send TCP-fragmented packets via Xray's <c>finalmask</c>
+    /// (either from the subscription/custom JSON itself or from Detour's standalone Finalmask preset),
+    /// unless the user explicitly chose <c>FinalmaskMode == "strip"</c>.
+    /// </summary>
+    public static bool HasEffectiveTcpFragment(ProfileItem profile, string? customJson, ZapretItem? zapretItem)
+    {
+        var mode = FinalmaskHelper.NormalizeMode(zapretItem?.FinalmaskMode);
+        if (mode == FinalmaskHelper.ModeStrip)
+        {
+            return false;
+        }
+        if (FinalmaskHelper.IsTcpFragmentPreset(zapretItem?.FinalmaskPreset))
+        {
+            return true;
+        }
+        if (profile.ConfigType == EConfigType.Custom)
+        {
+            return CustomConfigFragment.HasTcpFragment(customJson);
+        }
+        return FinalmaskHelper.HasTcpFragment(profile.Finalmask);
+    }
+
+    /// <summary>Inspects the currently selected server to see whether Xray finalmask TCP fragmentation is active.</summary>
+    public static async Task<(bool HasFragment, bool FromProvider, string ServerName)> ActiveServerFinalmaskInfoAsync(Config config)
+    {
+        var server = await CurrentServerAsync(config);
+        if (server is not { } s)
+        {
+            return (false, false, string.Empty);
+        }
+        var fromProvider = s.Profile.ConfigType == EConfigType.Custom
+            ? CustomConfigFragment.HasTcpFragment(s.CustomJson)
+            : FinalmaskHelper.HasTcpFragment(s.Profile.Finalmask);
+        var effective = HasEffectiveTcpFragment(s.Profile, s.CustomJson, config.ZapretItem);
+        var name = s.Profile.Remarks.IsNotEmpty() ? s.Profile.Remarks : s.Host;
+        return (effective, fromProvider, name);
+    }
+
+    private static void SetSkippedForFinalmask(string? serverName)
+    {
+        if (string.Equals(LastSkippedForFinalmaskServer, serverName, StringComparison.Ordinal))
+        {
+            return;
+        }
+        LastSkippedForFinalmaskServer = serverName;
+        ConflictStateChanged?.Invoke();
+    }
+
     /// <summary>
     /// winws arguments for the traffic to the selected VPN server (a profile placed before the strategy's own,
     /// ending with --new), or nothing when no winws strategy is chosen. Also returns the server port, which
@@ -562,7 +616,24 @@ public static class VpnStrategyManager
         var strategy = _winwsOverride ?? Find(config.ZapretItem.VpnStrategy);
         if (strategy is not { UsesWinws: true } || await CurrentServerAsync(config) is not { } server)
         {
+            if (_winwsOverride == null)
+            {
+                SetSkippedForFinalmask(null);
+            }
             return ([], 0);
+        }
+        if (_winwsOverride == null
+            && config.ZapretItem.AutoDisableVpnOnFinalmask
+            && HasEffectiveTcpFragment(server.Profile, server.CustomJson, config.ZapretItem))
+        {
+            var serverName = server.Profile.Remarks.IsNotEmpty() ? server.Profile.Remarks : server.Host;
+            SetSkippedForFinalmask(serverName);
+            Logging.SaveLog($"{_tag}: winws VPN desync auto-skipped for \"{serverName}\" because Xray finalmask TCP fragmentation is active");
+            return ([], 0);
+        }
+        if (_winwsOverride == null)
+        {
+            SetSkippedForFinalmask(null);
         }
         var desyncArgs = isZapret2 ? SafeWinws2Args(strategy.Winws2) : SafeWinwsArgs(strategy.Winws);
         if (desyncArgs.Count == 0)

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.R
 import com.v2ray.ang.detour.ByeDpiConfig
+import com.v2ray.ang.detour.FinalmaskSanitizer
 import com.v2ray.ang.detour.ByeDpiManager
 import com.v2ray.ang.detour.ByeDpiMode
 import com.v2ray.ang.detour.ByeDpiStrategyTester
@@ -77,6 +78,8 @@ class DpiBypassActivity : BaseComponentActivity() {
     private var selectedPreset by mutableStateOf(ByeDpiConfig.presetId())
     private var customArgs by mutableStateOf(ByeDpiConfig.customArgs())
     private var fragmentPreset by mutableStateOf(ByeDpiConfig.detectFragmentPresetId())
+    private var finalmaskMode by mutableStateOf(FinalmaskSanitizer.mode())
+    private var wgUdpNoise by mutableStateOf(FinalmaskSanitizer.isWgUdpNoiseEnabled())
     private var binaryAvailable by mutableStateOf(false)
     private var testing by mutableStateOf(false)
     private var testSummary by mutableStateOf<String?>(null)
@@ -151,6 +154,18 @@ class DpiBypassActivity : BaseComponentActivity() {
     private fun updateFragmentPreset(presetId: String) {
         fragmentPreset = presetId
         ByeDpiConfig.applyFragmentPreset(presetId)
+        SettingsChangeManager.makeRestartService()
+    }
+
+    private fun updateFinalmaskMode(modeValue: String) {
+        finalmaskMode = modeValue
+        FinalmaskSanitizer.setMode(modeValue)
+        SettingsChangeManager.makeRestartService()
+    }
+
+    private fun toggleWgUdpNoise(enabled: Boolean) {
+        wgUdpNoise = enabled
+        FinalmaskSanitizer.setWgUdpNoiseEnabled(enabled)
         SettingsChangeManager.makeRestartService()
     }
 
@@ -574,7 +589,7 @@ class DpiBypassActivity : BaseComponentActivity() {
                     ModeOptionRow(
                         title = fragmentLabel(fp.id),
                         summary = if (fp.enabled) {
-                            "packets=${fp.packets}, length=${fp.length}, interval=${fp.interval}"
+                            "packets=${fp.packets}, length=${fp.length}, delay=${fp.interval}"
                         } else {
                             stringResource(R.string.detour_frag_off_summary)
                         },
@@ -583,6 +598,57 @@ class DpiBypassActivity : BaseComponentActivity() {
                         onClick = { updateFragmentPreset(fp.id) },
                     )
                     ItemDivider()
+                }
+
+                SectionHeader(stringResource(R.string.detour_finalmask_mode_header))
+                ModeOptionRow(
+                    title = stringResource(R.string.detour_finalmask_mode_auto),
+                    summary = stringResource(R.string.detour_finalmask_mode_auto_summary),
+                    selected = finalmaskMode == FinalmaskSanitizer.MODE_AUTO,
+                    enabled = true,
+                    onClick = { updateFinalmaskMode(FinalmaskSanitizer.MODE_AUTO) },
+                )
+                ItemDivider()
+                ModeOptionRow(
+                    title = stringResource(R.string.detour_finalmask_mode_override),
+                    summary = stringResource(R.string.detour_finalmask_mode_override_summary),
+                    selected = finalmaskMode == FinalmaskSanitizer.MODE_OVERRIDE,
+                    enabled = true,
+                    onClick = { updateFinalmaskMode(FinalmaskSanitizer.MODE_OVERRIDE) },
+                )
+                ItemDivider()
+                ModeOptionRow(
+                    title = stringResource(R.string.detour_finalmask_mode_strip),
+                    summary = stringResource(R.string.detour_finalmask_mode_strip_summary),
+                    selected = finalmaskMode == FinalmaskSanitizer.MODE_STRIP,
+                    enabled = true,
+                    onClick = { updateFinalmaskMode(FinalmaskSanitizer.MODE_STRIP) },
+                )
+                ItemDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { toggleWgUdpNoise(!wgUdpNoise) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.detour_wg_udp_noise_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(R.string.detour_wg_udp_noise_summary),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = wgUdpNoise,
+                        onCheckedChange = { toggleWgUdpNoise(it) },
+                    )
                 }
 
                 Spacer(Modifier.height(8.dp))

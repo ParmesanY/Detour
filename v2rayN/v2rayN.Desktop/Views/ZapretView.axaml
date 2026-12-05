@@ -107,6 +107,42 @@
                 <TextBlock VerticalAlignment="Center" Classes="hint" Text="{Binding ProgressText}" />
             </StackPanel>
 
+            <Border
+                Margin="0,12,0,0"
+                Classes="note"
+                IsVisible="{Binding HasFinalmaskWarning}">
+                <TextBlock
+                    Classes="body"
+                    Text="{Binding FinalmaskWarning}"
+                    TextWrapping="Wrap" />
+            </Border>
+
+            <Border Margin="0,12,0,0" Classes="card">
+                <StackPanel>
+                    <TextBlock Classes="head" Text="{x:Static resx:AppText.FinalmaskTitle}" />
+                    <TextBlock Classes="hint" Text="{x:Static resx:AppText.FinalmaskHint}" />
+                    <StackPanel Margin="0,6,0,0" Classes="row">
+                        <ComboBox
+                            Width="280"
+                            DisplayMemberBinding="{ReflectionBinding Value}"
+                            ItemsSource="{Binding FinalmaskModes}"
+                            SelectedValue="{Binding FinalmaskMode}"
+                            SelectedValueBinding="{ReflectionBinding Key}" />
+                        <ComboBox
+                            Width="280"
+                            DisplayMemberBinding="{ReflectionBinding Value}"
+                            ItemsSource="{Binding FinalmaskPresets}"
+                            SelectedValue="{Binding FinalmaskPreset}"
+                            SelectedValueBinding="{ReflectionBinding Key}" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        Margin="0,8,0,0"
+                        Content="{x:Static resx:AppText.FinalmaskAutoDisableZapret}"
+                        IsChecked="{Binding AutoDisableVpnOnFinalmask}" />
+                    <TextBlock Classes="hint" Text="{x:Static resx:AppText.FinalmaskAutoDisableZapretHint}" />
+                </StackPanel>
+            </Border>
+
             <Border Margin="0,12,0,0" Classes="card">
                 <StackPanel>
                     <TextBlock Classes="head" Text="{x:Static resx:AppText.VpnStrategyTitle}" />

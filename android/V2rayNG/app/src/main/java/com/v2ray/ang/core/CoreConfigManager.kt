@@ -5,6 +5,7 @@ import android.text.TextUtils
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.v2ray.ang.AppConfig
+import com.v2ray.ang.detour.FinalmaskSanitizer
 import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.QuickRules
 import com.v2ray.ang.dto.ConfigResult
@@ -99,6 +100,9 @@ object CoreConfigManager {
         val result = ConfigResult(true, configContext.guid, raw)
 
         val json = JsonUtil.parseString(raw)?.takeIf { it.isJsonObject }?.asJsonObject ?: return result
+
+        // Auto-fix provider finalmask bugs (REALITY tlshello -> 1-3, interval -> delay) and apply Finalmask mode.
+        FinalmaskSanitizer.applyToCustomConfig(json)
 
         // Inject or remove traffic statistics configuration based on user preference
         if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true) {
