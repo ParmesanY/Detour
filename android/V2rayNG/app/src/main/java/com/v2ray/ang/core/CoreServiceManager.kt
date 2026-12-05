@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.system.OsConstants
@@ -67,6 +68,8 @@ object CoreServiceManager {
 
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
+    @Volatile
+    private var currentUpstreamNetwork: Network? = null
     @Volatile
     var sessionStartMs: Long = 0L
         private set
@@ -156,7 +159,8 @@ object CoreServiceManager {
         val standaloneByeDpi = ByeDpiConfig.isStandalone()
         val needByeDpi = ByeDpiConfig.isEnabled() || QuickRules.needsByeDpi()
         val byeDpiPort = if (needByeDpi) {
-            ByeDpiManager.start(service)
+            val strategyArgs = ByeDpiConfig.effectiveArgsFor(service, currentUpstreamNetwork)
+            ByeDpiManager.start(service, strategyArgs)
         } else {
             ByeDpiManager.stop()
             0
@@ -285,6 +289,7 @@ object CoreServiceManager {
         ByeDpiManager.stop()
         networkMonitor?.unregister()
         networkMonitor = null
+        currentUpstreamNetwork = null
         currentVpnInterface = null
         sessionStartMs = 0L
         NotificationManager.setUiClientActive(false)
@@ -330,7 +335,10 @@ object CoreServiceManager {
         val connectivity = service.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         networkMonitor = NetworkMonitor(
             connectivity = connectivity,
-            onUnderlyingNetworksChanged = { networks -> serviceControl?.get()?.setUnderlyingNetworks(networks) },
+            onUnderlyingNetworksChanged = { networks ->
+                currentUpstreamNetwork = networks?.firstOrNull()
+                serviceControl?.get()?.setUnderlyingNetworks(networks)
+            },
             onHandover = { reloadCore() },
         ).also { it.register() }
     }

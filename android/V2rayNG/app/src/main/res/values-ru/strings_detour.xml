@@ -171,4 +171,9 @@
     <string name="detour_bg_tip_samsung">Samsung One UI: выберите «Без ограничений» в настройках батареи и добавьте Detour в «Приложения без сна» в Обслуживании устройства.</string>
     <string name="detour_bg_tip_huawei">Huawei / Honor: в «Запуске приложений» переключите Detour на ручное управление и разрешите автозапуск и работу в фоне.</string>
     <string name="detour_bg_tip_bbk">OPPO / Realme / OnePlus / Vivo: разрешите автозапуск и фоновую активность, а также закрепите Detour в недавних приложениях.</string>
+    <string name="detour_dpi_per_net_title">Раздельные профили Wi-Fi и мобильной сети</string>
+    <string name="detour_dpi_per_net_summary">Автопереключение стратегии ByeDPI при смене сети. Сейчас: %1$s</string>
+    <string name="detour_dpi_net_wifi">Wi-Fi</string>
+    <string name="detour_dpi_net_mobile">Мобильная (LTE/5G)</string>
+    <string name="detour_dpi_net_other">Другая</string>
 </resources>

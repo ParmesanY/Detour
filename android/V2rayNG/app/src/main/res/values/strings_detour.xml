@@ -171,4 +171,9 @@
     <string name="detour_bg_tip_samsung">Samsung One UI: set Battery to "Unrestricted" and add Detour to "Never auto sleeping apps" in Device Care.</string>
     <string name="detour_bg_tip_huawei">Huawei / Honor: in App Launch disable "Manage automatically" for Detour and allow Auto-launch + Run in background.</string>
     <string name="detour_bg_tip_bbk">OPPO / Realme / OnePlus / Vivo: enable Allow background activity and Auto-launch, and lock Detour in Recents.</string>
+    <string name="detour_dpi_per_net_title">Separate Wi-Fi and mobile profiles</string>
+    <string name="detour_dpi_per_net_summary">Auto-switches ByeDPI strategy on network handover. Current: %1$s</string>
+    <string name="detour_dpi_net_wifi">Wi-Fi</string>
+    <string name="detour_dpi_net_mobile">Mobile (LTE/5G)</string>
+    <string name="detour_dpi_net_other">Other</string>
 </resources>

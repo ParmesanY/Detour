@@ -20,7 +20,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.v2ray.ang.detour.NetworkKind
+import com.v2ray.ang.ui.compose.LocalDetourColors
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,6 +65,9 @@ import kotlinx.coroutines.withContext
 class DpiBypassActivity : BaseComponentActivity() {
 
     private var mode by mutableStateOf(ByeDpiConfig.mode())
+    private var perNetwork by mutableStateOf(ByeDpiConfig.isPerNetworkEnabled())
+    private var currentNetwork by mutableStateOf(NetworkKind.OTHER)
+    private var editingNetwork by mutableStateOf(NetworkKind.WIFI)
     private var selectedPreset by mutableStateOf(ByeDpiConfig.presetId())
     private var customArgs by mutableStateOf(ByeDpiConfig.customArgs())
     private var fragmentPreset by mutableStateOf(ByeDpiConfig.detectFragmentPresetId())
@@ -66,6 +79,33 @@ class DpiBypassActivity : BaseComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binaryAvailable = ByeDpiManager.isBinaryAvailable(applicationContext)
+        currentNetwork = ByeDpiConfig.detectNetworkKind(applicationContext)
+        editingNetwork = if (currentNetwork == NetworkKind.MOBILE) NetworkKind.MOBILE else NetworkKind.WIFI
+        reloadStrategyFields()
+    }
+
+    private fun reloadStrategyFields() {
+        if (perNetwork) {
+            selectedPreset = ByeDpiConfig.presetIdFor(editingNetwork)
+            customArgs = ByeDpiConfig.customArgsFor(editingNetwork)
+        } else {
+            selectedPreset = ByeDpiConfig.presetId()
+            customArgs = ByeDpiConfig.customArgs()
+        }
+    }
+
+    private fun togglePerNetwork(enabled: Boolean) {
+        perNetwork = enabled
+        ByeDpiConfig.setPerNetworkEnabled(enabled)
+        reloadStrategyFields()
+        SettingsChangeManager.makeRestartService()
+    }
+
+    private fun selectEditingNetwork(kind: NetworkKind) {
+        editingNetwork = kind
+        probeResults.clear()
+        testSummary = null
+        reloadStrategyFields()
     }
 
     private fun updateMode(newMode: ByeDpiMode) {
@@ -76,13 +116,21 @@ class DpiBypassActivity : BaseComponentActivity() {
 
     private fun updatePreset(presetId: String) {
         selectedPreset = presetId
-        ByeDpiConfig.setPresetId(presetId)
+        if (perNetwork) {
+            ByeDpiConfig.setPresetIdFor(editingNetwork, presetId)
+        } else {
+            ByeDpiConfig.setPresetId(presetId)
+        }
         SettingsChangeManager.makeRestartService()
     }
 
     private fun saveCustomArgs(raw: String) {
         customArgs = raw
-        ByeDpiConfig.setCustomArgs(raw)
+        if (perNetwork) {
+            ByeDpiConfig.setCustomArgsFor(editingNetwork, raw)
+        } else {
+            ByeDpiConfig.setCustomArgs(raw)
+        }
         if (selectedPreset == ByeDpiConfig.PRESET_CUSTOM) {
             SettingsChangeManager.makeRestartService()
         }
@@ -216,6 +264,80 @@ class DpiBypassActivity : BaseComponentActivity() {
 
                 AppDivider()
                 SectionHeader(stringResource(R.string.detour_dpi_strategy_section))
+
+                val detourColors = LocalDetourColors.current
+                val netLabel = when (currentNetwork) {
+                    NetworkKind.WIFI -> stringResource(R.string.detour_dpi_net_wifi)
+                    NetworkKind.MOBILE -> stringResource(R.string.detour_dpi_net_mobile)
+                    NetworkKind.OTHER -> stringResource(R.string.detour_dpi_net_other)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = stringResource(R.string.detour_dpi_per_net_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(R.string.detour_dpi_per_net_summary, netLabel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = perNetwork,
+                        onCheckedChange = { togglePerNetwork(it) },
+                    )
+                }
+
+                if (perNetwork) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(detourColors.background)
+                            .border(1.dp, detourColors.line, RoundedCornerShape(5.dp))
+                            .padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        val tabs = listOf(
+                            NetworkKind.WIFI to stringResource(R.string.detour_dpi_net_wifi),
+                            NetworkKind.MOBILE to stringResource(R.string.detour_dpi_net_mobile),
+                        )
+                        tabs.forEach { (kind, label) ->
+                            val isSelected = editingNetwork == kind
+                            val isCurrent = currentNetwork == kind
+                            androidx.compose.foundation.layout.Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (isSelected) detourColors.accentSoft else detourColors.panel)
+                                    .border(
+                                        1.dp,
+                                        if (isSelected) detourColors.accent else detourColors.line,
+                                        RoundedCornerShape(4.dp),
+                                    )
+                                    .clickable { selectEditingNetwork(kind) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = if (isCurrent) "$label ●" else label,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isSelected) detourColors.accent else detourColors.textPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
 
                 ByeDpiConfig.PRESETS.forEach { preset ->
                     val probe = probeResults[preset.id]

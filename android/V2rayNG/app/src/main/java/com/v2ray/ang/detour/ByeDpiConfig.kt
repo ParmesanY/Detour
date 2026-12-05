@@ -1,5 +1,9 @@
 package com.v2ray.ang.detour
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.handler.MmkvManager
 
@@ -12,6 +16,12 @@ enum class ByeDpiMode(val key: String) {
         fun fromKey(key: String?): ByeDpiMode =
             entries.firstOrNull { it.key.equals(key, ignoreCase = true) } ?: OFF
     }
+}
+
+enum class NetworkKind(val key: String) {
+    WIFI("wifi"),
+    MOBILE("mobile"),
+    OTHER("other"),
 }
 
 data class ByeDpiPreset(
@@ -37,6 +47,11 @@ object ByeDpiConfig {
     const val PREF_PRESET_ID = "detour_byedpi_preset"
     const val PREF_CUSTOM_ARGS = "detour_byedpi_custom_args"
     const val PREF_ACTIVE_PORT = "detour_byedpi_active_port"
+    const val PREF_PER_NETWORK_ENABLED = "detour_byedpi_per_network"
+    const val PREF_WIFI_PRESET_ID = "detour_byedpi_wifi_preset"
+    const val PREF_MOBILE_PRESET_ID = "detour_byedpi_mobile_preset"
+    const val PREF_WIFI_CUSTOM_ARGS = "detour_byedpi_wifi_custom_args"
+    const val PREF_MOBILE_CUSTOM_ARGS = "detour_byedpi_mobile_custom_args"
 
     const val PRESET_AUTO = "auto"
     const val PRESET_YT_DISCORD = "yt_discord"
@@ -142,13 +157,131 @@ object ByeDpiConfig {
         MmkvManager.encodeSettings(PREF_CUSTOM_ARGS, args.trim())
     }
 
-    fun effectiveArgs(): String {
-        val id = presetId()
-        if (id == PRESET_CUSTOM) {
-            val custom = customArgs().trim()
-            if (custom.isNotEmpty()) return custom
+    fun isPerNetworkEnabled(): Boolean =
+        MmkvManager.decodeSettingsBool(PREF_PER_NETWORK_ENABLED, false)
+
+    fun setPerNetworkEnabled(enabled: Boolean) {
+        MmkvManager.encodeSettings(PREF_PER_NETWORK_ENABLED, enabled)
+    }
+
+    fun presetIdFor(kind: NetworkKind): String = when (kind) {
+        NetworkKind.WIFI -> MmkvManager.decodeSettingsString(PREF_WIFI_PRESET_ID)
+            ?.takeIf { it.isNotBlank() } ?: presetId()
+        NetworkKind.MOBILE -> MmkvManager.decodeSettingsString(PREF_MOBILE_PRESET_ID)
+            ?.takeIf { it.isNotBlank() } ?: PRESET_MOBILE
+        NetworkKind.OTHER -> presetId()
+    }
+
+    fun setPresetIdFor(kind: NetworkKind, id: String) {
+        when (kind) {
+            NetworkKind.WIFI -> MmkvManager.encodeSettings(PREF_WIFI_PRESET_ID, id)
+            NetworkKind.MOBILE -> MmkvManager.encodeSettings(PREF_MOBILE_PRESET_ID, id)
+            NetworkKind.OTHER -> setPresetId(id)
         }
-        return PRESETS.firstOrNull { it.id == id }?.args ?: PRESETS.first().args
+    }
+
+    fun customArgsFor(kind: NetworkKind): String = when (kind) {
+        NetworkKind.WIFI -> MmkvManager.decodeSettingsString(PREF_WIFI_CUSTOM_ARGS)
+            ?.takeIf { it.isNotBlank() } ?: customArgs()
+        NetworkKind.MOBILE -> MmkvManager.decodeSettingsString(PREF_MOBILE_CUSTOM_ARGS)
+            ?.takeIf { it.isNotBlank() } ?: customArgs()
+        NetworkKind.OTHER -> customArgs()
+    }
+
+    fun setCustomArgsFor(kind: NetworkKind, args: String) {
+        when (kind) {
+            NetworkKind.WIFI -> MmkvManager.encodeSettings(PREF_WIFI_CUSTOM_ARGS, args.trim())
+            NetworkKind.MOBILE -> MmkvManager.encodeSettings(PREF_MOBILE_CUSTOM_ARGS, args.trim())
+            NetworkKind.OTHER -> setCustomArgs(args)
+        }
+    }
+
+    fun resolveStrategyArgs(
+        perNetwork: Boolean,
+        kind: NetworkKind,
+        globalPresetId: String,
+        globalCustom: String,
+        wifiPresetId: String,
+        wifiCustom: String,
+        mobilePresetId: String,
+        mobileCustom: String,
+    ): String {
+        val (selectedId, selectedCustom) = if (!perNetwork) {
+            globalPresetId to globalCustom
+        } else {
+            when (kind) {
+                NetworkKind.WIFI -> wifiPresetId to wifiCustom
+                NetworkKind.MOBILE -> mobilePresetId to mobileCustom
+                NetworkKind.OTHER -> globalPresetId to globalCustom
+            }
+        }
+        if (selectedId == PRESET_CUSTOM) {
+            val trimmed = selectedCustom.trim()
+            if (trimmed.isNotEmpty()) return trimmed
+        }
+        return PRESETS.firstOrNull { it.id == selectedId }?.args ?: PRESETS.first().args
+    }
+
+    /**
+     * Detects the physical upstream network kind (Wi-Fi vs Mobile cellular), ignoring any active
+     * Android VPN transport so handover switches pick the right ByeDPI strategy.
+     */
+    @Suppress("DEPRECATION")
+    fun detectNetworkKind(context: Context, preferredNetwork: Network? = null): NetworkKind {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return NetworkKind.OTHER
+
+        fun classify(net: Network?): NetworkKind? {
+            if (net == null) return null
+            val caps = cm.getNetworkCapabilities(net) ?: return null
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return null
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return null
+            return when {
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkKind.WIFI
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkKind.MOBILE
+                else -> NetworkKind.OTHER
+            }
+        }
+
+        classify(preferredNetwork)?.let { return it }
+        classify(cm.activeNetwork)?.let { return it }
+
+        var foundMobile = false
+        for (net in cm.allNetworks) {
+            when (classify(net)) {
+                NetworkKind.WIFI -> return NetworkKind.WIFI
+                NetworkKind.MOBILE -> foundMobile = true
+                else -> {}
+            }
+        }
+        return if (foundMobile) NetworkKind.MOBILE else NetworkKind.OTHER
+    }
+
+    fun effectiveArgs(): String = resolveStrategyArgs(
+        perNetwork = false,
+        kind = NetworkKind.OTHER,
+        globalPresetId = presetId(),
+        globalCustom = customArgs(),
+        wifiPresetId = presetIdFor(NetworkKind.WIFI),
+        wifiCustom = customArgsFor(NetworkKind.WIFI),
+        mobilePresetId = presetIdFor(NetworkKind.MOBILE),
+        mobileCustom = customArgsFor(NetworkKind.MOBILE),
+    )
+
+    fun effectiveArgsFor(context: Context, preferredNetwork: Network? = null): String {
+        val perNet = isPerNetworkEnabled()
+        val kind = if (perNet) detectNetworkKind(context, preferredNetwork) else NetworkKind.OTHER
+        return resolveStrategyArgs(
+            perNetwork = perNet,
+            kind = kind,
+            globalPresetId = presetId(),
+            globalCustom = customArgs(),
+            wifiPresetId = presetIdFor(NetworkKind.WIFI),
+            wifiCustom = customArgsFor(NetworkKind.WIFI),
+            mobilePresetId = presetIdFor(NetworkKind.MOBILE),
+            mobileCustom = customArgsFor(NetworkKind.MOBILE),
+        )
     }
 
     fun activePort(): Int =

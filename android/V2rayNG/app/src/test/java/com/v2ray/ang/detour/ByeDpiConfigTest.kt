@@ -59,4 +59,52 @@ class ByeDpiConfigTest {
         assertTrue(ByeDpiConfig.SELECTIVE_DOMAINS.contains("domain:youtube.com"))
         assertTrue(ByeDpiConfig.SELECTIVE_DOMAINS.contains("domain:discord.com"))
     }
+
+    @Test
+    fun resolveStrategyArgsSwitchesBetweenWifiAndMobileWhenEnabled() {
+        val wifiArgs = ByeDpiConfig.resolveStrategyArgs(
+            perNetwork = true,
+            kind = NetworkKind.WIFI,
+            globalPresetId = ByeDpiConfig.PRESET_TLS_SOFT,
+            globalCustom = "",
+            wifiPresetId = ByeDpiConfig.PRESET_YT_DISCORD,
+            wifiCustom = "",
+            mobilePresetId = ByeDpiConfig.PRESET_MOBILE,
+            mobileCustom = "",
+        )
+        val mobileArgs = ByeDpiConfig.resolveStrategyArgs(
+            perNetwork = true,
+            kind = NetworkKind.MOBILE,
+            globalPresetId = ByeDpiConfig.PRESET_TLS_SOFT,
+            globalCustom = "",
+            wifiPresetId = ByeDpiConfig.PRESET_YT_DISCORD,
+            wifiCustom = "",
+            mobilePresetId = ByeDpiConfig.PRESET_MOBILE,
+            mobileCustom = "",
+        )
+        val globalArgs = ByeDpiConfig.resolveStrategyArgs(
+            perNetwork = false,
+            kind = NetworkKind.MOBILE,
+            globalPresetId = ByeDpiConfig.PRESET_TLS_SOFT,
+            globalCustom = "",
+            wifiPresetId = ByeDpiConfig.PRESET_YT_DISCORD,
+            wifiCustom = "",
+            mobilePresetId = ByeDpiConfig.PRESET_MOBILE,
+            mobileCustom = "",
+        )
+        val customMobileArgs = ByeDpiConfig.resolveStrategyArgs(
+            perNetwork = true,
+            kind = NetworkKind.MOBILE,
+            globalPresetId = ByeDpiConfig.PRESET_AUTO,
+            globalCustom = "",
+            wifiPresetId = ByeDpiConfig.PRESET_AUTO,
+            wifiCustom = "",
+            mobilePresetId = ByeDpiConfig.PRESET_CUSTOM,
+            mobileCustom = "--oob 2 --tlsrec 1+s",
+        )
+        assertTrue(wifiArgs.contains("--mod-http=h,d"))
+        assertTrue(mobileArgs.contains("--oob 1"))
+        assertTrue(globalArgs.contains("--split 2"))
+        assertEquals("--oob 2 --tlsrec 1+s", customMobileArgs)
+    }
 }
