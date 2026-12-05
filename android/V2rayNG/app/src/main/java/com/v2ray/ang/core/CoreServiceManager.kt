@@ -20,6 +20,7 @@ import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.ByeDpiManager
 import com.v2ray.ang.detour.FailoverPicker
 import com.v2ray.ang.detour.QuickRules
+import com.v2ray.ang.detour.QuickTileHelper
 import com.v2ray.ang.detour.TrafficSnapshot
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.dto.ConnectionTestResult
@@ -73,6 +74,8 @@ object CoreServiceManager {
     @Volatile
     var sessionStartMs: Long = 0L
         private set
+    @Volatile
+    var pausedAppLabel: String? = null
 
     var serviceControl: SoftReference<ServiceControl>? = null
         set(value) {
@@ -122,6 +125,7 @@ object CoreServiceManager {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: $message", e)
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_FAILURE, message)
             NotificationManager.cancelNotification()
+            QuickTileHelper.requestTileSync(service)
             return false
         }
     }
@@ -231,11 +235,13 @@ object CoreServiceManager {
             else -> {}
         }
 
+        pausedAppLabel = null
         if (!isReload) {
             sessionStartMs = System.currentTimeMillis()
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_TRAFFIC_STATS, TrafficSnapshot(0L, 0L, sessionStartMs))
         }
+        QuickTileHelper.requestTileSync(service)
         NotificationManager.startSpeedNotification()
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
     }
@@ -292,6 +298,7 @@ object CoreServiceManager {
         currentUpstreamNetwork = null
         currentVpnInterface = null
         sessionStartMs = 0L
+        pausedAppLabel = null
         NotificationManager.setUiClientActive(false)
 
         if (isRunning()) {
@@ -313,6 +320,7 @@ object CoreServiceManager {
 
         MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_STOP_SUCCESS, "")
         NotificationManager.cancelNotification()
+        QuickTileHelper.requestTileSync(service)
 
         try {
             service.unregisterReceiver(mMsgReceive)

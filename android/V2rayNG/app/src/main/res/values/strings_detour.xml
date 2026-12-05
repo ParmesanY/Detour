@@ -176,4 +176,12 @@
     <string name="detour_dpi_net_wifi">Wi-Fi</string>
     <string name="detour_dpi_net_mobile">Mobile (LTE/5G)</string>
     <string name="detour_dpi_net_other">Other</string>
+    <string name="detour_tile_connecting">Connecting…</string>
+    <string name="detour_tile_disconnecting">Disconnecting…</string>
+    <string name="detour_tile_paused">Paused</string>
+    <string name="detour_tile_paused_app">Paused · %1$s</string>
+    <string name="detour_tile_add_menu">Quick Settings tile</string>
+    <string name="detour_tile_add_success">Detour tile added to Quick Settings</string>
+    <string name="detour_tile_add_already">Detour tile is already in Quick Settings</string>
+    <string name="detour_tile_add_manual_hint">Pull down Quick Settings → Edit → drag the Detour tile</string>
 </resources>

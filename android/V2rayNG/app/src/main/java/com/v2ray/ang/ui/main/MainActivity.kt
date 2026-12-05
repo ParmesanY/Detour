@@ -93,6 +93,7 @@ class MainActivity : HelperBaseComponentActivity() {
 
     companion object {
         const val EXTRA_IMPORT_PAYLOAD = "detour_import_payload"
+        const val EXTRA_AUTO_CONNECT = "detour_auto_connect"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,10 +111,17 @@ class MainActivity : HelperBaseComponentActivity() {
     }
 
     private fun handleIncomingImportIntent(intent: Intent?) {
-        val payload = intent?.getStringExtra(EXTRA_IMPORT_PAYLOAD) ?: return
-        intent.removeExtra(EXTRA_IMPORT_PAYLOAD)
-        if (payload.isNotBlank()) {
-            mainViewModel.onAction(MainAction.ImportBatchConfig(payload))
+        if (intent == null) return
+        val payload = intent.getStringExtra(EXTRA_IMPORT_PAYLOAD)
+        if (payload != null) {
+            intent.removeExtra(EXTRA_IMPORT_PAYLOAD)
+            if (payload.isNotBlank()) {
+                mainViewModel.onAction(MainAction.ImportBatchConfig(payload))
+            }
+        }
+        if (intent.getBooleanExtra(EXTRA_AUTO_CONNECT, false)) {
+            intent.removeExtra(EXTRA_AUTO_CONNECT)
+            requestServiceStart()
         }
     }
 
@@ -172,6 +180,10 @@ class MainActivity : HelperBaseComponentActivity() {
             MainDestination.VpnCheck -> Intent(this, com.v2ray.ang.ui.detour.VpnCheckActivity::class.java)
             MainDestination.DpiBypass -> Intent(this, com.v2ray.ang.ui.detour.DpiBypassActivity::class.java)
             MainDestination.QuickRules -> Intent(this, com.v2ray.ang.ui.detour.QuickRulesActivity::class.java)
+            MainDestination.AddQsTile -> {
+                requestAddQuickTile()
+                return
+            }
             MainDestination.Routing -> Intent(this, RoutingSettingActivity::class.java)
             MainDestination.UserAssets -> Intent(this, UserAssetActivity::class.java)
             MainDestination.Settings -> Intent(this, SettingsActivity::class.java)
@@ -188,6 +200,22 @@ class MainActivity : HelperBaseComponentActivity() {
             }
         }
         settingsActivityLauncher.launch(intent)
+    }
+
+    private fun requestAddQuickTile() {
+        com.v2ray.ang.detour.QuickTileHelper.requestAddTile(this) { outcome ->
+            when (outcome) {
+                com.v2ray.ang.detour.QuickTileHelper.AddTileOutcome.ADDED ->
+                    toastSuccess(R.string.detour_tile_add_success)
+                com.v2ray.ang.detour.QuickTileHelper.AddTileOutcome.ALREADY_ADDED ->
+                    toast(R.string.detour_tile_add_already)
+                com.v2ray.ang.detour.QuickTileHelper.AddTileOutcome.UNSUPPORTED_OS ->
+                    toast(R.string.detour_tile_add_manual_hint)
+                com.v2ray.ang.detour.QuickTileHelper.AddTileOutcome.DECLINED -> Unit
+                com.v2ray.ang.detour.QuickTileHelper.AddTileOutcome.ERROR ->
+                    toast(R.string.detour_tile_add_manual_hint)
+            }
+        }
     }
 
     private fun handleFabAction() {

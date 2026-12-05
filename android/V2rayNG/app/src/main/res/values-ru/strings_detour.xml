@@ -176,4 +176,12 @@
     <string name="detour_dpi_net_wifi">Wi-Fi</string>
     <string name="detour_dpi_net_mobile">Мобильная (LTE/5G)</string>
     <string name="detour_dpi_net_other">Другая</string>
+    <string name="detour_tile_connecting">Подключение…</string>
+    <string name="detour_tile_disconnecting">Отключение…</string>
+    <string name="detour_tile_paused">Пауза</string>
+    <string name="detour_tile_paused_app">Пауза · %1$s</string>
+    <string name="detour_tile_add_menu">Кнопка в шторке</string>
+    <string name="detour_tile_add_success">Плитка Detour добавлена в шторку</string>
+    <string name="detour_tile_add_already">Плитка Detour уже есть в шторке</string>
+    <string name="detour_tile_add_manual_hint">Откройте шторку → Изменить → перетащите плитку Detour</string>
 </resources>

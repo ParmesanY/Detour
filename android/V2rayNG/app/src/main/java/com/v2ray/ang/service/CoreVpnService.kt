@@ -18,7 +18,9 @@ import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.contracts.Tun2SocksControl
 import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.detour.ForegroundAppWatcher
+import com.v2ray.ang.detour.QuickTileHelper
 import com.v2ray.ang.detour.SensitiveApps
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.handler.AppLocaleManager
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.handler.NotificationManager
@@ -98,6 +100,8 @@ class CoreVpnService : VpnService(), ServiceControl {
         LogUtil.i(AppConfig.TAG, "StartCore-VPN: Service command received, systemVpnStart=$isSystemVpnStart")
         if (!setupVpnService()) {
             unlockStart()
+            MessageHelper.sendMsg2UI(this, AppConfig.MSG_STATE_START_FAILURE, "")
+            QuickTileHelper.requestTileSync(this)
             // Stop service if setup fails to avoid infinite restart loops (START_STICKY)
             stopSelf()
             return START_NOT_STICKY
@@ -172,7 +176,9 @@ class CoreVpnService : VpnService(), ServiceControl {
                 LogUtil.e(AppConfig.TAG, "Detour pause: failed to close interface", e)
             }
         }
+        CoreServiceManager.pausedAppLabel = label
         NotificationManager.showPaused(label)
+        QuickTileHelper.requestTileSync(this)
     }
 
     private fun resumeTunnel() {
@@ -188,6 +194,8 @@ class CoreVpnService : VpnService(), ServiceControl {
             return
         }
         isPaused = false
+        CoreServiceManager.pausedAppLabel = null
+        QuickTileHelper.requestTileSync(this)
     }
 
     override fun stopService() {

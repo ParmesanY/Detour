@@ -154,6 +154,10 @@ jobs:
           f=$(ls $SRC/*${abi}*.apk 2>/dev/null | head -n1 || true)
           if [ -n "$f" ]; then cp "$f" "../out/Detour-v${VER}-${abi}${KIND}.apk"; fi
         done
+        for apk in ../out/*.apk; do
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" | sed -n '1,5p'
+        done
         ls -la ../out
 
     # APKs go to GitHub releases, never stealing /releases/latest from Desktop releases:
