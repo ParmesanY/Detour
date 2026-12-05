@@ -133,6 +133,7 @@ class MainViewModel(
             MainServiceEvent.StateStartSuccess -> {
                 toastSuccess(R.string.toast_services_success)
                 updateRunningState(true)
+                dataSource.sendMsg2Service(AppConfig.MSG_REGISTER_CLIENT, "")
             }
 
             is MainServiceEvent.StateStartFailure -> {
@@ -145,6 +146,16 @@ class MainViewModel(
             }
 
             MainServiceEvent.StateStopSuccess -> updateRunningState(false)
+            is MainServiceEvent.TrafficStats -> {
+                _uiState.update { state ->
+                    if (!state.isRunning) state
+                    else state.copy(
+                        downBps = event.snapshot.downBps,
+                        upBps = event.snapshot.upBps,
+                        sessionStartMs = event.snapshot.sessionStartMs.takeIf { it > 0L } ?: state.sessionStartMs,
+                    )
+                }
+            }
             is MainServiceEvent.MeasureDelayResult -> {
                 if (!uiState.value.isRunning || !testRequests.completeCurrent(event.requestId)) return
                 _uiState.update { it.copy(isTesting = testRequests.isTesting, status = MainStatus.ConnectionTest(event.result)) }
@@ -938,7 +949,14 @@ class MainViewModel(
                 selectedGuid = dataSource.getSelectServer() ?: state.selectedGuid,
                 isTesting = testRequests.isTesting,
                 status = if (!clearTestingText && state.isRunning == running) state.status
-                else if (running) MainStatus.Connected else MainStatus.Disconnected
+                else if (running) MainStatus.Connected else MainStatus.Disconnected,
+                downBps = if (running) state.downBps else 0L,
+                upBps = if (running) state.upBps else 0L,
+                sessionStartMs = if (running) {
+                    state.sessionStartMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+                } else {
+                    0L
+                },
             )
         }
     }

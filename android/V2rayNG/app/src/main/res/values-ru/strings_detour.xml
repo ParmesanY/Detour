@@ -157,4 +157,18 @@
     <string name="detour_panel_connect">ПОДКЛЮЧИТЬ</string>
     <string name="detour_panel_disconnect">ОТКЛЮЧИТЬ</string>
     <string name="detour_panel_no_server">Сервер не выбран</string>
+    <string name="detour_clip_sub_title">В буфере ссылка на подписку</string>
+    <string name="detour_clip_server_title">В буфере конфигурация VPN</string>
+    <string name="detour_clip_import">ИМПОРТ</string>
+    <string name="detour_bg_section_title">Стабильность в фоне</string>
+    <string name="detour_bg_battery_title">Оптимизация батареи</string>
+    <string name="detour_bg_battery_ok">Без ограничений — система не выгрузит Detour при выключенном экране.</string>
+    <string name="detour_bg_battery_warn">Включена экономия — Android может обрывать VPN в фоновом режиме.</string>
+    <string name="detour_bg_allow_button">Разрешить работу в фоне</string>
+    <string name="detour_bg_oem_title">Совет для вашего телефона</string>
+    <string name="detour_bg_autostart_button">Открыть автозапуск</string>
+    <string name="detour_bg_tip_xiaomi">Xiaomi / HyperOS: включите «Автозапуск», выберите «Нет ограничений» в контроле активности и закрепите Detour замочком в списке недавних приложений.</string>
+    <string name="detour_bg_tip_samsung">Samsung One UI: выберите «Без ограничений» в настройках батареи и добавьте Detour в «Приложения без сна» в Обслуживании устройства.</string>
+    <string name="detour_bg_tip_huawei">Huawei / Honor: в «Запуске приложений» переключите Detour на ручное управление и разрешите автозапуск и работу в фоне.</string>
+    <string name="detour_bg_tip_bbk">OPPO / Realme / OnePlus / Vivo: разрешите автозапуск и фоновую активность, а также закрепите Detour в недавних приложениях.</string>
 </resources>

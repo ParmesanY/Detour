@@ -16,6 +16,8 @@ import com.v2ray.ang.core.CoreServiceManager
 import com.v2ray.ang.dto.entities.ProfileItem
 import com.v2ray.ang.extension.delay
 import com.v2ray.ang.extension.toSpeedString
+import com.v2ray.ang.detour.TrafficSnapshot
+import com.v2ray.ang.helper.MessageHelper
 import com.v2ray.ang.helper.NotificationHelper
 import com.v2ray.ang.ui.main.MainActivity
 import com.v2ray.ang.util.LogUtil
@@ -33,18 +35,30 @@ object NotificationManager {
     private const val NOTIFICATION_PENDING_INTENT_RESTART_V2RAY = 2
     private const val NOTIFICATION_ICON_THRESHOLD = 3000
     private const val QUERY_INTERVAL_MS = 3000L
+    private const val UI_QUERY_INTERVAL_MS = 1500L
 
+    @Volatile
+    private var uiClientActive = false
     private var lastQueryTime = 0L
     private var mBuilder: NotificationCompat.Builder? = null
     private var speedNotificationJob: Job? = null
     private var mNotificationManager: NotificationManager? = null
 
+    fun setUiClientActive(active: Boolean) {
+        uiClientActive = active
+        if (active) {
+            startSpeedNotification()
+        } else if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) {
+            stopSpeedNotification()
+        }
+    }
+
     /**
-     * Starts the speed notification.
-     * @param currentConfig The current profile configuration.
+     * Starts traffic stats polling for the foreground notification and/or live UI panel.
      */
     fun startSpeedNotification() {
-        if (MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) != true) return
+        val notifSpeed = MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true
+        if (!notifSpeed && !uiClientActive) return
         if (speedNotificationJob != null || CoreServiceManager.isRunning() == false) return
 
         var lastZeroSpeed = false
@@ -52,7 +66,7 @@ object NotificationManager {
         speedNotificationJob = CoroutineScope(Dispatchers.IO).launch {
             while (isActive) {
                 lastZeroSpeed = updateSpeedNotificationOnce(lastZeroSpeed)
-                delay(QUERY_INTERVAL_MS)
+                delay(if (uiClientActive) UI_QUERY_INTERVAL_MS else QUERY_INTERVAL_MS)
             }
         }
     }
@@ -248,13 +262,12 @@ object NotificationManager {
         val queryTime = System.currentTimeMillis()
         val sinceLastQueryIn = (queryTime - lastQueryTime)
 
-        // If the query interval is too short, skip this round to avoid excessive CPU usage
-        if (sinceLastQueryIn < QUERY_INTERVAL_MS) {
-            LogUtil.w(AppConfig.TAG, "Query interval too short: ${sinceLastQueryIn}ms, skipping")
+        val minInterval = if (uiClientActive) UI_QUERY_INTERVAL_MS - 250L else QUERY_INTERVAL_MS - 250L
+        if (sinceLastQueryIn < minInterval) {
             lastQueryTime = queryTime
             return lastZeroSpeed
         }
-        val sinceLastQueryInSeconds = sinceLastQueryIn / 1000.0
+        val sinceLastQueryInSeconds = (sinceLastQueryIn / 1000.0).coerceAtLeast(0.5)
 
         var proxyUplink = 0L
         var proxyDownlink = 0L
@@ -283,7 +296,21 @@ object NotificationManager {
         val proxyTotal = proxyUplink + proxyDownlink
         val directTotal = directUplink + directDownlink
         val zeroSpeed = proxyTotal + directTotal == 0L
-        if (!zeroSpeed || !lastZeroSpeed) {
+
+        if (uiClientActive) {
+            val downBps = ((proxyDownlink + directDownlink) / sinceLastQueryInSeconds).toLong().coerceAtLeast(0L)
+            val upBps = ((proxyUplink + directUplink) / sinceLastQueryInSeconds).toLong().coerceAtLeast(0L)
+            getService()?.let { svc ->
+                MessageHelper.sendMsg2UI(
+                    svc,
+                    AppConfig.MSG_TRAFFIC_STATS,
+                    TrafficSnapshot(downBps, upBps, CoreServiceManager.sessionStartMs),
+                )
+            }
+        }
+
+        val notifSpeed = MmkvManager.decodeSettingsBool(AppConfig.PREF_SPEED_ENABLED) == true
+        if (notifSpeed && (!zeroSpeed || !lastZeroSpeed)) {
             val text = StringBuilder()
             appendSpeedString(
                 text, AppConfig.TAG_PROXY,

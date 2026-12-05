@@ -27,6 +27,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +51,10 @@ import com.v2ray.ang.R
 import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.ByeDpiMode
 import com.v2ray.ang.detour.QuickRules
+import com.v2ray.ang.detour.ProviderLinks
 import com.v2ray.ang.detour.SensitiveApps
+import com.v2ray.ang.detour.TrafficTelemetry
+import kotlinx.coroutines.delay
 import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.compose.LocalDetourColors
 import com.v2ray.ang.ui.main.MainAction
@@ -66,6 +71,9 @@ fun DetourConnectionPanel(
     isRunning: Boolean,
     selectedGuid: String?,
     statusText: String,
+    downBps: Long,
+    upBps: Long,
+    sessionStartMs: Long,
     hasServers: Boolean,
     onAction: (MainAction) -> Unit,
     onNavigate: (MainDestination) -> Unit,
@@ -249,6 +257,53 @@ fun DetourConnectionPanel(
                     if (!isStandaloneByeDpi && delayMillis > 0L) {
                         Spacer(Modifier.width(8.dp))
                         SignalPingBadge(delayMs = delayMillis)
+                    }
+                }
+
+                // Live Up/Down throughput + session duration bar when connected
+                if (isRunning) {
+                    var nowMs by remember(sessionStartMs) { mutableLongStateOf(System.currentTimeMillis()) }
+                    LaunchedEffect(isRunning, sessionStartMs) {
+                        while (isRunning) {
+                            nowMs = System.currentTimeMillis()
+                            delay(1000L)
+                        }
+                    }
+                    val elapsedMs = if (sessionStartMs > 0L) (nowMs - sessionStartMs).coerceAtLeast(0L) else 0L
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(colors.panelHeader)
+                            .border(1.dp, colors.line, RoundedCornerShape(4.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "↓ ${TrafficTelemetry.formatSpeedCompact(downBps)}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.success,
+                            )
+                            Text(
+                                text = "↑ ${TrafficTelemetry.formatSpeedCompact(upBps)}",
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.5.sp,
+                                color = colors.textSecondary,
+                            )
+                        }
+                        Text(
+                            text = TrafficTelemetry.formatDuration(elapsedMs),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            color = colors.label,
+                        )
                     }
                 }
 
@@ -499,6 +554,93 @@ fun DetourEmptyServersCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.detour_empty_open_byedpi))
+            }
+        }
+    }
+}
+/**
+ * Unobtrusive Graphite banner offering one-tap import when a VPN link or provider deep-link
+ * is present in the clipboard.
+ */
+@Composable
+fun DetourClipboardBanner(
+    candidate: ProviderLinks.ClipboardCandidate,
+    onImport: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalDetourColors.current
+    val shape = RoundedCornerShape(5.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .clip(shape)
+            .background(colors.panel)
+            .border(1.dp, colors.accent.copy(alpha = 0.5f), shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(
+                    if (candidate.kind == ProviderLinks.CandidateKind.SUBSCRIPTION_LINK) {
+                        R.string.detour_clip_sub_title
+                    } else {
+                        R.string.detour_clip_server_title
+                    }
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (candidate.count > 1) {
+                    "${candidate.preview} (+${candidate.count - 1})"
+                } else {
+                    candidate.preview
+                },
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.accent)
+                    .clickable(onClick = onImport)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.detour_clip_import),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onAccent,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .border(1.dp, colors.line, RoundedCornerShape(4.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "×",
+                    fontSize = 13.sp,
+                    color = colors.textSecondary,
+                )
             }
         }
     }

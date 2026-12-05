@@ -1,7 +1,17 @@
 package com.v2ray.ang.ui.main
 
 import com.v2ray.ang.ui.detour.DetourEmptyServersCard
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.v2ray.ang.detour.ProviderLinks
+import com.v2ray.ang.ui.detour.DetourClipboardBanner
 import com.v2ray.ang.ui.detour.DetourConnectionPanel
+import com.v2ray.ang.util.Utils
+import kotlinx.coroutines.delay
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +73,30 @@ fun MainScreen(
     var showDelInvalidConfirm by remember { mutableStateOf(false) }
     var showRemoveConfirm by rememberSaveable(stateSaver = ServerDeleteTarget.Saver) {
         mutableStateOf<ServerDeleteTarget?>(null)
+    }
+
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var clipboardTick by remember { mutableIntStateOf(0) }
+    var dismissedClipHash by rememberSaveable { mutableIntStateOf(0) }
+    var clipboardCandidate by remember { mutableStateOf<ProviderLinks.ClipboardCandidate?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                clipboardTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(clipboardTick) {
+        // Delay slightly so Android 12+ window focus is settled before reading clipboard.
+        delay(200L)
+        val clip = runCatching { Utils.getClipboard(context) }.getOrNull()
+        val found = ProviderLinks.detectClipboardCandidate(clip)
+        clipboardCandidate = if (found != null && found.fingerprint != dismissedClipHash) found else null
     }
 
     var shareTarget by remember { mutableStateOf<Triple<String, ProfileItem, Boolean>?>(null) }
@@ -208,10 +242,29 @@ fun MainScreen(
                     isRunning = isRunning,
                     selectedGuid = selectedGuid,
                     statusText = displayText,
+                    downBps = uiState.downBps,
+                    upBps = uiState.upBps,
+                    sessionStartMs = uiState.sessionStartMs,
                     hasServers = groups.isNotEmpty(),
                     onAction = onAction,
                     onNavigate = onNavigate,
                 )
+
+                val clipItem = clipboardCandidate
+                if (clipItem != null) {
+                    DetourClipboardBanner(
+                        candidate = clipItem,
+                        onImport = {
+                            dismissedClipHash = clipItem.fingerprint
+                            clipboardCandidate = null
+                            onAction(MainAction.ImportBatchConfig(clipItem.payload))
+                        },
+                        onDismiss = {
+                            dismissedClipHash = clipItem.fingerprint
+                            clipboardCandidate = null
+                        },
+                    )
+                }
 
                 if (groups.isEmpty()) {
                     DetourEmptyServersCard(

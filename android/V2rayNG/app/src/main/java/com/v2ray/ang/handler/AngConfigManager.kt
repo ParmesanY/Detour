@@ -182,18 +182,19 @@ object AngConfigManager {
      * @return A pair containing the number of configurations and subscriptions imported.
      */
     fun importBatchConfig(server: String?, subid: String, append: Boolean): Pair<Int, Int> {
+        val normalized = com.v2ray.ang.detour.ProviderLinks.normalizeImportText(server)
         return try {
-            var count = parseBatchConfig(Utils.decode(server), subid, append)
+            var count = parseBatchConfig(Utils.decode(normalized), subid, append)
             if (count <= 0) {
-                count = parseBatchConfig(server, subid, append)
+                count = parseBatchConfig(normalized, subid, append)
             }
             if (count <= 0) {
-                count = parseCustomConfigServer(server, subid, append)
+                count = parseCustomConfigServer(normalized, subid, append)
             }
 
-            var countSub = parseBatchSubscription(server)
+            var countSub = parseBatchSubscription(normalized)
             if (countSub <= 0) {
-                countSub = parseBatchSubscription(Utils.decode(server))
+                countSub = parseBatchSubscription(Utils.decode(normalized))
             }
             if (countSub > 0) {
                 updateConfigViaSubAll()

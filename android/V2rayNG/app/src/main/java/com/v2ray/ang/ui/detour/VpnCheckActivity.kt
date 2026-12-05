@@ -35,6 +35,7 @@ import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.detour.AutoFailover
+import com.v2ray.ang.detour.BackgroundGuard
 import com.v2ray.ang.detour.NetworkDiagnostics
 import com.v2ray.ang.detour.SensitiveApps
 import com.v2ray.ang.detour.VpnVisibilityCheck
@@ -59,6 +60,9 @@ class VpnCheckActivity : BaseComponentActivity() {
     private var snapshot by mutableStateOf<VpnVisibilityCheck.Snapshot?>(null)
     private var diagLoading by mutableStateOf(false)
     private var diagReport by mutableStateOf<NetworkDiagnostics.Report?>(null)
+    private var batteryExempt by mutableStateOf(true)
+    private var oemFamily by mutableStateOf(BackgroundGuard.OemFamily.STANDARD)
+    private var hasOemAutostart by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,6 +76,9 @@ class VpnCheckActivity : BaseComponentActivity() {
 
     private fun runCheck() {
         loading = true
+        oemFamily = BackgroundGuard.detectOem()
+        batteryExempt = BackgroundGuard.isIgnoringBatteryOptimizations(applicationContext)
+        hasOemAutostart = BackgroundGuard.oemAutostartIntent(applicationContext, oemFamily) != null
         lifecycleScope.launch {
             try {
                 snapshot = withContext(Dispatchers.IO) {
@@ -82,6 +89,27 @@ class VpnCheckActivity : BaseComponentActivity() {
             } finally {
                 loading = false
             }
+        }
+    }
+
+    private fun requestBatteryExemption() {
+        try {
+            startActivity(BackgroundGuard.requestIgnoreBatteryIntent(this))
+        } catch (_: Exception) {
+            try {
+                startActivity(BackgroundGuard.fallbackBatterySettingsIntent())
+            } catch (e: Exception) {
+                LogUtil.e(AppConfig.TAG, "Detour battery settings unavailable", e)
+            }
+        }
+    }
+
+    private fun openOemAutostart() {
+        val intent = BackgroundGuard.oemAutostartIntent(this, oemFamily) ?: return
+        try {
+            startActivity(intent)
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Detour OEM autostart unavailable", e)
         }
     }
 
@@ -108,6 +136,9 @@ class VpnCheckActivity : BaseComponentActivity() {
             snapshot = snapshot,
             diagLoading = diagLoading,
             diagReport = diagReport,
+            batteryExempt = batteryExempt,
+            oemFamily = oemFamily,
+            hasOemAutostart = hasOemAutostart,
             onBackClick = { finish() },
             onRefresh = { runCheck() },
             onRunDiagnostics = { runDiagnostics() },
@@ -128,6 +159,8 @@ class VpnCheckActivity : BaseComponentActivity() {
             onOpenDpiBypass = {
                 startActivity(Intent(this, DpiBypassActivity::class.java))
             },
+            onRequestBatteryExemption = { requestBatteryExemption() },
+            onOpenOemAutostart = { openOemAutostart() },
         )
     }
 }
@@ -138,6 +171,9 @@ private fun VpnCheckScreen(
     snapshot: VpnVisibilityCheck.Snapshot?,
     diagLoading: Boolean,
     diagReport: NetworkDiagnostics.Report?,
+    batteryExempt: Boolean,
+    oemFamily: BackgroundGuard.OemFamily,
+    hasOemAutostart: Boolean,
     onBackClick: () -> Unit,
     onRefresh: () -> Unit,
     onRunDiagnostics: () -> Unit,
@@ -145,6 +181,8 @@ private fun VpnCheckScreen(
     onAddKnownBanks: () -> Unit,
     onOpenPauseSettings: () -> Unit,
     onOpenDpiBypass: () -> Unit,
+    onRequestBatteryExemption: () -> Unit,
+    onOpenOemAutostart: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
 
@@ -317,6 +355,62 @@ private fun VpnCheckScreen(
                     }
                     OutlinedButton(onClick = onOpenPauseSettings, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.detour_check_open_pause))
+                    }
+                }
+            }
+
+            // Background stability / HyperOS & One UI Battery Guard section
+            AppDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.detour_bg_section_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            CheckRow(
+                level = if (batteryExempt) VpnVisibilityCheck.Level.OK else VpnVisibilityCheck.Level.WARN,
+                title = stringResource(R.string.detour_bg_battery_title),
+                detail = stringResource(
+                    if (batteryExempt) R.string.detour_bg_battery_ok
+                    else R.string.detour_bg_battery_warn
+                ),
+            )
+            val oemTipRes = when (oemFamily) {
+                BackgroundGuard.OemFamily.XIAOMI -> R.string.detour_bg_tip_xiaomi
+                BackgroundGuard.OemFamily.SAMSUNG -> R.string.detour_bg_tip_samsung
+                BackgroundGuard.OemFamily.HUAWEI_HONOR -> R.string.detour_bg_tip_huawei
+                BackgroundGuard.OemFamily.BBK_COLOROS -> R.string.detour_bg_tip_bbk
+                BackgroundGuard.OemFamily.STANDARD -> null
+            }
+            if (oemTipRes != null) {
+                ItemDivider()
+                CheckRow(
+                    level = VpnVisibilityCheck.Level.INFO,
+                    title = stringResource(R.string.detour_bg_oem_title),
+                    detail = stringResource(oemTipRes),
+                )
+            }
+            if (!batteryExempt || hasOemAutostart) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!batteryExempt) {
+                        Button(onClick = onRequestBatteryExemption, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.detour_bg_allow_button))
+                        }
+                    }
+                    if (hasOemAutostart) {
+                        OutlinedButton(onClick = onOpenOemAutostart, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.detour_bg_autostart_button))
+                        }
                     }
                 }
             }

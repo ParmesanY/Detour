@@ -91,11 +91,30 @@ class MainActivity : HelperBaseComponentActivity() {
             if (restartService) LauncherManager.restartService(this)
         }
 
+    companion object {
+        const val EXTRA_IMPORT_PAYLOAD = "detour_import_payload"
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         mainViewModel.onAction(MainAction.Initialize)
+        handleIncomingImportIntent(intent)
 
         checkAndRequestPermission(PermissionType.POST_NOTIFICATIONS) {}
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingImportIntent(intent)
+    }
+
+    private fun handleIncomingImportIntent(intent: Intent?) {
+        val payload = intent?.getStringExtra(EXTRA_IMPORT_PAYLOAD) ?: return
+        intent.removeExtra(EXTRA_IMPORT_PAYLOAD)
+        if (payload.isNotBlank()) {
+            mainViewModel.onAction(MainAction.ImportBatchConfig(payload))
+        }
     }
 
     @Composable

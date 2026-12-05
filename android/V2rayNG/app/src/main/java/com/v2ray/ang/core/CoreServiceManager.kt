@@ -19,6 +19,7 @@ import com.v2ray.ang.detour.ByeDpiConfig
 import com.v2ray.ang.detour.ByeDpiManager
 import com.v2ray.ang.detour.FailoverPicker
 import com.v2ray.ang.detour.QuickRules
+import com.v2ray.ang.detour.TrafficSnapshot
 import com.v2ray.ang.enums.EConfigType
 import com.v2ray.ang.dto.ConnectionTestResult
 import com.v2ray.ang.dto.OutboundTrafficStat
@@ -66,6 +67,9 @@ object CoreServiceManager {
 
     /** Tun descriptor the core was started with, null in the proxy only and root run modes. */
     private var currentVpnInterface: ParcelFileDescriptor? = null
+    @Volatile
+    var sessionStartMs: Long = 0L
+        private set
 
     var serviceControl: SoftReference<ServiceControl>? = null
         set(value) {
@@ -224,7 +228,9 @@ object CoreServiceManager {
         }
 
         if (!isReload) {
+            sessionStartMs = System.currentTimeMillis()
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_STATE_START_SUCCESS, "")
+            MessageHelper.sendMsg2UI(service, AppConfig.MSG_TRAFFIC_STATS, TrafficSnapshot(0L, 0L, sessionStartMs))
         }
         NotificationManager.startSpeedNotification()
         LogUtil.i(AppConfig.TAG, "StartCore-Manager: Core started successfully")
@@ -280,6 +286,8 @@ object CoreServiceManager {
         networkMonitor?.unregister()
         networkMonitor = null
         currentVpnInterface = null
+        sessionStartMs = 0L
+        NotificationManager.setUiClientActive(false)
 
         if (isRunning()) {
             CoroutineScope(Dispatchers.IO).launch {
@@ -554,14 +562,17 @@ object CoreServiceManager {
             when (intent?.getIntExtra("key", 0)) {
                 AppConfig.MSG_REGISTER_CLIENT -> {
                     if (isRunning()) {
-                        MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_RUNNING, "")
+                        val svc = serviceControl.getService()
+                        MessageHelper.sendMsg2UI(svc, AppConfig.MSG_STATE_RUNNING, "")
+                        MessageHelper.sendMsg2UI(svc, AppConfig.MSG_TRAFFIC_STATS, TrafficSnapshot(0L, 0L, sessionStartMs))
+                        NotificationManager.setUiClientActive(true)
                     } else {
                         MessageHelper.sendMsg2UI(serviceControl.getService(), AppConfig.MSG_STATE_NOT_RUNNING, "")
                     }
                 }
 
                 AppConfig.MSG_UNREGISTER_CLIENT -> {
-                    // nothing to do
+                    NotificationManager.setUiClientActive(false)
                 }
 
                 AppConfig.MSG_STATE_START -> {

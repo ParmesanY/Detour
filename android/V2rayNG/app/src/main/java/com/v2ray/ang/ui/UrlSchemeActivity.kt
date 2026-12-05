@@ -4,87 +4,69 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.lifecycleScope
 import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
-import com.v2ray.ang.extension.toast
+import com.v2ray.ang.detour.ProviderLinks
 import com.v2ray.ang.extension.toastError
-import com.v2ray.ang.handler.AngConfigManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.main.MainActivity
 import com.v2ray.ang.util.LogUtil
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.net.URLDecoder
 
 class UrlSchemeActivity : BaseComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        var payload: String? = null
         try {
-            intent.apply {
-                if (action == Intent.ACTION_SEND) {
-                    if ("text/plain" == type) {
-                        intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
-                            parseUri(it, null)
-                        }
+            when (intent?.action) {
+                Intent.ACTION_SEND -> {
+                    if ("text/plain" == intent.type) {
+                        payload = intent.getStringExtra(Intent.EXTRA_TEXT)
+                            ?.let { ProviderLinks.normalizeImportText(it) }
                     }
-                } else if (action == Intent.ACTION_VIEW) {
-                    when (data?.host) {
-                        "install-config" -> {
-                            val uri: Uri? = intent.data
-                            val shareUrl = uri?.getQueryParameter("url").orEmpty()
-                            parseUri(shareUrl, uri?.fragment)
-                        }
+                }
 
-                        "install-sub" -> {
-                            val uri: Uri? = intent.data
-                            val shareUrl = uri?.getQueryParameter("url").orEmpty()
-                            parseUri(shareUrl, uri?.fragment)
+                Intent.ACTION_VIEW -> {
+                    val uri: Uri? = intent.data
+                    val raw = intent.dataString
+                    val extracted = ProviderLinks.extractImportPayload(raw)
+                    if (!extracted.isNullOrBlank()) {
+                        payload = extracted
+                    } else if (uri?.host == "install-config" || uri?.host == "install-sub") {
+                        val shareUrl = uri.getQueryParameter("url").orEmpty()
+                        if (shareUrl.isNotBlank()) {
+                            var decoded = try {
+                                URLDecoder.decode(shareUrl, "UTF-8")
+                            } catch (_: Exception) {
+                                shareUrl
+                            }
+                            val parsed = Uri.parse(decoded)
+                            if (parsed?.fragment.isNullOrEmpty() && !uri.fragment.isNullOrEmpty()) {
+                                decoded += "#${uri.fragment}"
+                            }
+                            payload = decoded
                         }
-
-                        else -> {
-                            toastError(R.string.toast_failure)
-                        }
+                    } else {
+                        toastError(R.string.toast_failure)
                     }
                 }
             }
 
-            startActivity(Intent(this, MainActivity::class.java))
+            val mainIntent = Intent(this, MainActivity::class.java).apply {
+                if (!payload.isNullOrBlank()) {
+                    putExtra(MainActivity.EXTRA_IMPORT_PAYLOAD, payload)
+                }
+            }
+            startActivity(mainIntent)
             finish()
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Error processing URL scheme", e)
+            finish()
         }
     }
 
     @Composable
     override fun ScreenContent() {
-    }
-
-    private fun parseUri(uriString: String?, fragment: String?) {
-        if (uriString.isNullOrEmpty()) {
-            return
-        }
-        LogUtil.i(AppConfig.TAG, uriString)
-
-        var decodedUrl = URLDecoder.decode(uriString, "UTF-8")
-        val uri = Uri.parse(decodedUrl)
-        if (uri != null) {
-            if (uri.fragment.isNullOrEmpty() && !fragment.isNullOrEmpty()) {
-                decodedUrl += "#${fragment}"
-            }
-            LogUtil.i(AppConfig.TAG, decodedUrl)
-            lifecycleScope.launch(Dispatchers.IO) {
-                val (count, countSub) = AngConfigManager.importBatchConfig(decodedUrl, "", false)
-                withContext(Dispatchers.Main) {
-                    if (count + countSub > 0) {
-                        toast(R.string.import_subscription_success)
-                    } else {
-                        toast(R.string.import_subscription_failure)
-                    }
-                }
-            }
-        }
     }
 }

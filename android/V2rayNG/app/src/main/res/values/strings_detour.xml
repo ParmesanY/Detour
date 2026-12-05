@@ -157,4 +157,18 @@
     <string name="detour_panel_connect">CONNECT</string>
     <string name="detour_panel_disconnect">DISCONNECT</string>
     <string name="detour_panel_no_server">No server selected</string>
+    <string name="detour_clip_sub_title">Subscription link in clipboard</string>
+    <string name="detour_clip_server_title">VPN server in clipboard</string>
+    <string name="detour_clip_import">IMPORT</string>
+    <string name="detour_bg_section_title">Background Stability</string>
+    <string name="detour_bg_battery_title">Battery optimization</string>
+    <string name="detour_bg_battery_ok">Unrestricted — Android will keep Detour alive in the background.</string>
+    <string name="detour_bg_battery_warn">Restricted — Android may kill the VPN when the screen turns off.</string>
+    <string name="detour_bg_allow_button">Allow background running</string>
+    <string name="detour_bg_oem_title">Manufacturer tips</string>
+    <string name="detour_bg_autostart_button">Open Autostart settings</string>
+    <string name="detour_bg_tip_xiaomi">Xiaomi / HyperOS: enable Autostart, set Battery Saver to "No restrictions", and lock Detour in Recent apps.</string>
+    <string name="detour_bg_tip_samsung">Samsung One UI: set Battery to "Unrestricted" and add Detour to "Never auto sleeping apps" in Device Care.</string>
+    <string name="detour_bg_tip_huawei">Huawei / Honor: in App Launch disable "Manage automatically" for Detour and allow Auto-launch + Run in background.</string>
+    <string name="detour_bg_tip_bbk">OPPO / Realme / OnePlus / Vivo: enable Allow background activity and Auto-launch, and lock Detour in Recents.</string>
 </resources>

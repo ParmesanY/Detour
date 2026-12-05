@@ -44,6 +44,8 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Detour: request Doze / battery optimization exemption for stable background VPN -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:name=".AngApplication"
@@ -216,6 +218,18 @@
                 <data android:scheme="v2rayng" />
                 <data android:host="install-config" />
                 <data android:host="install-sub" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="happ" />
+                <data android:scheme="v2raytun" />
+                <data android:scheme="incy" />
+                <data android:scheme="sub" />
+                <data android:scheme="hiddify" />
+                <data android:scheme="streisand" />
+                <data android:scheme="sing-box" />
             </intent-filter>
         </activity>
         <activity
