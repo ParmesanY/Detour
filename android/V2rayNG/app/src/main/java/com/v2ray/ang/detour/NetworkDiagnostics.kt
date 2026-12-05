@@ -51,6 +51,14 @@ object NetworkDiagnostics {
         return Verdict.OPEN
     }
 
+    /** Fast direct-ISP whitelist check (~2-4s): true when ya.ru responds directly but Cloudflare does not. */
+    fun isRuWhitelistLikely(): Boolean {
+        val ru = probeHttpDirect("https://ya.ru")
+        if (!ru.reachable) return false
+        val foreign = probeHttpDirect("https://www.cloudflare.com/cdn-cgi/trace")
+        return !foreign.reachable
+    }
+
     /** Executes all probes sequentially on the calling thread (call from Dispatchers.IO). */
     fun run(): Report {
         val ru = probeHttpDirect("https://ya.ru")

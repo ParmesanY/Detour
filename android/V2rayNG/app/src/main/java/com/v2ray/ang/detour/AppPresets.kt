@@ -16,9 +16,11 @@ object AppPresets {
 
     val BANKS: Set<String> = setOf(
         "ru.sberbankmobile",                          // СберБанк Онлайн
+        "ru.sberbank.investor",                       // СберИнвестор
         "com.idamob.tinkoff.android",                 // Т-Банк
         "ru.vtb24.mobilebanking.android",             // ВТБ Онлайн
         "ru.alfabank.mobile.android",                 // Альфа-Банк
+        "ru.alfadirect.app",                          // Альфа-Инвестиции
         "ru.gazprombank.android.mobilebank.app",      // Газпромбанк
         "ru.raiffeisen.rmobile",                      // Райффайзен
         "ru.rosbank.android",                         // Росбанк
@@ -43,6 +45,8 @@ object AppPresets {
         "ru.gosuslugi.auto",                          // Госуслуги Авто
         "ru.gosuslugi.goskey",                        // Госключ
         "ru.gosuslugi.dom",                           // Госуслуги Дом
+        "ru.gosuslugi.school",                        // Госуслуги Моя школа
+        "ru.gosuslugi.culture",                       // Госуслуги Культура
         "ru.fns.lkfl",                                // Налоги ФЛ
         "com.gnivts.selfemployed",                    // Мой налог
         "ru.mos.app",                                 // Моя Москва
@@ -57,7 +61,9 @@ object AppPresets {
         "ru.yandex.taxi",                             // Яндекс Go
         "ru.foodfox.client",                          // Яндекс Еда
         "com.avito.android",                          // Авито
-        "com.cdek.app",                               // СДЭК
+        "com.logistic.sdek",                          // СДЭК
+        "com.cdek.app",                               // СДЭК (старый ID)
+        "ru.dodopizza.app",                           // Додо Пицца
         "ru.samokat.android",                         // Самокат
         "ru.instamart",                               // Купер (СберМаркет)
         "ru.tander.magnit",                           // Магнит
@@ -68,11 +74,17 @@ object AppPresets {
 
     val RU_SERVICES: Set<String> = setOf(
         "com.vkontakte.android",                      // VK
+        "ru.vk.store",                                // RuStore
         "ru.ok.android",                              // Одноклассники
         "ru.dublgis.dgismobile",                      // 2ГИС
         "ru.yandex.yandexmaps",                       // Яндекс Карты
         "ru.yandex.yandexnavi",                       // Яндекс Навигатор
         "ru.yandex.music",                            // Яндекс Музыка
+        "ru.yandex.disk",                             // Яндекс Диск
+        "ru.yandex.mail",                             // Яндекс Почта
+        "ru.yandex.rasp",                             // Яндекс Расписания
+        "ru.yandex.telemost",                         // Яндекс Телемост
+        "ru.yandex.translate",                        // Яндекс Переводчик
         "ru.kinopoisk",                               // Кинопоиск
         "ru.rutube.app",                              // Rutube
         "ru.more.play",                               // Wink / More

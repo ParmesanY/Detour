@@ -2,7 +2,7 @@
 
 VPN-клиент и обход DPI для России на базе ядра [Xray](https://github.com/XTLS/Xray-core) (VLESS/Reality/XHTTP, Trojan, VMess, Shadowsocks, Hysteria2, WireGuard) и встроенного [ByeDPI](https://github.com/hufrea/byedpi) без root. Живёт в одном репозитории с [Detour для Windows/Linux/macOS](../README.md).
 
-> Версия **0.6.8**. Сборки APK публикуются в [Releases](../../releases) (теги `android-v*` и `android-nightly`). Большинству телефонов нужен файл `arm64-v8a`.
+> Версия **0.6.9**. Сборки APK публикуются в [Releases](../../releases) (теги `android-v*` и `android-nightly`). Большинству телефонов нужен файл `arm64-v8a`.
 
 ## Возможности
 

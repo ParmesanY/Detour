@@ -21,6 +21,8 @@ import java.util.Locale
 object SubscriptionInfoParser {
     private const val BASE64_PREFIX = "base64:"
     private const val MAX_TITLE_LENGTH = 100
+    private const val MAX_ANNOUNCE_LENGTH = 280
+    private const val MAX_UPDATE_INTERVAL_HOURS = 720
     private const val MAX_URL_LENGTH = 2048
 
     /** Values at or above this are epoch milliseconds, not seconds (year 5138 in seconds). */
@@ -39,14 +41,24 @@ object SubscriptionInfoParser {
         profileTitle: String?,
         supportUrl: String?,
         webPageUrl: String?,
+        updateInterval: String? = null,
+        announce: String? = null,
+        announceUrl: String? = null,
         decodeBase64: (String) -> String = Utils::decode,
     ): SubscriptionUsageInfo? {
         val fields = parseUserInfoFields(userInfo)
-        val title = decodeTitle(profileTitle, decodeBase64)
+        val title = decodeTextHeader(profileTitle, MAX_TITLE_LENGTH, decodeBase64)
         val support = sanitizeLink(supportUrl)
         val webPage = sanitizeLink(webPageUrl)
+        val intervalHours = parseUpdateIntervalHours(updateInterval)
+        val announceText = decodeTextHeader(announce, MAX_ANNOUNCE_LENGTH, decodeBase64)
+        val announceLink = sanitizeLink(announceUrl)
 
-        if (fields == null && title == null && support == null && webPage == null) return null
+        if (fields == null && title == null && support == null && webPage == null &&
+            intervalHours == 0 && announceText == null
+        ) {
+            return null
+        }
 
         return SubscriptionUsageInfo(
             upload = fields?.get("upload") ?: 0,
@@ -56,6 +68,9 @@ object SubscriptionInfoParser {
             title = title,
             supportUrl = support,
             webPageUrl = webPage,
+            updateIntervalHours = intervalHours,
+            announce = announceText,
+            announceUrl = announceLink,
         )
     }
 
@@ -104,7 +119,16 @@ object SubscriptionInfoParser {
     private fun normalizeExpire(value: Long): Long =
         if (value >= MILLIS_THRESHOLD) value / 1000 else value
 
-    private fun decodeTitle(raw: String?, decodeBase64: (String) -> String): String? {
+    private fun parseUpdateIntervalHours(raw: String?): Int {
+        val hours = raw?.trim()?.toIntOrNull() ?: return 0
+        return if (hours in 1..MAX_UPDATE_INTERVAL_HOURS) hours else 0
+    }
+
+    private fun decodeTextHeader(
+        raw: String?,
+        maxLength: Int,
+        decodeBase64: (String) -> String,
+    ): String? {
         val value = raw?.trim().orEmpty()
         if (value.isEmpty()) return null
         val decoded = when {
@@ -116,6 +140,6 @@ object SubscriptionInfoParser {
 
             else -> value
         }
-        return decoded.trim().take(MAX_TITLE_LENGTH).ifEmpty { null }
+        return decoded.trim().take(maxLength).ifEmpty { null }
     }
 }

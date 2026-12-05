@@ -645,3 +645,77 @@ fun DetourClipboardBanner(
         }
     }
 }
+
+@Composable
+fun DetourUpdateBanner(
+    latestVersion: String,
+    onOpenUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalDetourColors.current
+    val shape = RoundedCornerShape(5.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.background)
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(colors.panel)
+            .border(1.dp, colors.line, shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.detour_update_banner_title, latestVersion),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(R.string.detour_update_banner_subtitle),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.accent)
+                    .clickable(onClick = onOpenUpdate)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.detour_update_banner_action),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onAccent,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .border(1.dp, colors.line, RoundedCornerShape(4.dp))
+                    .clickable(onClick = onDismiss)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "×",
+                    fontSize = 13.sp,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}

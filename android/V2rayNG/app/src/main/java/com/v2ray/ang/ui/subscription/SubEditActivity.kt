@@ -78,15 +78,18 @@ class SubEditActivity : BaseComponentActivity() {
 
     private fun saveServer(subItem: SubscriptionItem): Boolean {
         val rawUrl = subItem.url.trim()
-        val unwrappedUrl = if (rawUrl.isNotEmpty()) {
-            com.v2ray.ang.detour.ProviderLinks.extractImportPayload(rawUrl) ?: rawUrl
+        val extracted = if (rawUrl.isNotEmpty()) {
+            com.v2ray.ang.detour.ProviderLinks.extractImportEntry(rawUrl)
         } else {
-            ""
+            null
         }
+        val unwrappedUrl = extracted?.payload ?: rawUrl
         subItem.url = unwrappedUrl
         if (subItem.remarks.isBlank() && unwrappedUrl.isNotEmpty()) {
             val host = runCatching { java.net.URI(Utils.fixIllegalUrl(unwrappedUrl)).host }.getOrNull()
-            subItem.remarks = host?.takeIf { it.isNotBlank() } ?: "import sub"
+            subItem.remarks = extracted?.name?.takeIf { it.isNotBlank() }
+                ?: host?.takeIf { it.isNotBlank() }
+                ?: "import sub"
         }
         if (TextUtils.isEmpty(subItem.remarks)) {
             return false

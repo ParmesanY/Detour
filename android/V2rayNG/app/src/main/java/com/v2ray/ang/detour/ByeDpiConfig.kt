@@ -121,6 +121,12 @@ object ByeDpiConfig {
         "domain:vimeo.com",
         "domain:medium.com",
         "domain:rutracker.org",
+        "domain:telegram.org",
+        "domain:t.me",
+        "domain:telegram.me",
+        "domain:telegram.dog",
+        "domain:web.telegram.org",
+        "domain:cdn.telegram.org",
     )
 
     /** Flags taking a separate value that must never be overridden by user args. */

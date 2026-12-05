@@ -1,6 +1,7 @@
 package com.v2ray.ang.ui.main
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,6 +54,8 @@ internal data class SubscriptionInfoUiModel(
     val expired: Boolean,
     val supportUrl: String?,
     val webPageUrl: String?,
+    val announce: String? = null,
+    val announceUrl: String? = null,
 ) {
     val trafficLow: Boolean get() = trafficFraction != null && trafficFraction >= TRAFFIC_WARNING_FRACTION
 
@@ -76,6 +79,8 @@ internal fun buildSubscriptionInfoUiModel(
         expired = expireMillis != null && expireMillis <= nowMillis,
         supportUrl = info.supportUrl,
         webPageUrl = info.webPageUrl,
+        announce = info.announce,
+        announceUrl = info.announceUrl,
     )
 }
 
@@ -156,6 +161,30 @@ internal fun SubscriptionInfoCard(
                             .clearAndSetSemantics {},
                         color = if (model.trafficLow) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    )
+                }
+            }
+
+            model.announce?.let { notice ->
+                Spacer(Modifier.height(6.dp))
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 8.dp)
+                        .let { base ->
+                            val url = model.announceUrl
+                            if (url != null) base.clickable { onOpenLink(url) } else base
+                        },
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                ) {
+                    Text(
+                        text = notice,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

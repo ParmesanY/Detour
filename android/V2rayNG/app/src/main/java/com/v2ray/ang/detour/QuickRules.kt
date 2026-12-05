@@ -39,6 +39,60 @@ object QuickRules {
 
     private const val PREF_SERVICE_OVERRIDES = "detour_quick_service_rules"
     private const val PREF_CUSTOM_RULES = "detour_quick_custom_rules"
+    const val PREF_ADBLOCK_ENABLED = "detour_adblock_enabled"
+
+    /** Curated pure ad & tracker domains (zero geosite.dat dependency so Xray always starts cleanly). */
+    val ADBLOCK_DOMAINS: List<String> = listOf(
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "adservice.google.com",
+        "pagead2.googlesyndication.com",
+        "google-analytics.com",
+        "ads.youtube.com",
+        "an.yandex.ru",
+        "ads.adfox.ru",
+        "adfox.yandex.ru",
+        "ad.mail.ru",
+        "r.mradx.net",
+        "ads.vk.com",
+        "unityads.unity3d.com",
+        "applovin.com",
+        "applvn.com",
+        "vungle.com",
+        "ironsrc.com",
+        "inmobi.com",
+        "chartboost.com",
+        "adjust.com",
+        "appsflyer.com",
+        "taboola.com",
+        "outbrain.com",
+        "criteo.com",
+        "criteo.net",
+        "adnxs.com",
+        "pubmatic.com",
+        "rubiconproject.com",
+        "openx.net",
+        "casalemedia.com",
+        "amazon-adsystem.com",
+        "ads.tiktok.com",
+        "analytics.tiktok.com",
+        "ads.twitter.com",
+        "ads-api.twitter.com",
+        "ads.pinterest.com",
+        "ads.reddit.com",
+        "events.redditmedia.com",
+        "scorecardresearch.com",
+        "quantserve.com",
+        "hotjar.com",
+    )
+
+    fun isAdBlockEnabled(): Boolean =
+        MmkvManager.decodeSettingsBool(PREF_ADBLOCK_ENABLED, false)
+
+    fun setAdBlockEnabled(enabled: Boolean) {
+        MmkvManager.encodeSettings(PREF_ADBLOCK_ENABLED, enabled)
+    }
 
     const val SVC_YOUTUBE = "youtube"
     const val SVC_DISCORD = "discord"
@@ -196,6 +250,7 @@ object QuickRules {
         overrides: Map<String, SiteAction> = serviceOverrides(),
         custom: List<CustomSiteRule> = customRules(),
         byeDpiAvailable: Boolean = false,
+        adBlockEnabled: Boolean = isAdBlockEnabled(),
     ): List<V2rayConfig.RoutingBean.RulesBean> {
         val result = mutableListOf<V2rayConfig.RoutingBean.RulesBean>()
 
@@ -235,6 +290,15 @@ object QuickRules {
             }
         }
         appendGrouped(servicePairs)
+
+        if (adBlockEnabled) {
+            result.add(
+                V2rayConfig.RoutingBean.RulesBean(
+                    domain = ArrayList(ADBLOCK_DOMAINS.map { "domain:$it" }),
+                    outboundTag = AppConfig.TAG_BLOCKED,
+                )
+            )
+        }
         return result
     }
 
@@ -245,8 +309,9 @@ object QuickRules {
     fun toDnsDomainRules(
         overrides: Map<String, SiteAction> = serviceOverrides(),
         custom: List<CustomSiteRule> = customRules(),
+        adBlockEnabled: Boolean = isAdBlockEnabled(),
     ): List<CoreConfigContext.RoutingDomainRule> {
-        return toXrayRules(overrides, custom, byeDpiAvailable = true).mapNotNull { rule ->
+        return toXrayRules(overrides, custom, byeDpiAvailable = true, adBlockEnabled = adBlockEnabled).mapNotNull { rule ->
             val domains = rule.domain?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val normalizedTag = when (rule.outboundTag) {
                 AppConfig.TAG_DIRECT -> AppConfig.TAG_DIRECT

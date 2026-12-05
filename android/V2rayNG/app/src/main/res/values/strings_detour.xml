@@ -184,4 +184,17 @@
     <string name="detour_tile_add_success">Detour tile added to Quick Settings</string>
     <string name="detour_tile_add_already">Detour tile is already in Quick Settings</string>
     <string name="detour_tile_add_manual_hint">Pull down Quick Settings → Edit → drag the Detour tile</string>
+    <string name="detour_adblock_title">Ad &amp; tracker blocker</string>
+    <string name="detour_adblock_summary">Blocks major mobile ad networks and trackers inside the tunnel</string>
+    <string name="detour_alwayson_title">Always-On VPN</string>
+    <string name="detour_alwayson_on">Active — Android will automatically reconnect Detour if the service stops.</string>
+    <string name="detour_alwayson_lockdown">Active with Kill Switch ("Block connections without VPN"). Bank auto-pause is disabled in this mode.</string>
+    <string name="detour_alwayson_off">Off — you can enable Always-On VPN in Android settings for stronger protection.</string>
+    <string name="detour_alwayson_open_btn">Open Always-On VPN settings</string>
+    <string name="detour_diag_whitelist_servers_title">Whitelist-ready servers</string>
+    <string name="detour_diag_whitelist_servers_found">Found %1$d compatible server(s) (XHTTP / RU-SNI Reality) in this subscription. Auto-failover will prioritize them.</string>
+    <string name="detour_diag_whitelist_servers_none">No XHTTP / RU-SNI servers found in this subscription. Add a whitelist-compatible server or CDN relay.</string>
+    <string name="detour_update_banner_title">Detour %1$s available</string>
+    <string name="detour_update_banner_subtitle">New Android build on GitHub Releases</string>
+    <string name="detour_update_banner_action">Update</string>
 </resources>

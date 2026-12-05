@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import com.v2ray.ang.handler.MmkvManager
 
 /**
  * Checks Android Doze / battery optimization status and provides safe OEM-specific shortcuts
@@ -52,6 +53,24 @@ object BackgroundGuard {
         return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
             data = Uri.parse("package:${context.packageName}")
         }
+    }
+
+    private const val PREF_VPN_ALWAYS_ON = "detour_vpn_always_on"
+    private const val PREF_VPN_LOCKDOWN = "detour_vpn_lockdown"
+
+    fun recordAlwaysOnState(alwaysOn: Boolean, lockdown: Boolean) {
+        MmkvManager.encodeSettings(PREF_VPN_ALWAYS_ON, alwaysOn)
+        MmkvManager.encodeSettings(PREF_VPN_LOCKDOWN, lockdown)
+    }
+
+    fun isAlwaysOnRecorded(): Boolean =
+        MmkvManager.decodeSettingsBool(PREF_VPN_ALWAYS_ON, false)
+
+    fun isLockdownRecorded(): Boolean =
+        MmkvManager.decodeSettingsBool(PREF_VPN_LOCKDOWN, false)
+
+    fun vpnSettingsIntent(): Intent {
+        return Intent(Settings.ACTION_VPN_SETTINGS)
     }
 
     fun fallbackBatterySettingsIntent(): Intent {

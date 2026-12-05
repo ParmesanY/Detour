@@ -20,9 +20,45 @@ object FailoverPicker {
         val sameHost: Boolean = false,
         val transportPrior: Double = 0.52,
         val isUdp: Boolean = false,
+        val whitelistFriendly: Boolean = false,
     )
 
     private val CODE_TAG = Regex("""(?:^|[\s\[(|_-])([A-Z]{2})(?:$|[\s\])|_-])""")
+
+    private val RU_WHITELIST_KEYWORDS = listOf(
+        "yandex", "ya.ru", "vk.com", "vk.ru", "gosuslugi", "sber", "ozon",
+        "wildberries", "wb.ru", "max.ru", "avito", "tbank", "tinkoff",
+        "mail.ru", "dzen", "rutube", "kinopoisk", "2gis", "mts.ru",
+        "megafon", "beeline", "tele2", "alfabank", "vtb.ru", "nalog.gov.ru",
+    )
+
+    /**
+     * Heuristic: returns true when a server uses an RU-whitelist SNI/host (`.ru`/`.su`/`.xn--p1ai`
+     * or known Russian portal) or XHTTP/SplitHTTP transport commonly deployed behind whitelist relays.
+     */
+    fun isWhitelistFriendly(
+        server: String?,
+        host: String?,
+        sni: String?,
+        network: String?,
+        security: String?,
+    ): Boolean {
+        val net = network?.lowercase().orEmpty()
+        val sec = security?.lowercase().orEmpty()
+        if (net == "xhttp" || net == "splithttp") return true
+
+        val names = listOfNotNull(sni, host, server)
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+        if (names.any { n ->
+                n.endsWith(".ru") || n.endsWith(".su") || n.endsWith(".xn--p1ai") ||
+                    RU_WHITELIST_KEYWORDS.any { kw -> n.contains(kw) }
+            }
+        ) {
+            return true
+        }
+        return sec == "reality" && (net == "grpc" || net == "ws")
+    }
 
     fun isUdp(configType: EConfigType): Boolean =
         configType == EConfigType.HYSTERIA2 ||
@@ -85,12 +121,14 @@ object FailoverPicker {
         recentlyTried: Set<String>,
         currentCountry: String? = null,
         preferUdp: Boolean = false,
+        preferWhitelist: Boolean = false,
     ): String? {
         return candidates
             .asSequence()
             .filter { it.guid != currentGuid && it.guid !in recentlyTried }
             .sortedWith(
                 compareBy<Candidate>(
+                    { if (preferWhitelist) (if (it.whitelistFriendly) 0 else 1) else 0 },
                     { if (it.sameHost) 0 else 1 },
                     { if (currentCountry != null && it.country == currentCountry) 0 else 1 },
                     { if (preferUdp && it.isUdp) 0 else 1 },

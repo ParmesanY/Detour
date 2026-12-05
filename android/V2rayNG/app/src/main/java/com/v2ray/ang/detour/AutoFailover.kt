@@ -194,9 +194,17 @@ class AutoFailover(
                 sameHost = currentHost != null && currentHost.equals(profile.server, ignoreCase = true),
                 transportPrior = FailoverPicker.transportPrior(profile.configType, profile.network, profile.security),
                 isUdp = FailoverPicker.isUdp(profile.configType),
+                whitelistFriendly = FailoverPicker.isWhitelistFriendly(
+                    server = profile.server,
+                    host = profile.host,
+                    sni = profile.sni,
+                    network = profile.network,
+                    security = profile.security,
+                ),
             )
         }
 
+        val preferWhitelist = NetworkDiagnostics.isRuWhitelistLikely()
         val preferUdp = frozenEpisode && !currentIsUdp && (now - lastUdpFailureAt > WINDOW_MS)
         val nextGuid = FailoverPicker.pickNext(
             candidates = candidates,
@@ -204,6 +212,7 @@ class AutoFailover(
             recentlyTried = tried.keys,
             currentCountry = currentCountry,
             preferUdp = preferUdp,
+            preferWhitelist = preferWhitelist,
         )
         if (nextGuid == null) {
             LogUtil.w(AppConfig.TAG, "Detour failover: no other server available in subscription")

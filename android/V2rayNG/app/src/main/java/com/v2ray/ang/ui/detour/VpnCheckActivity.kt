@@ -36,9 +36,11 @@ import com.v2ray.ang.AppConfig
 import com.v2ray.ang.R
 import com.v2ray.ang.detour.AutoFailover
 import com.v2ray.ang.detour.BackgroundGuard
+import com.v2ray.ang.detour.FailoverPicker
 import com.v2ray.ang.detour.NetworkDiagnostics
 import com.v2ray.ang.detour.SensitiveApps
 import com.v2ray.ang.detour.VpnVisibilityCheck
+import com.v2ray.ang.handler.MmkvManager
 import com.v2ray.ang.ui.base.BaseComponentActivity
 import com.v2ray.ang.ui.compose.AppDivider
 import com.v2ray.ang.ui.compose.AppTopBar
@@ -63,6 +65,9 @@ class VpnCheckActivity : BaseComponentActivity() {
     private var batteryExempt by mutableStateOf(true)
     private var oemFamily by mutableStateOf(BackgroundGuard.OemFamily.STANDARD)
     private var hasOemAutostart by mutableStateOf(false)
+    private var alwaysOnActive by mutableStateOf(false)
+    private var lockdownActive by mutableStateOf(false)
+    private var whitelistServerCount by mutableStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,6 +84,9 @@ class VpnCheckActivity : BaseComponentActivity() {
         oemFamily = BackgroundGuard.detectOem()
         batteryExempt = BackgroundGuard.isIgnoringBatteryOptimizations(applicationContext)
         hasOemAutostart = BackgroundGuard.oemAutostartIntent(applicationContext, oemFamily) != null
+        alwaysOnActive = BackgroundGuard.isAlwaysOnRecorded()
+        lockdownActive = BackgroundGuard.isLockdownRecorded()
+        whitelistServerCount = countWhitelistFriendlyServers()
         lifecycleScope.launch {
             try {
                 snapshot = withContext(Dispatchers.IO) {
@@ -113,6 +121,26 @@ class VpnCheckActivity : BaseComponentActivity() {
         }
     }
 
+    private fun openVpnSettings() {
+        try {
+            startActivity(BackgroundGuard.vpnSettingsIntent())
+        } catch (e: Exception) {
+            LogUtil.e(AppConfig.TAG, "Detour VPN settings unavailable", e)
+        }
+    }
+
+    private fun countWhitelistFriendlyServers(): Int {
+        return try {
+            val subId = MmkvManager.getSelectedSubscriptionId()
+            MmkvManager.decodeServerList(subId).count { guid ->
+                val p = MmkvManager.decodeServerConfig(guid) ?: return@count false
+                FailoverPicker.isWhitelistFriendly(p.server, p.host, p.sni, p.network, p.security)
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     private fun runDiagnostics() {
         if (diagLoading) return
         diagLoading = true
@@ -139,6 +167,9 @@ class VpnCheckActivity : BaseComponentActivity() {
             batteryExempt = batteryExempt,
             oemFamily = oemFamily,
             hasOemAutostart = hasOemAutostart,
+            alwaysOnActive = alwaysOnActive,
+            lockdownActive = lockdownActive,
+            whitelistServerCount = whitelistServerCount,
             onBackClick = { finish() },
             onRefresh = { runCheck() },
             onRunDiagnostics = { runDiagnostics() },
@@ -161,6 +192,7 @@ class VpnCheckActivity : BaseComponentActivity() {
             },
             onRequestBatteryExemption = { requestBatteryExemption() },
             onOpenOemAutostart = { openOemAutostart() },
+            onOpenVpnSettings = { openVpnSettings() },
         )
     }
 }
@@ -174,6 +206,9 @@ private fun VpnCheckScreen(
     batteryExempt: Boolean,
     oemFamily: BackgroundGuard.OemFamily,
     hasOemAutostart: Boolean,
+    alwaysOnActive: Boolean,
+    lockdownActive: Boolean,
+    whitelistServerCount: Int,
     onBackClick: () -> Unit,
     onRefresh: () -> Unit,
     onRunDiagnostics: () -> Unit,
@@ -183,6 +218,7 @@ private fun VpnCheckScreen(
     onOpenDpiBypass: () -> Unit,
     onRequestBatteryExemption: () -> Unit,
     onOpenOemAutostart: () -> Unit,
+    onOpenVpnSettings: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
 
@@ -395,23 +431,35 @@ private fun VpnCheckScreen(
                     detail = stringResource(oemTipRes),
                 )
             }
-            if (!batteryExempt || hasOemAutostart) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (!batteryExempt) {
-                        Button(onClick = onRequestBatteryExemption, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.detour_bg_allow_button))
-                        }
+            ItemDivider()
+            val (alwaysOnLevel, alwaysOnDetail) = when {
+                lockdownActive -> VpnVisibilityCheck.Level.INFO to stringResource(R.string.detour_alwayson_lockdown)
+                alwaysOnActive -> VpnVisibilityCheck.Level.OK to stringResource(R.string.detour_alwayson_on)
+                else -> VpnVisibilityCheck.Level.INFO to stringResource(R.string.detour_alwayson_off)
+            }
+            CheckRow(
+                level = alwaysOnLevel,
+                title = stringResource(R.string.detour_alwayson_title),
+                detail = alwaysOnDetail,
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!batteryExempt) {
+                    Button(onClick = onRequestBatteryExemption, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.detour_bg_allow_button))
                     }
-                    if (hasOemAutostart) {
-                        OutlinedButton(onClick = onOpenOemAutostart, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.detour_bg_autostart_button))
-                        }
+                }
+                if (hasOemAutostart) {
+                    OutlinedButton(onClick = onOpenOemAutostart, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.detour_bg_autostart_button))
                     }
+                }
+                OutlinedButton(onClick = onOpenVpnSettings, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.detour_alwayson_open_btn))
                 }
             }
 
@@ -473,6 +521,18 @@ private fun VpnCheckScreen(
                 DiagProbeRow(stringResource(R.string.detour_diag_probe_warp), diagReport.warpMasqueTcp)
                 ItemDivider()
 
+                if (verdict == NetworkDiagnostics.Verdict.RU_WHITELIST_ONLY) {
+                    CheckRow(
+                        level = if (whitelistServerCount > 0) VpnVisibilityCheck.Level.OK else VpnVisibilityCheck.Level.WARN,
+                        title = stringResource(R.string.detour_diag_whitelist_servers_title),
+                        detail = if (whitelistServerCount > 0) {
+                            stringResource(R.string.detour_diag_whitelist_servers_found, whitelistServerCount)
+                        } else {
+                            stringResource(R.string.detour_diag_whitelist_servers_none)
+                        },
+                    )
+                    ItemDivider()
+                }
                 if (verdict == NetworkDiagnostics.Verdict.DPI_RESTRICTED || verdict == NetworkDiagnostics.Verdict.RU_WHITELIST_ONLY) {
                     Column(
                         modifier = Modifier

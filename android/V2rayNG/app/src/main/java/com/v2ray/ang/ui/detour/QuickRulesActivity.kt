@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -56,6 +57,7 @@ class QuickRulesActivity : BaseComponentActivity() {
     private var domainInput by mutableStateOf("")
     private var newRuleAction by mutableStateOf(SiteAction.VPN)
     private var byeDpiAvailable by mutableStateOf(false)
+    private var adBlockEnabled by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +68,13 @@ class QuickRulesActivity : BaseComponentActivity() {
     private fun reloadState() {
         overrides = QuickRules.serviceOverrides()
         customRules = QuickRules.customRules()
+        adBlockEnabled = QuickRules.isAdBlockEnabled()
+    }
+
+    private fun toggleAdBlock(enabled: Boolean) {
+        QuickRules.setAdBlockEnabled(enabled)
+        adBlockEnabled = enabled
+        SettingsChangeManager.makeRestartService()
     }
 
     private fun setServiceAction(serviceId: String, action: SiteAction) {
@@ -125,6 +134,33 @@ class QuickRulesActivity : BaseComponentActivity() {
                         modifier = Modifier.padding(14.dp),
                     )
                 }
+
+                // NetShield-style Ad & Tracker Blocker switch
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.detour_adblock_title),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = stringResource(R.string.detour_adblock_summary),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = adBlockEnabled,
+                        onCheckedChange = { toggleAdBlock(it) },
+                    )
+                }
+                AppDivider()
+                Spacer(Modifier.height(6.dp))
 
                 // Add custom site card
                 Text(

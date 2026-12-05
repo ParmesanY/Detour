@@ -210,8 +210,15 @@ object AngConfigManager {
             if (count <= 0) {
                 count = parseCustomConfigServer(normalized, subid, append)
             }
+            if (count <= 0) {
+                count = parseStructuredSubscription(normalized, subid, append)
+            }
 
-            var targetSubIds = parseBatchSubscriptionIds(normalized)
+            // Parse subscription IDs from original `server` first so `incy://crypt1/` names are preserved
+            var targetSubIds = parseBatchSubscriptionIds(server)
+            if (targetSubIds.isEmpty()) {
+                targetSubIds = parseBatchSubscriptionIds(normalized)
+            }
             if (targetSubIds.isEmpty()) {
                 targetSubIds = parseBatchSubscriptionIds(decodeBase64Flexible(normalized))
             }
@@ -253,9 +260,10 @@ object AngConfigManager {
                 .filter { it.isNotEmpty() }
                 .distinct()
                 .forEach { rawLine ->
-                    val candidate = com.v2ray.ang.detour.ProviderLinks.extractImportPayload(rawLine) ?: rawLine
+                    val entry = com.v2ray.ang.detour.ProviderLinks.extractImportEntry(rawLine)
+                    val candidate = entry?.payload ?: rawLine
                     if (Utils.isValidSubUrl(candidate)) {
-                        importOrGetSubscriptionId(candidate)?.let { ids.add(it) }
+                        importOrGetSubscriptionId(candidate, entry?.name)?.let { ids.add(it) }
                     }
                 }
             return ids.toList()
@@ -533,6 +541,9 @@ object AngConfigManager {
                     profileTitle = headers["Profile-Title"],
                     supportUrl = headers["Support-Url"],
                     webPageUrl = headers["Profile-Web-Page-Url"],
+                    updateInterval = headers["Profile-Update-Interval"],
+                    announce = headers["Announce"],
+                    announceUrl = headers["Announce-Url"],
                 )
             }
 
@@ -574,8 +585,10 @@ object AngConfigManager {
                     ""
                 }
             }
-            // Fallback for panels requiring Happ/INCY-style device headers (x-hwid, x-device-os, ...)
-            if (configText.isEmpty() && requestHeaders.isNullOrBlank()) {
+            var count = if (configText.isNotEmpty()) parseConfigViaSub(configText, it.guid, false) else 0
+
+            // Fallback for panels requiring Happ/INCY-style device headers (empty body OR HTML landing page)
+            if (count <= 0 && requestHeaders.isNullOrBlank()) {
                 val deviceHeadersJson = JsonUtil.toJson(
                     mapOf(
                         "x-hwid" to getOrCreateInstallHwid(),
@@ -584,7 +597,7 @@ object AngConfigManager {
                         "x-device-model" to android.os.Build.MODEL.orEmpty(),
                     )
                 )
-                configText = try {
+                val fallbackText = try {
                     HttpUtil.getUrlContentWithUserAgent(
                         UrlContentRequest(
                             url = url,
@@ -597,12 +610,14 @@ object AngConfigManager {
                     LogUtil.e(AppConfig.TAG, "Update subscription: device-header fallback failed", e)
                     ""
                 }
+                if (fallbackText.isNotEmpty()) {
+                    configText = fallbackText
+                    count = parseConfigViaSub(configText, it.guid, false)
+                }
             }
             if (configText.isEmpty()) {
                 return SubscriptionUpdateResult(failureCount = 1)
             }
-
-            val count = parseConfigViaSub(configText, it.guid, false)
             if (count > 0) {
                 it.subscription.lastUpdated = System.currentTimeMillis()
                 // Replaced on every successful update so the box disappears if the panel stops sending the headers.
@@ -673,29 +688,69 @@ object AngConfigManager {
      * @return The number of configurations parsed.
      */
     private fun parseConfigViaSub(server: String?, subid: String, append: Boolean): Int {
-        var count = parseBatchConfig(decodeBase64Flexible(server), subid, append)
+        val decoded = decodeBase64Flexible(server)
+        var count = parseBatchConfig(decoded, subid, append)
         if (count <= 0) {
             count = parseBatchConfig(server, subid, append)
         }
         if (count <= 0) {
             count = parseCustomConfigServer(server, subid, append)
         }
+        if (count <= 0 && decoded.isNotEmpty()) {
+            count = parseStructuredSubscription(decoded, subid, append)
+        }
+        if (count <= 0) {
+            count = parseStructuredSubscription(server, subid, append)
+        }
         return count
+    }
+
+    /**
+     * Parses Clash/Mihomo YAML (`proxies:`) or sing-box JSON (`outbounds:`) subscription payloads.
+     */
+    private fun parseStructuredSubscription(server: String?, subid: String, append: Boolean): Int {
+        if (server.isNullOrBlank()) return 0
+        val subItem = MmkvManager.decodeSubscription(subid)
+        val parsed = SubscriptionFormatParser.parse(server)
+        if (parsed.isEmpty()) return 0
+
+        val filterRegex = subItem?.filter?.takeIf { it.isNotBlank() }?.let {
+            runCatching { Regex(it) }.getOrNull()
+        }
+        val filtered = parsed.mapNotNull { config ->
+            if (filterRegex != null && config.remarks.isNotBlank() && !filterRegex.containsMatchIn(config.remarks)) {
+                return@mapNotNull null
+            }
+            config.subscriptionId = subid
+            config.description = generateDescription(config)
+            ParsedProfile(config)
+        }.reversed()
+
+        if (filtered.isNotEmpty()) {
+            commitProfiles(filtered, subid, append)
+        }
+        return filtered.size
     }
 
     /**
      * Imports a URL as a subscription (or returns the existing subscription ID if already present).
      */
-    private fun importOrGetSubscriptionId(url: String): String? {
+    private fun importOrGetSubscriptionId(url: String, preferredName: String? = null): String? {
         val normalizedUrl = url.trim()
         val subscriptions = MmkvManager.decodeSubscriptions()
-        subscriptions.firstOrNull { it.subscription.url.trim() == normalizedUrl }?.let {
-            return it.guid
+        subscriptions.firstOrNull { it.subscription.url.trim() == normalizedUrl }?.let { existing ->
+            if (!preferredName.isNullOrBlank() && existing.subscription.remarks == "import sub") {
+                existing.subscription.remarks = preferredName.trim()
+                MmkvManager.encodeSubscription(existing.guid, existing.subscription)
+            }
+            return existing.guid
         }
         val uri = runCatching { URI(Utils.fixIllegalUrl(normalizedUrl)) }.getOrNull() ?: return null
         val subItem = SubscriptionItem()
         val frag = uri.fragment?.let { Utils.decodeURIComponent(it) }?.trim()
-        subItem.remarks = frag?.takeIf { it.isNotEmpty() } ?: "import sub"
+        subItem.remarks = preferredName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: frag?.takeIf { it.isNotEmpty() }
+            ?: "import sub"
         subItem.url = normalizedUrl
         val newId = Utils.getUuid()
         MmkvManager.encodeSubscription(newId, subItem)

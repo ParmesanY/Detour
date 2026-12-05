@@ -8,8 +8,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.v2ray.ang.detour.ProviderLinks
+import com.v2ray.ang.handler.UpdateCheckerManager
 import com.v2ray.ang.ui.detour.DetourClipboardBanner
 import com.v2ray.ang.ui.detour.DetourConnectionPanel
+import com.v2ray.ang.ui.detour.DetourUpdateBanner
 import com.v2ray.ang.util.Utils
 import kotlinx.coroutines.delay
 
@@ -80,6 +82,15 @@ fun MainScreen(
     var clipboardTick by remember { mutableIntStateOf(0) }
     var dismissedClipHash by rememberSaveable { mutableIntStateOf(0) }
     var clipboardCandidate by remember { mutableStateOf<ProviderLinks.ClipboardCandidate?>(null) }
+    var availableUpdateVersion by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        delay(2_500L)
+        val update = UpdateCheckerManager.checkForUpdateQuietly()
+        if (update != null && update.hasUpdate) {
+            availableUpdateVersion = update.latestVersion
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -249,6 +260,21 @@ fun MainScreen(
                     onAction = onAction,
                     onNavigate = onNavigate,
                 )
+
+                val updVer = availableUpdateVersion
+                if (updVer != null) {
+                    DetourUpdateBanner(
+                        latestVersion = updVer,
+                        onOpenUpdate = {
+                            availableUpdateVersion = null
+                            onNavigate(MainDestination.CheckUpdate)
+                        },
+                        onDismiss = {
+                            UpdateCheckerManager.dismissUpdateBanner(updVer)
+                            availableUpdateVersion = null
+                        },
+                    )
+                }
 
                 val clipItem = clipboardCandidate
                 if (clipItem != null) {

@@ -184,4 +184,17 @@
     <string name="detour_tile_add_success">Плитка Detour добавлена в шторку</string>
     <string name="detour_tile_add_already">Плитка Detour уже есть в шторке</string>
     <string name="detour_tile_add_manual_hint">Откройте шторку → Изменить → перетащите плитку Detour</string>
+    <string name="detour_adblock_title">Блокировка рекламы и трекеров</string>
+    <string name="detour_adblock_summary">Блокирует основные рекламные сети и трекеры внутри туннеля</string>
+    <string name="detour_alwayson_title">Постоянный VPN (Always-On)</string>
+    <string name="detour_alwayson_on">Включён — Android сам перезапустит Detour при обрыве службы.</string>
+    <string name="detour_alwayson_lockdown">Включён с Kill Switch («Блокировать без VPN»). Автопауза для банков в этом режиме отключена.</string>
+    <string name="detour_alwayson_off">Выключен — можно включить в системных настройках VPN для защиты от выгрузки.</string>
+    <string name="detour_alwayson_open_btn">Настройки Always-On VPN</string>
+    <string name="detour_diag_whitelist_servers_title">Серверы для белых списков</string>
+    <string name="detour_diag_whitelist_servers_found">Найдено %1$d совместимых серверов (XHTTP / RU-SNI Reality) в подписке. Автопереключение даст им приоритет.</string>
+    <string name="detour_diag_whitelist_servers_none">В подписке нет серверов с XHTTP или российским SNI. Добавьте сервер с поддержкой белых списков / CDN.</string>
+    <string name="detour_update_banner_title">Доступен Detour %1$s</string>
+    <string name="detour_update_banner_subtitle">Новая сборка Android в GitHub Releases</string>
+    <string name="detour_update_banner_action">Обновить</string>
 </resources>

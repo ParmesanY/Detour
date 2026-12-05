@@ -17,6 +17,7 @@ import com.v2ray.ang.BuildConfig
 import com.v2ray.ang.contracts.ServiceControl
 import com.v2ray.ang.contracts.Tun2SocksControl
 import com.v2ray.ang.core.CoreServiceManager
+import com.v2ray.ang.detour.BackgroundGuard
 import com.v2ray.ang.detour.ForegroundAppWatcher
 import com.v2ray.ang.detour.QuickTileHelper
 import com.v2ray.ang.detour.SensitiveApps
@@ -326,8 +327,9 @@ class CoreVpnService : VpnService(), ServiceControl {
      * @param builder The VPN Builder to configure
      */
     private fun configurePlatformFeatures(builder: Builder) {
-        // Android Q (API 29) and above: Configure metering and HTTP proxy
+        // Android Q (API 29) and above: record Always-On / Lockdown state and configure metering/HTTP proxy
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            BackgroundGuard.recordAlwaysOnState(isAlwaysOn, isLockdownEnabled)
             builder.setMetered(false)
             if (MmkvManager.decodeSettingsBool(AppConfig.PREF_APPEND_HTTP_PROXY)) {
                 builder.setHttpProxy(ProxyInfo.buildDirectProxy(LOOPBACK, SettingsManager.getHttpPort()))
@@ -348,7 +350,13 @@ class CoreVpnService : VpnService(), ServiceControl {
     private fun configurePerAppProxy(builder: Builder) {
         val selfPackageName = BuildConfig.APPLICATION_ID
         // Detour: sensitive apps (banks, public services) never go through the tunnel.
-        val sensitiveApps = SensitiveApps.excludedFromTunnel()
+        // Also exclude Android Auto when LAN bypass is enabled so local head-unit projection works.
+        val lanBypassExcluded = if (SettingsManager.routingRulesetsBypassLan()) {
+            setOf("com.google.android.projection.gearhead")
+        } else {
+            emptySet()
+        }
+        val sensitiveApps = SensitiveApps.excludedFromTunnel() + lanBypassExcluded
         val disallowSelfAndSensitive = {
             builder.addDisallowedApplication(selfPackageName)
             sensitiveApps.forEach {

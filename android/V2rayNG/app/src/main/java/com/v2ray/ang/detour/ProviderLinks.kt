@@ -15,6 +15,11 @@ object ProviderLinks {
         SERVER_CONFIG,
     }
 
+    data class ExtractedLink(
+        val payload: String,
+        val name: String? = null,
+    )
+
     data class ClipboardCandidate(
         val kind: CandidateKind,
         val preview: String,
@@ -53,24 +58,34 @@ object ProviderLinks {
     )
 
     /**
-     * Extracts the underlying subscription URL or server URI from a provider deep-link,
-     * or returns null if [raw] is not a supported deep-link.
+     * Extracts the underlying subscription URL/URI and optional display name from a provider
+     * deep-link (including encrypted `incy://crypt1/...` links), or returns null if unsupported.
      */
-    fun extractImportPayload(raw: String?): String? {
+    fun extractImportEntry(raw: String?): ExtractedLink? {
         val s = raw?.trim()
         if (s.isNullOrEmpty()) return null
+
+        // Handle encrypted incy://crypt1/<base64url> links
+        if (IncyLinkDecoder.isCrypt1Link(s)) {
+            val decoded = IncyLinkDecoder.decode(s) ?: return null
+            return if (isHttpOrServerUri(decoded.url)) {
+                ExtractedLink(payload = decoded.url, name = decoded.name)
+            } else {
+                null
+            }
+        }
 
         // Handle sub://<url-or-base64>
         if (s.startsWith("sub://", ignoreCase = true)) {
             val rest = s.substring(6).trim()
             if (rest.isEmpty()) return null
-            if (isHttpOrServerUri(rest)) return rest
+            if (isHttpOrServerUri(rest)) return ExtractedLink(rest)
             val decoded = decodeBase64Utf8(rest)?.trim()
             if (!decoded.isNullOrEmpty() && isHttpOrServerUri(decoded)) {
-                return decoded
+                return ExtractedLink(decoded)
             }
             val urlDecoded = safeUrlDecode(rest).trim()
-            return urlDecoded.takeIf { isHttpOrServerUri(it) }
+            return urlDecoded.takeIf { isHttpOrServerUri(it) }?.let { ExtractedLink(it) }
         }
 
         for (prefix in DEEP_LINK_PREFIXES) {
@@ -78,18 +93,29 @@ object ProviderLinks {
             var rest = s.substring(prefix.length).trim()
             if (rest.isEmpty()) return null
 
-            // Strip trailing query params such as "&name=..." added by sing-box/clash/v2rayng links
+            // Extract optional trailing "&name=..." added by sing-box/clash/v2rayng links
+            var extractedName: String? = null
             val ampIdx = rest.indexOf("&name=", ignoreCase = true)
             if (ampIdx > 0) {
+                val rawName = rest.substring(ampIdx + 6).substringBefore('&').substringBefore('#')
+                extractedName = safeUrlDecode(rawName).trim().ifEmpty { null }
                 rest = rest.substring(0, ampIdx)
             }
             if (!isHttpOrServerUri(rest)) {
                 rest = safeUrlDecode(rest).trim()
             }
-            return rest.takeIf { isHttpOrServerUri(it) }
+            return rest.takeIf { isHttpOrServerUri(it) }?.let {
+                ExtractedLink(payload = it, name = extractedName)
+            }
         }
         return null
     }
+
+    /**
+     * Extracts the underlying subscription URL or server URI from a provider deep-link,
+     * or returns null if [raw] is not a supported deep-link.
+     */
+    fun extractImportPayload(raw: String?): String? = extractImportEntry(raw)?.payload
 
     /**
      * Rewrites any provider deep-link lines inside [raw] into their extracted URLs/URIs so
@@ -123,18 +149,20 @@ object ProviderLinks {
         val lines = trimmed.lines().map { it.trim() }.filter { it.isNotEmpty() }
         if (lines.isEmpty()) return null
 
-        // Check for provider deep-link(s) first
-        val deepLinks = lines.mapNotNull { extractImportPayload(it) }
-        if (deepLinks.isNotEmpty()) {
-            val first = deepLinks.first()
-            val schemeEnd = lines.first().indexOf("://").coerceAtLeast(0)
-            val schemeLabel = if (schemeEnd > 0) lines.first().substring(0, schemeEnd).lowercase() else "sub"
-            val hostPreview = extractHostPreview(first)
+        // Check for provider deep-link(s) first (keep raw line in payload when it carries a name, e.g. incy://crypt1/)
+        val deepEntries = lines.mapNotNull { line -> extractImportEntry(line)?.let { line to it } }
+        if (deepEntries.isNotEmpty()) {
+            val (firstRaw, firstEntry) = deepEntries.first()
+            val schemeEnd = firstRaw.indexOf("://").coerceAtLeast(0)
+            val schemeLabel = if (schemeEnd > 0) firstRaw.substring(0, schemeEnd).lowercase() else "sub"
+            val label = firstEntry.name?.take(36) ?: extractHostPreview(firstEntry.payload)
             return ClipboardCandidate(
                 kind = CandidateKind.SUBSCRIPTION_LINK,
-                preview = if (hostPreview.isNotEmpty()) "$schemeLabel · $hostPreview" else schemeLabel,
-                payload = deepLinks.joinToString("\n"),
-                count = deepLinks.size,
+                preview = if (label.isNotEmpty()) "$schemeLabel · $label" else schemeLabel,
+                payload = deepEntries.joinToString("\n") { (rawLine, entry) ->
+                    if (entry.name != null) rawLine else entry.payload
+                },
+                count = deepEntries.size,
                 fingerprint = trimmed.hashCode(),
             )
         }

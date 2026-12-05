@@ -87,6 +87,14 @@ class QSTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        if (isLocked) {
+            unlockAndRun { handleTileClick() }
+        } else {
+            handleTileClick()
+        }
+    }
+
+    private fun handleTileClick() {
         val now = SystemClock.elapsedRealtime()
         val isCoreRunning = CoreServiceManager.isRunning()
         val isPaused = CoreServiceManager.pausedAppLabel != null

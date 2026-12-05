@@ -22,6 +22,12 @@ data class SubscriptionUsageInfo(
     val supportUrl: String? = null,
     /** Validated `Profile-Web-Page-Url` header. */
     val webPageUrl: String? = null,
+    /** Provider-suggested auto-update interval in hours (`Profile-Update-Interval` header); 0 if unset. */
+    val updateIntervalHours: Int = 0,
+    /** Decoded `Announce` banner header sent by Happ/Hiddify/Remnawave panels. */
+    val announce: String? = null,
+    /** Optional link opened when tapping the `Announce` banner (`Announce-Url` header). */
+    val announceUrl: String? = null,
 ) {
     /** Bytes consumed so far (upload + download). */
     val used: Long get() = upload + download
