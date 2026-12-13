@@ -350,7 +350,7 @@ public class CoreManager
         while (!rootToken.IsCancellationRequested)
         {
             using var tcp = new TcpClient();
-            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(rootToken, attemptCts.Token);
             var linkedToken = linkedCts.Token;
             try

@@ -211,22 +211,60 @@ public class Stability072Tests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var sawPasswordMethod = false;
 
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
+
         var serverTask = Task.Run(async () =>
         {
-            using var client = await listener.AcceptTcpClientAsync();
-            using var stream = client.GetStream();
-            var header = new byte[2];
-            await stream.ReadExactlyAsync(header);
-            var methods = new byte[header[1]];
-            await stream.ReadExactlyAsync(methods);
-            sawPasswordMethod = methods.Contains((byte)0x02);
-            // Password-locked SOCKS5 server replies 0x02 when offered, else 0xFF
-            byte chosen = sawPasswordMethod ? (byte)0x02 : (byte)0xFF;
-            await stream.WriteAsync(new byte[] { 0x05, chosen });
+            while (!serverCts.IsCancellationRequested)
+            {
+                TcpClient client;
+                try
+                {
+                    client = await listener.AcceptTcpClientAsync(serverCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (SocketException)
+                {
+                    break;
+                }
+
+                try
+                {
+                    using (client)
+                    using (var stream = client.GetStream())
+                    {
+                        var header = new byte[2];
+                        await stream.ReadExactlyAsync(header, serverCts.Token);
+                        var methods = new byte[header[1]];
+                        await stream.ReadExactlyAsync(methods, serverCts.Token);
+                        var hasPassword = methods.Contains((byte)0x02);
+                        if (hasPassword)
+                        {
+                            sawPasswordMethod = true;
+                        }
+                        // Password-locked SOCKS5 server replies 0x02 when offered, else 0xFF
+                        byte chosen = hasPassword ? (byte)0x02 : (byte)0xFF;
+                        await stream.WriteAsync(new byte[] { 0x05, chosen }, serverCts.Token);
+                        await stream.FlushAsync(serverCts.Token);
+                    }
+                }
+                catch (IOException)
+                {
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+            }
         });
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
         var ready = await CoreManager.WaitForSocksPortAsync(port, cts.Token);
+        await serverCts.CancelAsync();
+        listener.Stop();
         await serverTask;
 
         await Assert.That(sawPasswordMethod).IsTrue();

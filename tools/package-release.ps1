@@ -141,7 +141,12 @@ if ($isWin) {
     $torAsset = "tor-expert-bundle-windows-x86_64-$($tor.tag).tar.gz"
     $torSha = $tor.sha256.$torAsset
     if (-not $torSha) { throw "cores.lock.json: no hash for tor/$torAsset" }
-    Fetch "$($tor.url)/$($tor.tag)/$torAsset" "$tmp\tor.tar.gz" 1000000 $torSha
+    try {
+        Fetch "$($tor.url)/$($tor.tag)/$torAsset" "$tmp\tor.tar.gz" 1000000 $torSha
+    } catch {
+        Write-Host "  primary Tor mirror failed ($($_.Exception.Message)), falling back to archive.torproject.org"
+        Fetch "https://archive.torproject.org/tor-package-archive/torbrowser/$($tor.tag)/$torAsset" "$tmp\tor.tar.gz" 1000000 $torSha
+    }
     $x = Join-Path $tmp 'tor-src'
     New-Item -ItemType Directory -Force $x | Out-Null
     tar -xzf "$tmp\tor.tar.gz" -C $x
