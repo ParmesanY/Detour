@@ -27,6 +27,10 @@ public sealed class NetworkResumeManager
     private string? _fingerprint;
     private DateTime _lastReconnect = DateTime.MinValue;
     private volatile bool _addressChanged;
+    private volatile bool _routeLost;
+
+    /// <summary>Called when the core reports a broken default interface or sustained route loss.</summary>
+    public void NotifyRouteLost() => _routeLost = true;
 
     /// <summary>Raised (any thread) when the core should be reloaded; true = the physical card changed.</summary>
     public event Action<bool>? ReconnectRequested;
@@ -71,15 +75,17 @@ public sealed class NetworkResumeManager
                 var gap = now - last;
                 var slept = IsSleepGap(Tick, gap);
                 last = now;
-                if (!slept && !_addressChanged)
+                var routeLost = _routeLost;
+                if (!slept && !_addressChanged && !routeLost)
                 {
                     continue;
                 }
+                _routeLost = false;
                 if (slept)
                 {
                     Logging.SaveLog($"{_tag}: woke up, the PC was asleep for about {(int)gap.TotalMinutes} min");
                 }
-                await HandleAsync(slept, token);
+                await HandleAsync(slept, routeLost, token);
                 last = DateTime.UtcNow;
             }
             catch (OperationCanceledException)
@@ -93,7 +99,7 @@ public sealed class NetworkResumeManager
         }
     }
 
-    private async Task HandleAsync(bool slept, CancellationToken token)
+    private async Task HandleAsync(bool slept, bool routeLost, CancellationToken token)
     {
         // Address changes come in bursts (DHCP, IPv6, adapters waking up): wait until they stop.
         do
@@ -104,7 +110,7 @@ public sealed class NetworkResumeManager
 
         var oldFingerprint = _fingerprint;
         var newFingerprint = Fingerprint();
-        if (!ShouldReconnect(slept, oldFingerprint, newFingerprint))
+        if (!ShouldReconnect(slept || routeLost, oldFingerprint, newFingerprint))
         {
             return;
         }
@@ -141,7 +147,8 @@ public sealed class NetworkResumeManager
         }
         _lastReconnect = DateTime.Now;
         var cardChanged = CardOf(oldFingerprint) != CardOf(newFingerprint);
-        Logging.SaveLog($"{_tag}: {(slept ? "after sleep" : "network changed")}, reconnecting{(cardChanged ? " (new network card)" : "")}");
+        var reason = slept ? "after sleep" : routeLost ? "route lost" : "network changed";
+        Logging.SaveLog($"{_tag}: {reason}, reconnecting{(cardChanged ? " (new network card)" : "")}");
         ReconnectRequested?.Invoke(cardChanged);
     }
 

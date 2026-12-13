@@ -10,6 +10,8 @@ public class ConnectionRulesManager
     public static ConnectionRulesManager Instance => _instance.Value;
 
     private const string _tag = "ConnectionRulesManager";
+    /// <summary>Synchronizes reads/mutations of Config.ConnectionRules across background watchers (ZapretWatchdog, SiteAutoFix).</summary>
+    public static readonly object RulesLock = new();
     private readonly SemaphoreSlim _syncLock = new(1, 1);
     private string? _lastVpnDesyncKey;
     private string? _lastFinalmaskNoticeServer;
@@ -19,7 +21,12 @@ public class ConnectionRulesManager
         // Paused for an anti-cheat: zapret sites go to ByeDPI (no driver) when it runs, else through the VPN.
         var paused = ZapretManager.Instance.PausedFor != null;
         var byeDpi = paused && ByeDpiManager.Instance.IsRunning;
-        var compiled = ConnectionRuleCompiler.Compile(config.ConnectionRules, config.ConnectionRulesOverride,
+        List<ConnectionRule>? rulesSnapshot;
+        lock (RulesLock)
+        {
+            rulesSnapshot = config.ConnectionRules?.ToList();
+        }
+        var compiled = ConnectionRuleCompiler.Compile(rulesSnapshot, config.ConnectionRulesOverride,
             IsZapretExpected(config) && (!paused || byeDpi),
             // tpws not running: zapret rules go direct, as with winws off.
             ZapretManager.UsesTpws && ZapretManager.Instance.IsRunning || byeDpi ? Global.ZapretOutboundRemarks

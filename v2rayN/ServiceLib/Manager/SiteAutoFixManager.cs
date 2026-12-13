@@ -19,12 +19,58 @@ public sealed class SiteAutoFixManager
     private const string _tag = "SiteAutoFix";
 
     public static readonly TimeSpan MinGap = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan PostReloadGrace = TimeSpan.FromSeconds(30);
     public const int MaxPerDay = 10;
+
+    private static readonly string[] IgnoredHostSuffixes =
+    [
+        "firefox-portal-detection.com",
+        "detectportal.firefox.com",
+        "connectivitycheck.gstatic.com",
+        "clients3.google.com",
+        "msftconnecttest.com",
+        "msftncsi.com",
+        "adtrafficquality.google",
+        "doubleclick.net",
+        "googlesyndication.com",
+        "googleadservices.com",
+        "google-analytics.com",
+        "googletagmanager.com",
+        "telemetry.mozilla.org",
+        "scorecardresearch.com",
+        "wns.windows.com",
+        "push.services.mozilla.com",
+    ];
+
+    public static bool IsIgnoredHost(string? host)
+    {
+        if (string.IsNullOrEmpty(host))
+        {
+            return false;
+        }
+        foreach (var suffix in IgnoredHostSuffixes)
+        {
+            if (host.Equals(suffix, StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private readonly Detector _detector = new();
     private readonly SemaphoreSlim _busy = new(1, 1);
     private readonly List<DateTime> _checks = [];
     private DateTime _lastCheck = DateTime.MinValue;
+    private DateTime _ignoreUntil = DateTime.MinValue;
+
+    /// <summary>Clears partial failures and pauses auto-fix briefly after a core reload.</summary>
+    public void NotifyCoreReloaded()
+    {
+        _ignoreUntil = DateTime.Now + PostReloadGrace;
+        _detector.Reset();
+    }
 
     /// <summary>Raised after Detour added a rule by itself: the rules page reloads if it has no unsaved edits.</summary>
     public event Action? RulesChanged;
@@ -37,7 +83,7 @@ public sealed class SiteAutoFixManager
     private void OnPolled(DateTime now, IReadOnlyList<ConnectionItem> connections)
     {
         var config = AppManager.Instance.Config;
-        if (config.AutoFixSites == false)
+        if (config.AutoFixSites == false || now < _ignoreUntil)
         {
             _detector.Reset();
             return;
@@ -84,12 +130,15 @@ public sealed class SiteAutoFixManager
             NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixSuggest, host, AppText.ModeName(current), AppText.ModeName(mode)));
             return;
         }
-        config.ConnectionRules ??= [];
-        if (config.ConnectionRules.Any(x => x.Target.Equals(host, StringComparison.OrdinalIgnoreCase)))
+        lock (ConnectionRulesManager.RulesLock)
         {
-            return;
+            config.ConnectionRules ??= [];
+            if (config.ConnectionRules.Any(x => x.Target.Equals(host, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+            config.ConnectionRules.Insert(0, new ConnectionRule { Target = host, Mode = mode });
         }
-        config.ConnectionRules.Insert(0, new ConnectionRule { Target = host, Mode = mode });
         await ConfigHandler.SaveConfig(config);
         Logging.SaveLog($"{_tag}: rule added: {host} {mode}");
         NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixApplied, host, AppText.ModeName(mode)));
@@ -150,7 +199,7 @@ public sealed class SiteAutoFixManager
             var seen = new HashSet<string>();
             foreach (var s in samples)
             {
-                if (s.Id.Length == 0 || s.Host is null || s.Blocked)
+                if (s.Id.Length == 0 || s.Host is null || s.Blocked || IsIgnoredHost(s.Host))
                 {
                     continue;
                 }

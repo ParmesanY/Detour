@@ -73,5 +73,35 @@ internal static class WindowsUtils
                 Logging.SaveLog(_tag, ex);
             }
         }
+
+        await CleanupStaleTunRoutes();
+    }
+
+    /// <summary>
+    /// Removes orphaned default or subnet routes pointing at sing-box's TUN gateway (172.18.0.2 / 172.18.0.0)
+    /// that can survive an abrupt shutdown or crash and blackhole traffic on next boot.
+    /// </summary>
+    public static async Task CleanupStaleTunRoutes()
+    {
+        var routeExe = @"C:\Windows\System32\route.exe";
+        if (!File.Exists(routeExe))
+        {
+            return;
+        }
+        string[] argsList =
+        [
+            "delete 0.0.0.0 mask 0.0.0.0 172.18.0.2",
+            "delete 172.18.0.0 mask 255.255.255.252",
+        ];
+        foreach (var args in argsList)
+        {
+            try
+            {
+                _ = await Utils.GetCliWrapOutput(routeExe, args);
+            }
+            catch
+            {
+            }
+        }
     }
 }

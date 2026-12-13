@@ -34,7 +34,19 @@ public partial class CoreConfigSingboxService
 
             if (context.IsTunEnabled)
             {
-                _coreConfig.route.auto_detect_interface = true;
+                var explicitBind = NetworkUtils.GetRealBindInterfaceName(_config.CoreBasicItem.BindInterface);
+                var defaultInterface = explicitBind.IsNotEmpty()
+                    ? explicitBind
+                    : (context.IsWindows ? NetworkUtils.GetDefaultPhysicalInterfaceName() : null);
+                if (defaultInterface.IsNotEmpty())
+                {
+                    _coreConfig.route.default_interface = defaultInterface;
+                    _coreConfig.route.auto_detect_interface = null;
+                }
+                else
+                {
+                    _coreConfig.route.auto_detect_interface = true;
+                }
 
                 var tunRules = JsonUtils.Deserialize<List<Rule4Sbox>>(EmbedUtils.GetEmbedText(Global.TunSingboxRulesFileName));
                 if (tunRules != null)

@@ -125,14 +125,15 @@ public sealed class AppManager
         {
             Logging.SaveLog("AppExitAsync Begin");
 
+            // Tear down TUN, system proxy, and kill switch FIRST: during Windows SessionEnding
+            // (reboot/shutdown) the OS can kill the process before slow DB/config writes finish,
+            // which otherwise leaves singbox_tun routes behind.
             await SysProxyHandler.UpdateSysProxy(_config, true);
-            AppEvents.AppExitRequested.Publish();
-            await Task.Delay(50); //Wait for AppExitRequested to be processed
-
-            await ConfigHandler.SaveConfig(_config);
-            await ProfileExManager.Instance.SaveTo();
-            await StatisticsManager.Instance.SaveTo();
             await CoreManager.Instance.CoreStop();
+            if (Utils.IsWindows() && _config?.TunModeItem?.EnableTun == true)
+            {
+                await WindowsUtils.CleanupStaleTunRoutes();
+            }
             // Windows kills helper processes through a job object; elsewhere stop them here.
             if (!Utils.IsWindows())
             {
@@ -141,6 +142,13 @@ public sealed class AppManager
             }
             // Never leave the user without internet after quitting.
             await KillSwitchManager.Instance.ReleaseAsync();
+
+            AppEvents.AppExitRequested.Publish();
+            await Task.Delay(50); //Wait for AppExitRequested to be processed
+
+            await ConfigHandler.SaveConfig(_config);
+            await ProfileExManager.Instance.SaveTo();
+            await StatisticsManager.Instance.SaveTo();
             StatisticsManager.Instance.Close();
 
             Logging.SaveLog("AppExitAsync End");

@@ -26,7 +26,7 @@ public static class BlockCheckManager
 {
     /// <summary>Services that answer, but refuse Russian addresses (a probe can't tell: data still flows).</summary>
     public static readonly IReadOnlySet<string> RefusesRussia =
-        new HashSet<string>(["openai", "claude", "spotify", "gemini", "notion", "figma"]);
+        new HashSet<string>(["openai", "claude", "spotify", "gemini", "antigravity", "notion", "figma"]);
 
     /// <summary>Presets that aren't single services (or have no web host to probe).</summary>
     private static readonly HashSet<string> _skipped = ["russia", "torrent", "minecraft", "blocked"];

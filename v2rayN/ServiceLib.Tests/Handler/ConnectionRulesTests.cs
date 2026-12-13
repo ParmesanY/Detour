@@ -198,6 +198,31 @@ public class ConnectionRuleCompilerTests
             await c.RoutingRules.Should().NotBeEmpty().Because(preset.Id);
         }
     }
+
+    [Test]
+    public async Task AntigravityAndGeminiPresets_CoverProcessesAndCoreDomains()
+    {
+        var ag = ConnectionPresets.Find("@antigravity");
+        await ag.Should().NotBeNull();
+        await ag!.RecommendedMode.Should().BeEqualTo(EConnectionMode.Vpn);
+        await ag.Processes.Should().Contain("Antigravity.exe");
+        await ag.Processes.Should().Contain("language_server.exe");
+        await ag.Domains.Should().Contain("antigravity.google");
+        await ag.Domains.Should().Contain("daily-cloudcode-pa.googleapis.com");
+        await ag.Domains.Should().Contain("aicode.googleapis.com");
+        await ag.Domains.Should().Contain("jetski-webchannel.googleapis.com");
+        await BlockCheckManager.RefusesRussia.Contains("antigravity").Should().BeTrue();
+
+        var agCompiled = ConnectionRuleCompiler.Compile([R("@antigravity", EConnectionMode.Vpn)]);
+        await agCompiled.RoutingRules.Any(r => r.Process?.Contains("language_server.exe") == true).Should().BeTrue();
+        await agCompiled.RoutingRules.Any(r => r.Domain?.Contains("domain:daily-cloudcode-pa.googleapis.com") == true).Should().BeTrue();
+
+        var gemini = ConnectionPresets.Find("@gemini");
+        await gemini.Should().NotBeNull();
+        await gemini!.Processes.Should().Contain("Gemini.exe");
+        await gemini.Domains.Should().Contain("gemini.gstatic.com");
+        await gemini.Domains.Should().Contain("geminiweb-pa.clients6.google.com");
+    }
 }
 
 public class ConnectionRulesOverrideAndProfileTests

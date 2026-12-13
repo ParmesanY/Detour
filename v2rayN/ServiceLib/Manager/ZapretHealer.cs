@@ -100,6 +100,14 @@ public static class ZapretHealer
         {
             return update + AppText.HealNothing;
         }
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            foreach (var r in (config.ConnectionRules ?? []).Where(r => r.Mode == EConnectionMode.ZapretThenVpn && r.FallbackActive))
+            {
+                r.FallbackSince = null;
+                r.FallbackCount = 0;
+            }
+        }
         var strategy = ZapretManager.DisplayStrategy(config.ZapretItem);
         var same = config.ZapretItem.Strategy.Equals(before.Strategy, StringComparison.OrdinalIgnoreCase)
                    && config.ZapretItem.Desync == before.Desync;

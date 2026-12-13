@@ -351,7 +351,6 @@ public partial class MainWindowViewModel : MyReactiveObject
             ProfilesViewModel.ReloadRequested.AsObservable(),
             StatusBarViewModel.ReloadRequested.AsObservable(),
             CheckUpdateViewModel.ReloadRequested.AsObservable(),
-            AppEvents.CoreReloadRequested.AsObservable(),
         };
 
         foreach (var reloadRequested in vmReloadRequestedList)
@@ -360,6 +359,11 @@ public partial class MainWindowViewModel : MyReactiveObject
                 .ObserveOn(RxSchedulers.MainThreadScheduler)
                 .SubscribeAsync(async _ => await Reload());
         }
+
+        // Background managers (Watchdog, SiteAutoFix, Zapret, WARP) can publish CoreReloadRequested in quick bursts;
+        // coalesce rapid signals within 350 ms into a single Reload so we don't tear down TUN back-to-back.
+        AppEvents.CoreReloadRequested.AsObservable()
+            .Subscribe(_ => ScheduleCoalescedReload());
 
         StatusBarViewModel.AddServerViaScanRequested
             .AsObservable()
@@ -949,6 +953,33 @@ public partial class MainWindowViewModel : MyReactiveObject
     private bool _hasNextReloadJob = false;
     private readonly SemaphoreSlim _reloadSemaphore = new(1, 1);
 
+    private readonly object _coalesceLock = new();
+    private CancellationTokenSource? _coalesceCts;
+    private static readonly TimeSpan CoreReloadCoalesceDelay = TimeSpan.FromMilliseconds(350);
+
+    private void ScheduleCoalescedReload()
+    {
+        CancellationToken token;
+        lock (_coalesceLock)
+        {
+            _coalesceCts?.Cancel();
+            _coalesceCts?.Dispose();
+            _coalesceCts = new CancellationTokenSource();
+            token = _coalesceCts.Token;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(CoreReloadCoalesceDelay, token);
+                RxSchedulers.MainThreadScheduler.Schedule(async () => await Reload());
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+    }
+
     public async Task Reload()
     {
         //If there are unfinished reload job, marked with next job.
@@ -1038,6 +1069,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         finally
         {
             FailoverManager.Instance.NotifyReloaded();
+            SiteAutoFixManager.Instance.NotifyCoreReloaded();
             Logging.SaveLog($"Reload: done in {reloadWatch.ElapsedMilliseconds} ms{(_hasNextReloadJob ? ", running the queued one" : "")}");
             SetReloadEnabled(true);
             _reloadSemaphore.Release();

@@ -4,6 +4,7 @@ public static class ConfigHandler
 {
     private static readonly string _configRes = Global.ConfigFileName;
     private static readonly string _tag = "ConfigHandler";
+    private static readonly SemaphoreSlim _saveLock = new(1, 1);
 
     #region ConfigHandler
 
@@ -264,26 +265,39 @@ public static class ConfigHandler
     /// <returns>0 if successful, -1 if failed</returns>
     public static async Task<int> SaveConfig(Config config)
     {
+        string? tempPath = null;
+        await _saveLock.WaitAsync();
         try
         {
-            //save temp file
             var resPath = Utils.GetConfigPath(_configRes);
-            var tempPath = $"{resPath}_temp";
+            tempPath = $"{resPath}.{Guid.NewGuid():N}.tmp";
 
-            var content = JsonUtils.Serialize(config, true, true);
+            string? content;
+            lock (ConnectionRulesManager.RulesLock)
+            {
+                content = JsonUtils.Serialize(config, true, true);
+            }
             if (content.IsNullOrEmpty())
             {
                 return -1;
             }
             await File.WriteAllTextAsync(tempPath, content);
 
-            //rename
             File.Move(tempPath, resPath, true);
+            tempPath = null;
         }
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
+            if (tempPath != null)
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
             return -1;
+        }
+        finally
+        {
+            _saveLock.Release();
         }
 
         return 0;

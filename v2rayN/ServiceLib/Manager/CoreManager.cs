@@ -1,4 +1,4 @@
-﻿namespace ServiceLib.Manager;
+namespace ServiceLib.Manager;
 
 /// <summary>
 /// Core process processing class
@@ -14,6 +14,11 @@ public class CoreManager
 
     private ProcessService? _processService;
     private ProcessService? _processPreService;
+    private readonly CoreRouteWatch _routeWatch = new();
+    private volatile HashSet<int> _ownServiceServerPorts = [];
+
+    /// <summary>Local SOCKS ports held by our own running core for custom rule servers.</summary>
+    public IReadOnlySet<int> OwnServiceServerPorts => _ownServiceServerPorts;
 
     /// <summary>
     /// A core was started and has exited without <see cref="CoreStop" /> being called
@@ -32,6 +37,11 @@ public class CoreManager
         _updateFunc = async (notify, msg) =>
         {
             CoreLog.Append(msg);
+            if (_routeWatch.Observe(DateTime.UtcNow, msg))
+            {
+                Logging.SaveLog($"{_tag}: core lost route/default interface, requesting recovery reconnect");
+                NetworkResumeManager.Instance.NotifyRouteLost();
+            }
             await updateFunc(notify, msg);
         };
 
@@ -142,8 +152,14 @@ public class CoreManager
             }
         }
 
+        _ownServiceServerPorts = [.. mainContext.CustomRuleServers.Keys];
         await CoreStart(mainContext);
-        await WaitForProxyPort(preContext);
+        var mainReady = await WaitForProxyPort(mainContext, preContext);
+        if (!mainReady && preContext?.IsTunEnabled == true && _processService is null or { HasExited: true })
+        {
+            Logging.SaveLog("LoadCore: main core exited before proxy port became ready; skipping TUN pre-core");
+            return;
+        }
         await CoreStartPreService(preContext);
 
         // Rules with a server list ("= A; B"): live switching through the sing-box selector.
@@ -228,6 +244,17 @@ public class CoreManager
                 _linuxSudo = false;
             }
 
+            _routeWatch.Reset();
+
+            // Stop the TUN pre-core before the main proxy core so active connections do not flood
+            // the stopped local SOCKS ports with "connection refused" during every reload or exit.
+            if (_processPreService != null)
+            {
+                await _processPreService.StopAsync();
+                _processPreService.Dispose();
+                _processPreService = null;
+            }
+
             if (_processService != null)
             {
                 await _processService.StopAsync();
@@ -235,12 +262,7 @@ public class CoreManager
                 _processService = null;
             }
 
-            if (_processPreService != null)
-            {
-                await _processPreService.StopAsync();
-                _processPreService.Dispose();
-                _processPreService = null;
-            }
+            _ownServiceServerPorts = [];
         }
         catch (Exception ex)
         {
@@ -290,29 +312,45 @@ public class CoreManager
         await _updateFunc?.Invoke(notify, msg);
     }
 
-    private static async Task WaitForProxyPort(CoreConfigContext? preContext)
+    /// <summary>SOCKS5 greeting offering both no-auth (0x00) and username/password (0x02) so password-locked inbounds accept the probe cleanly.</summary>
+    public static ReadOnlyMemory<byte> Socks5ProbeGreeting { get; } = new byte[] { 0x05, 0x02, 0x00, 0x02 };
+
+    private static async Task<bool> WaitForProxyPort(CoreConfigContext mainContext, CoreConfigContext? preContext)
     {
-        if (preContext is null)
+        if (preContext is null || !preContext.IsTunEnabled)
         {
-            return;
-        }
-        if (!preContext.IsTunEnabled)
-        {
-            return;
+            return true;
         }
 
         using var rootCts = new CancellationTokenSource(Global.LocalFetch);
         var rootToken = rootCts.Token;
 
-        var port = preContext.Node.Port;
-        // SOCKS5 client greeting: VER=5, NMETHODS=1, METHOD=0x00 (no auth)
-        ReadOnlyMemory<byte> greeting = new byte[] { 0x05, 0x01, 0x00 };
+        var mainPort = preContext.Node.Port;
+        var extraPorts = mainContext.CustomRuleServers.Keys
+            .Where(p => p > 0 && p != mainPort)
+            .Distinct()
+            .ToList();
+
+        var mainReady = await WaitForSocksPortAsync(mainPort, rootToken);
+        if (extraPorts.Count > 0 && !rootToken.IsCancellationRequested)
+        {
+            await Task.WhenAll(extraPorts.Select(p => WaitForSocksPortAsync(p, rootToken)));
+        }
+        return mainReady;
+    }
+
+    public static async Task<bool> WaitForSocksPortAsync(int port, CancellationToken rootToken)
+    {
+        if (port <= 0)
+        {
+            return true;
+        }
         var buf = new byte[2];
 
         while (!rootToken.IsCancellationRequested)
         {
             using var tcp = new TcpClient();
-            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+            using var attemptCts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(rootToken, attemptCts.Token);
             var linkedToken = linkedCts.Token;
             try
@@ -320,14 +358,14 @@ public class CoreManager
                 await tcp.ConnectAsync(Global.Loopback, port, linkedToken);
                 var stream = tcp.GetStream();
 
-                await stream.WriteAsync(greeting, linkedToken);
+                await stream.WriteAsync(Socks5ProbeGreeting, linkedToken);
 
                 var read = await stream.ReadAsync(buf.AsMemory(0, 2), linkedToken);
 
-                // Server selection: VER=5, METHOD=0x00 — proxy is fully ready
-                if (read == 2 && buf[0] == 0x05)
+                // Server selection: VER=5 and an acceptable auth method (not 0xFF) - proxy is ready.
+                if (read == 2 && buf[0] == 0x05 && buf[1] != 0xFF)
                 {
-                    return;
+                    return true;
                 }
             }
             catch (OperationCanceledException)
@@ -337,11 +375,10 @@ public class CoreManager
                     continue;
                 }
                 Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
-                return;
+                return false;
             }
             catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
             {
-                // Connection refused, proxy not ready yet, wait 50ms before retrying
                 try
                 {
                     await Task.Delay(50, rootToken);
@@ -349,16 +386,79 @@ public class CoreManager
                 catch (OperationCanceledException)
                 {
                     Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
-                    return;
+                    return false;
                 }
             }
             catch
             {
-                // Ignore other exceptions and continue
+                // Ignore transient handshake errors and retry until rootToken expires
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Watches core log lines for fatal route loss ("missing default interface" or bursts of "no route to internet")
+    /// and signals a throttled recovery reconnect. Pure logic for unit testing.
+    /// </summary>
+    public sealed class CoreRouteWatch
+    {
+        public static readonly TimeSpan BurstWindow = TimeSpan.FromSeconds(10);
+        public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(60);
+        public const int NoRouteThreshold = 5;
+
+        private readonly object _gate = new();
+        private readonly Queue<DateTime> _noRouteTimes = new();
+        private DateTime _lastTrigger = DateTime.MinValue;
+
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _noRouteTimes.Clear();
+            }
+        }
+
+        public bool Observe(DateTime nowUtc, string? line)
+        {
+            if (string.IsNullOrEmpty(line))
+            {
+                return false;
+            }
+            var missingInterface = line.Contains("missing default interface", StringComparison.OrdinalIgnoreCase);
+            var noRoute = !missingInterface && line.Contains("no route to internet", StringComparison.OrdinalIgnoreCase);
+            if (!missingInterface && !noRoute)
+            {
+                return false;
+            }
+
+            lock (_gate)
+            {
+                if (nowUtc - _lastTrigger < Cooldown)
+                {
+                    return false;
+                }
+                if (missingInterface)
+                {
+                    _noRouteTimes.Clear();
+                    _lastTrigger = nowUtc;
+                    return true;
+                }
+                _noRouteTimes.Enqueue(nowUtc);
+                while (_noRouteTimes.Count > 0 && nowUtc - _noRouteTimes.Peek() > BurstWindow)
+                {
+                    _noRouteTimes.Dequeue();
+                }
+                if (_noRouteTimes.Count >= NoRouteThreshold)
+                {
+                    _noRouteTimes.Clear();
+                    _lastTrigger = nowUtc;
+                    return true;
+                }
+                return false;
             }
         }
     }
-
     #endregion Private
 
     #region Process

@@ -321,39 +321,92 @@ public partial class ZapretManager
     ///     the strategies match on SNI, and a Reality key whose SNI is e.g. www.google.com would
     ///     get its handshake split/faked by winws and stop working.
     /// </summary>
+    /// <summary>
+    /// Collects all VPN server hosts/IPs that winws must never touch: every non-custom profile,
+    /// the active custom profile, and any custom profile assigned to an enabled connection rule ("ServiceServer").
+    /// </summary>
+    public static HashSet<string> CollectServerHosts(
+        IEnumerable<ProfileItem> profiles,
+        Config? config,
+        Func<string, string?>? readFile = null)
+    {
+        var hostSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var profileList = profiles.ToList();
+        var ruleServerNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        List<ConnectionRule> rulesSnapshot;
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            rulesSnapshot = config?.ConnectionRules?.Where(r => r.Enabled && r.Server.IsNotEmpty()).ToList() ?? [];
+        }
+        foreach (var rule in rulesSnapshot)
+        {
+            foreach (var name in ServiceServerResolver.SplitList(rule.Server))
+            {
+                if (!ConnectionRuleParser.IsAutoServer(name))
+                {
+                    ruleServerNames.Add(name);
+                }
+            }
+        }
+
+        readFile ??= static path =>
+        {
+            var cfgPath = File.Exists(path) ? path : Utils.GetConfigPath(path);
+            return File.Exists(cfgPath) ? File.ReadAllText(cfgPath) : null;
+        };
+
+        foreach (var p in profileList)
+        {
+            if (p.Address.IsNullOrEmpty())
+            {
+                continue;
+            }
+            if (p.ConfigType != EConfigType.Custom)
+            {
+                hostSet.Add(p.Address.Trim().Trim('[', ']'));
+                continue;
+            }
+
+            var isActiveMain = p.IndexId == config?.IndexId;
+            var isRuleServer = ruleServerNames.Count > 0
+                && !p.Remarks.IsNullOrEmpty()
+                && ruleServerNames.Any(n =>
+                    p.Remarks.Equals(n, StringComparison.OrdinalIgnoreCase)
+                    || p.Remarks.Contains(n, StringComparison.OrdinalIgnoreCase));
+            if (!isActiveMain && !isRuleServer)
+            {
+                continue;
+            }
+
+            var json = readFile(p.Address);
+            if (json.IsNullOrEmpty())
+            {
+                continue;
+            }
+            foreach (var (host, _) in CustomConfigFragment.AllServers(json))
+            {
+                hostSet.Add(host.Trim().Trim('[', ']'));
+            }
+            foreach (var domain in CustomConfigDomains.Extract(json))
+            {
+                hostSet.Add(domain.Trim().Trim('[', ']'));
+            }
+        }
+
+        return hostSet;
+    }
+
     public static async Task<List<string>> GetVpnServerIpsAsync()
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             var profiles = await AppManager.Instance.ProfileItems("") ?? [];
-            var hostSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var p in profiles)
-            {
-                if (p.Address.IsNullOrEmpty())
-                {
-                    continue;
-                }
-                if (p.ConfigType != EConfigType.Custom)
-                {
-                    hostSet.Add(p.Address.Trim().Trim('[', ']'));
-                }
-                else if (p.IndexId == AppManager.Instance.Config.IndexId)
-                {
-                    // Include balancer/proxy hosts of the active custom Xray JSON so winws ipset-all doesn't mangle them.
-                    var cfgPath = File.Exists(p.Address) ? p.Address : Utils.GetConfigPath(p.Address);
-                    if (File.Exists(cfgPath))
-                    {
-                        foreach (var (host, _) in CustomConfigFragment.AllServers(await File.ReadAllTextAsync(cfgPath)))
-                        {
-                            hostSet.Add(host.Trim().Trim('[', ']'));
-                        }
-                    }
-                }
-            }
-            var hosts = hostSet.ToList();
+            var hosts = CollectServerHosts(profiles, AppManager.Instance.Config).ToList();
+            var local = ZapretWatchdog.PhysicalIPv4Address();
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (host, _) =>
             {
                 if (IPAddress.TryParse(host, out var ip))
@@ -366,10 +419,15 @@ public partial class ZapretManager
                 }
                 try
                 {
-                    var addrs = await Dns.GetHostAddressesAsync(host, cts.Token);
+                    // Prefer DirectDns over the physical NIC so TUN FakeIP (198.18.0.0/15) or ISP stubs
+                    // don't leave ipset-vpn-server.txt nearly empty.
+                    var addrs = await DirectDns.ResolveAsync(host, local, cts.Token);
+                    if (addrs.Length == 0)
+                    {
+                        addrs = await Dns.GetHostAddressesAsync(host, cts.Token);
+                    }
                     lock (result)
                     {
-                        // skip TUN fake-ip answers (198.18.0.0/15), they are not the real server
                         foreach (var a in addrs.Where(a => !(a.AddressFamily == AddressFamily.InterNetwork
                             && a.GetAddressBytes() is [198, 18 or 19, ..])))
                         {
@@ -391,7 +449,6 @@ public partial class ZapretManager
 
         static string ToCidr(IPAddress ip) => ip.AddressFamily == AddressFamily.InterNetworkV6 ? $"{ip}/128" : $"{ip}/32";
     }
-
     private static bool WriteList(string name, IEnumerable<string> entries, string placeholder)
     {
         var lines = entries

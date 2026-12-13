@@ -23,6 +23,18 @@ public class ZapretWatchdog
 
     public static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>Base stay on VPN after a runtime fallback before retrying zapret (grows with repeated fallbacks).</summary>
+    public static readonly TimeSpan BaseVpnStayAfterFallback = TimeSpan.FromMinutes(3);
+    public static readonly TimeSpan MaxVpnStayAfterFallback = TimeSpan.FromMinutes(15);
+
+    /// <summary>Exponential cooldown on VPN after zapret failed at runtime: 3m, 6m, 12m, 15m cap.</summary>
+    public static TimeSpan VpnStayDuration(int fallbackCount)
+    {
+        var factor = fallbackCount <= 1 ? 1 : fallbackCount == 2 ? 2 : fallbackCount == 3 ? 4 : 5;
+        var stay = TimeSpan.FromTicks(BaseVpnStayAfterFallback.Ticks * factor);
+        return stay > MaxVpnStayAfterFallback ? MaxVpnStayAfterFallback : stay;
+    }
+
     // A connection frozen by DPI typically stalls after ~16 KB, so a check must get past that.
     private const int ProbeBytes = 24 * 1024;
     private static readonly TimeSpan _probeTimeout = TimeSpan.FromSeconds(12);
@@ -46,9 +58,13 @@ public class ZapretWatchdog
     /// </summary>
     public static void ResetToVpn(IEnumerable<ConnectionRule>? rules)
     {
-        foreach (var rule in (rules ?? []).Where(r => r.Mode == EConnectionMode.ZapretThenVpn))
+        lock (ConnectionRulesManager.RulesLock)
         {
-            rule.FallbackActive = true;
+            foreach (var rule in (rules ?? []).Where(r => r.Mode == EConnectionMode.ZapretThenVpn))
+            {
+                rule.FallbackActive = true;
+                rule.FallbackSince = null;
+            }
         }
     }
 
@@ -70,7 +86,12 @@ public class ZapretWatchdog
                     // Without zapret or with a global override there is nothing to decide.
                     if (ZapretManager.Instance.IsRunning && config.ConnectionRulesOverride == null)
                     {
-                        var messages = await CheckOnceAsync(config.ConnectionRules ?? []);
+                        List<ConnectionRule> rulesSnapshot;
+                        lock (ConnectionRulesManager.RulesLock)
+                        {
+                            rulesSnapshot = config.ConnectionRules?.ToList() ?? [];
+                        }
+                        var messages = await CheckOnceAsync(rulesSnapshot);
                         if (messages.Count > 0)
                         {
                             await ConfigHandler.SaveConfig(config);
@@ -83,8 +104,12 @@ public class ZapretWatchdog
                         }
 
                         // Rules stuck on the VPN: the strategy stopped working, look for a new one.
+                        lock (ConnectionRulesManager.RulesLock)
+                        {
+                            rulesSnapshot = config.ConnectionRules?.ToList() ?? [];
+                        }
                         if (config.ZapretItem.AutoHeal
-                            && ZapretHealer.ShouldHeal(config.ConnectionRules ?? [], _now(), _startedAt, ZapretHealer.LastHeal))
+                            && ZapretHealer.ShouldHeal(rulesSnapshot, _now(), _startedAt, ZapretHealer.LastHeal))
                         {
                             var healed = await ZapretHealer.HealAsync(config);
                             if (healed != null)
@@ -111,10 +136,23 @@ public class ZapretWatchdog
     public async Task<List<string>> CheckOnceAsync(IList<ConnectionRule> rules, CancellationToken cancellationToken = default)
     {
         var messages = new List<string>();
-        foreach (var rule in rules.Where(r => r.Enabled && r.Mode == EConnectionMode.ZapretThenVpn))
+        List<ConnectionRule> snapshot;
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            snapshot = rules.Where(r => r.Enabled && r.Mode == EConnectionMode.ZapretThenVpn).ToList();
+        }
+        var now = _now();
+        foreach (var rule in snapshot)
         {
             var urls = ProbeUrls(rule);
             if (urls.Count == 0)
+            {
+                continue;
+            }
+
+            // After a runtime fallback to VPN, wait out the per-rule cooldown before probing/switching back
+            // to stop 1-minute zapret <-> VPN reload storms. Initial startup (FallbackSince == null) probes at once.
+            if (rule.FallbackActive && rule.FallbackSince is { } since && now - since < VpnStayDuration(rule.FallbackCount))
             {
                 continue;
             }
@@ -277,9 +315,9 @@ public class ZapretWatchdog
         var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         try
         {
-            if (localAddress != null)
+            if (localAddress != null && !addresses.All(IPAddress.IsLoopback))
             {
-                socket.Bind(new IPEndPoint(localAddress, 0));
+                NetworkUtils.BindSocketToPhysicalInterface(socket, localAddress);
             }
             await socket.ConnectAsync(addresses, port, ct);
             return new NetworkStream(socket, true);
@@ -341,17 +379,5 @@ public class ZapretWatchdog
     }
 
     /// <summary>IPv4 address of the default physical network card (not the TUN adapter).</summary>
-    internal static IPAddress? PhysicalIPv4Address()
-    {
-        var name = NetworkUtils.GetDefaultPhysicalInterfaceName();
-        if (name.IsNullOrEmpty())
-        {
-            return null;
-        }
-        return NetworkInterface.GetAllNetworkInterfaces()
-            .FirstOrDefault(ni => ni.Name == name)?
-            .GetIPProperties().UnicastAddresses
-            .Select(a => a.Address)
-            .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
-    }
+    internal static IPAddress? PhysicalIPv4Address() => NetworkUtils.GetDefaultPhysicalIPv4Address();
 }

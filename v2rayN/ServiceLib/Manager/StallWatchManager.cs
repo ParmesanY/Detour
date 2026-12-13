@@ -16,8 +16,55 @@ public sealed class StallWatchManager
 
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
     public static readonly TimeSpan StallAfter = TimeSpan.FromSeconds(20);
+    /// <summary>AI/reasoning streams, persistent push channels, and proxy tunnels may legitimately wait minutes for a reply.</summary>
+    public static readonly TimeSpan LongWaitStallAfter = TimeSpan.FromMinutes(3);
     /// <summary>The app must have sent something this recently: an idle connection isn't stalled.</summary>
     public static readonly TimeSpan RecentUpload = TimeSpan.FromSeconds(10);
+
+    private static readonly string[] LongWaitHostSuffixes =
+    [
+        "googleapis.com",
+        "antigravity.google",
+        "gemini.google.com",
+        "aistudio.google.com",
+        "anthropic.com",
+        "claude.ai",
+        "openai.com",
+        "chatgpt.com",
+        "push.services.mozilla.com",
+        "wns.windows.com",
+        "mtalk.google.com",
+    ];
+
+    private static readonly HashSet<string> LongWaitProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "TgWsProxy.exe",
+        "ag_dns.exe",
+        "language_server.exe",
+        "language_server_windows_x64.exe",
+        "language_server_windows_arm64.exe",
+    };
+
+    public static bool IsLongWaitTarget(string? host, string? process)
+    {
+        if (!string.IsNullOrEmpty(process) && LongWaitProcesses.Contains(process))
+        {
+            return true;
+        }
+        if (string.IsNullOrEmpty(host))
+        {
+            return false;
+        }
+        foreach (var suffix in LongWaitHostSuffixes)
+        {
+            if (host.Equals(suffix, StringComparison.OrdinalIgnoreCase)
+                || host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
     public const long MinDownloadBefore = 2048;
     public const long MaxUploadWhileStalled = 16 * 1024;
     public const int MaxClosesPerMinute = 5;
@@ -81,7 +128,8 @@ public sealed class StallWatchManager
                 foreach (var c in _detector.Observe(now, connections.Select(ToSample)))
                 {
                     var what = c.Host.IsNullOrEmpty() ? c.Id : c.Host;
-                    Logging.SaveLog($"{_tag}: {what} ({c.Process}) gets nothing back for {StallAfter.TotalSeconds:0} s, closing it");
+                    var waited = IsLongWaitTarget(c.Host, c.Process) ? LongWaitStallAfter : StallAfter;
+                    Logging.SaveLog($"{_tag}: {what} ({c.Process}) gets nothing back for {waited.TotalSeconds:0} s, closing it");
                     await ClashApiManager.Instance.CloseConnection(c.Id);
                     if (now - _lastNotice > NoticeEvery)
                     {
@@ -119,6 +167,7 @@ public sealed class StallWatchManager
         {
             public long Up, Down, UpAtDownChange;
             public DateTime DownChangedAt, UpChangedAt;
+            public DateTime? FirstUploadSinceDown;
         }
 
         private readonly Dictionary<string, Track> _tracks = new();
@@ -152,16 +201,25 @@ public sealed class StallWatchManager
                     t.Down = s.Download;
                     t.DownChangedAt = now;
                     t.UpAtDownChange = s.Upload;
+                    t.FirstUploadSinceDown = null;
                 }
                 if (s.Upload != t.Up)
                 {
+                    if (s.Upload > t.Up && t.FirstUploadSinceDown is null)
+                    {
+                        t.FirstUploadSinceDown = now;
+                    }
                     t.Up = s.Upload;
                     t.UpChangedAt = now;
                 }
 
                 var sentSince = t.Up - t.UpAtDownChange;
+                var stallThreshold = IsLongWaitTarget(s.Host, s.Process) ? LongWaitStallAfter : StallAfter;
+                // Measure stall duration from the first upload after the last download, NOT from DownChangedAt:
+                // otherwise a pooled HTTP/2 connection that sat idle for >20 s is killed immediately when it sends a new request.
                 if (t.Down >= MinDownloadBefore
-                    && now - t.DownChangedAt >= StallAfter
+                    && t.FirstUploadSinceDown is { } firstSent
+                    && now - firstSent >= stallThreshold
                     && now - t.UpChangedAt <= RecentUpload
                     && sentSince is > 0 and <= MaxUploadWhileStalled
                     && _closes.Count < MaxClosesPerMinute)

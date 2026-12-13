@@ -117,6 +117,11 @@ public class CoreConfigContextBuilder
                         ruleItem.OutboundTag = Global.ProxyTag;
                         continue;
                     }
+                    if (context.AllProxiesMap.ContainsKey($"remark:{ruleItem.OutboundTag}")
+                        || context.RuleServerLists.ContainsKey(ruleItem.OutboundTag))
+                    {
+                        continue;
+                    }
                     var customMainXray = customMain != null && AppManager.Instance.GetCoreType(customMain, customMain.ConfigType) == ECoreType.Xray;
                     if (context.RunCoreType == ECoreType.sing_box && ServiceServerResolver.IsList(ruleItem.OutboundTag))
                     {
@@ -263,10 +268,24 @@ public class CoreConfigContextBuilder
         var port = context.CustomRuleServers.FirstOrDefault(kv => kv.Value.IndexId == server.IndexId).Key;
         if (port == 0)
         {
-            port = Utils.GetFreePort(AppManager.Instance.GetLocalPort(EInboundProtocol.socks) + 40 + context.CustomRuleServers.Count);
-            while (context.CustomRuleServers.ContainsKey(port))
+            var desired = AppManager.Instance.GetLocalPort(EInboundProtocol.socks) + 40 + context.CustomRuleServers.Count;
+            while (context.CustomRuleServers.ContainsKey(desired))
             {
-                port++;
+                desired++;
+            }
+            // Ports still held by our own active core will be released by CoreStop before the new core starts;
+            // reusing them prevents ServiceServer ports from bouncing to random ephemeral ports on every reload.
+            if (CoreManager.Instance.OwnServiceServerPorts.Contains(desired))
+            {
+                port = desired;
+            }
+            else
+            {
+                port = Utils.GetFreePort(desired);
+                while (context.CustomRuleServers.ContainsKey(port))
+                {
+                    port++;
+                }
             }
             context.CustomRuleServers[port] = server;
         }

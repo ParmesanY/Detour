@@ -41,10 +41,13 @@ public static class DirectDns
 
     private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(4);
     private static readonly TimeSpan ProbeEvery = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan EmptyProbeRetry = TimeSpan.FromMinutes(2);
+    public const int FailuresToSwitch = 3;
     private const string ProbeName = "www.google.com";
 
-    private static volatile Endpoint? _best;
+    private static readonly StickySelector _selector = new(FailuresToSwitch);
     private static DateTime _probedAt = DateTime.MinValue;
+    private static bool _lastProbeFoundAny = true;
     private static readonly SemaphoreSlim _probeLock = new(1, 1);
 
     /// <summary>The endpoint the cores use for VPN server names (core-dns): the best one they can use.</summary>
@@ -55,14 +58,16 @@ public static class DirectDns
     /// <summary>Re-checks the endpoints when the last check is older than 30 minutes (or forced, after a network change).</summary>
     public static async Task EnsureProbedAsync(bool force = false, CancellationToken ct = default)
     {
-        if (!force && DateTime.Now - _probedAt < ProbeEvery)
+        var ttl = _lastProbeFoundAny ? ProbeEvery : EmptyProbeRetry;
+        if (!force && DateTime.Now - _probedAt < ttl)
         {
             return;
         }
         await _probeLock.WaitAsync(ct);
         try
         {
-            if (!force && DateTime.Now - _probedAt < ProbeEvery)
+            ttl = _lastProbeFoundAny ? ProbeEvery : EmptyProbeRetry;
+            if (!force && DateTime.Now - _probedAt < ttl)
             {
                 return;
             }
@@ -81,9 +86,10 @@ public static class DirectDns
             _probedAt = DateTime.Now;
             var working = results.Where(r => r.Ok).Select(r => r.e).ToList();
             var best = Pick(working);
+            _lastProbeFoundAny = best != null;
             if (best != null)
             {
-                _best = best;
+                _selector.SetPreferred(best);
                 _bestCore = Pick(working.Where(e => e.ForCore).ToList()) ?? _bestCore;
             }
             Logging.SaveLog($"{_tag}: {working.Count}/{Endpoints.Count} answer; using {best?.ToString() ?? "none (ISP resolver)"}; "
@@ -120,7 +126,8 @@ public static class DirectDns
     /// </summary>
     public static async Task<IPAddress[]> ResolveAsync(string host, IPAddress? local, CancellationToken ct)
     {
-        foreach (var e in Order())
+        var preferred = _selector.Current;
+        foreach (var e in Order(preferred))
         {
             try
             {
@@ -128,7 +135,7 @@ public static class DirectDns
                 var ips = answers.Select(a => IPAddress.TryParse(a, out var ip) ? ip : null).Where(ip => ip != null).Select(ip => ip!).ToArray();
                 if (ips.Length > 0)
                 {
-                    Remember(e);
+                    Remember(e, preferredFailed: preferred != null && e != preferred);
                     return ips;
                 }
             }
@@ -140,17 +147,18 @@ public static class DirectDns
         return [];
     }
 
-    /// <summary>The first TXT record of a name (AS lookups), or null.</summary>
+    /// <summary>First TXT record of <paramref name="name"/> over the physical card, or null.</summary>
     public static async Task<string?> TxtAsync(string name, IPAddress? local, CancellationToken ct)
     {
-        foreach (var e in Order())
+        var preferred = _selector.Current;
+        foreach (var e in Order(preferred))
         {
             try
             {
                 var answers = await QueryAsync(e, name, RecordType.Txt, local, ct);
                 if (answers.Count > 0)
                 {
-                    Remember(e);
+                    Remember(e, preferredFailed: preferred != null && e != preferred);
                     return answers[0];
                 }
             }
@@ -161,25 +169,82 @@ public static class DirectDns
         return null;
     }
 
-    private static IEnumerable<Endpoint> Order()
-    {
-        var best = _best;
-        return best == null ? Endpoints : Endpoints.Where(e => e == best).Concat(Endpoints.Where(e => e != best));
-    }
+    private static IEnumerable<Endpoint> Order(Endpoint? best)
+        => best == null ? Endpoints : Endpoints.Where(e => e == best).Concat(Endpoints.Where(e => e != best));
 
-    private static void Remember(Endpoint e)
+    private static void Remember(Endpoint e, bool preferredFailed)
     {
-        if (e.ForCore)
+        var switched = _selector.RecordSuccess(e, preferredFailed);
+        if (switched)
+        {
+            if (e.ForCore)
+            {
+                _bestCore = e;
+            }
+            Logging.SaveLog($"{_tag}: now using {e}");
+        }
+        else if (_bestCore == null && e.ForCore)
         {
             _bestCore = e;
         }
-        if (_best != e)
-        {
-            _best = e;
-            Logging.SaveLog($"{_tag}: now using {e}");
-        }
     }
 
+    /// <summary>
+    /// Sticky endpoint selector: keeps the active endpoint across single transient timeouts (still serving the
+    /// current query via fallback) and only switches the remembered endpoint after N consecutive misses.
+    /// </summary>
+    public sealed class StickySelector(int failuresToSwitch = FailuresToSwitch)
+    {
+        private readonly object _gate = new();
+        private readonly int _threshold = Math.Max(1, failuresToSwitch);
+        private Endpoint? _current;
+        private int _consecutiveFailures;
+
+        public Endpoint? Current
+        {
+            get { lock (_gate) { return _current; } }
+        }
+
+        public void SetPreferred(Endpoint e)
+        {
+            lock (_gate)
+            {
+                _current = e;
+                _consecutiveFailures = 0;
+            }
+        }
+
+        /// <summary>Returns true when the preferred endpoint changed.</summary>
+        public bool RecordSuccess(Endpoint answeredBy, bool preferredFailed)
+        {
+            lock (_gate)
+            {
+                if (_current == null)
+                {
+                    _current = answeredBy;
+                    _consecutiveFailures = 0;
+                    return true;
+                }
+                if (answeredBy == _current)
+                {
+                    _consecutiveFailures = 0;
+                    return false;
+                }
+                if (!preferredFailed)
+                {
+                    return false;
+                }
+                _consecutiveFailures++;
+                if (_consecutiveFailures >= _threshold)
+                {
+                    _current = answeredBy;
+                    _consecutiveFailures = 0;
+                    return true;
+                }
+                return false;
+            }
+        }
+    }
     // ---- queries ----
 
     private static async Task<List<string>> QueryAsync(Endpoint e, string name, RecordType type, IPAddress? local, CancellationToken ct)

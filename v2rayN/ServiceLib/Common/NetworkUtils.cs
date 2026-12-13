@@ -37,7 +37,7 @@ public static class NetworkUtils
         // Common virtual / VPN / tunnel adapters
         "hyper-v", "vmware", "virtualbox", "vbox", "docker", "veth", "virbr", "cni",
         "flannel", "cali", "kube", "wintun", "wireguard", "zerotier", "tailscale", "utun",
-        "tap-windows", "tap adapter", "openvpn", "anyconnect", "vpn", "clash", "mihomo", "xray_tun",
+        "tap-windows", "tap adapter", "openvpn", "anyconnect", "vpn", "clash", "mihomo", "xray_tun", "singbox", "sing-tun", "happ", "incy",
 
         // Windows NDIS filter sub-layers & pseudo-interfaces
         "wan miniport", "lightweight filter", "filter driver", "packet scheduler", "npcap", "kernel debug",
@@ -72,7 +72,10 @@ public static class NetworkUtils
     /// with an IPv4 gateway, preferring Ethernet over Wi-Fi). This does not inspect OS routing metrics;
     /// in multi-NIC environments with custom routing tables, specify the target interface name manually.
     /// </summary>
-    public static string? GetDefaultPhysicalInterfaceName()
+    /// <summary>Winsock IPPROTO_IP option IP_UNICAST_IF (takes IPv4 interface index in network byte order).</summary>
+    public const int IpUnicastIfOption = 31;
+
+    public static NetworkInterface? GetDefaultPhysicalInterface()
     {
         try
         {
@@ -88,17 +91,77 @@ public static class NetworkUtils
             var gatewayNics = upPhysicalNics.Where(HasIPv4Gateway).ToList();
             var candidates = gatewayNics.Count > 0 ? gatewayNics : upPhysicalNics;
 
-            var bestNic = candidates.FirstOrDefault(ni =>
+            return candidates.FirstOrDefault(ni =>
                     ni.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet)
                 ?? candidates.FirstOrDefault(ni => ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
                 ?? candidates.FirstOrDefault();
-
-            return bestNic?.Name;
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("GetDefaultPhysicalInterfaceName", ex);
+            Logging.SaveLog("GetDefaultPhysicalInterface", ex);
             return null;
+        }
+    }
+
+    public static string? GetDefaultPhysicalInterfaceName() => GetDefaultPhysicalInterface()?.Name;
+
+    public static int? GetDefaultPhysicalInterfaceIndex()
+    {
+        try
+        {
+            var ni = GetDefaultPhysicalInterface();
+            if (ni == null)
+            {
+                return null;
+            }
+            var index = ni.GetIPProperties().GetIPv4Properties()?.Index;
+            return index is > 0 ? index : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static IPAddress? GetDefaultPhysicalIPv4Address()
+    {
+        try
+        {
+            return GetDefaultPhysicalInterface()?
+                .GetIPProperties().UnicastAddresses
+                .Select(a => a.Address)
+                .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Pins an IPv4 socket to the physical network card so it genuinely bypasses a TUN 0.0.0.0/0 metric 0 route.
+    /// On Windows, Bind(localAddress) alone sets the source IP without overriding the routing table; IP_UNICAST_IF
+    /// forces egress through the physical interface even when strict_route is active.
+    /// </summary>
+    public static void BindSocketToPhysicalInterface(Socket socket, IPAddress? localAddress, int? interfaceIndex = null)
+    {
+        if (OperatingSystem.IsWindows() && (interfaceIndex is > 0 || (localAddress != null && !IPAddress.IsLoopback(localAddress))))
+        {
+            var idx = interfaceIndex ?? GetDefaultPhysicalInterfaceIndex();
+            if (idx is > 0)
+            {
+                try
+                {
+                    socket.SetSocketOption(SocketOptionLevel.IP, (SocketOptionName)IpUnicastIfOption, IPAddress.HostToNetworkOrder(idx.Value));
+                }
+                catch (SocketException)
+                {
+                }
+            }
+        }
+        if (localAddress != null)
+        {
+            socket.Bind(new IPEndPoint(localAddress, 0));
         }
     }
 
