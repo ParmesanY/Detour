@@ -3095,11 +3095,11 @@ public static class ConfigHandler
     /// proxy), not just restore however the last session ended; off — start disconnected.
     /// Nothing to connect to without a selected server.
     /// </summary>
-    public static void ApplyConnectOnStartup(Config config)
+    public static void ApplyConnectOnStartup(Config config, bool startDisconnected = false)
     {
         config.TunModeItem ??= new();
         config.SystemProxyItem ??= new();
-        var connect = config.UiItem?.ConnectOnStartup != false && config.IndexId.IsNotEmpty();
+        var connect = !startDisconnected && config.UiItem?.ConnectOnStartup != false && config.IndexId.IsNotEmpty();
         if (!connect)
         {
             config.TunModeItem.EnableTun = false;

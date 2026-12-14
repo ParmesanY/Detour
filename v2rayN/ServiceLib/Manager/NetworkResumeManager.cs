@@ -28,12 +28,18 @@ public sealed class NetworkResumeManager
     private DateTime _lastReconnect = DateTime.MinValue;
     private volatile bool _addressChanged;
     private volatile bool _routeLost;
+    private volatile bool _recovering;
+
+    public bool IsRecovering => _recovering;
 
     /// <summary>Called when the core reports a broken default interface or sustained route loss.</summary>
     public void NotifyRouteLost() => _routeLost = true;
 
     /// <summary>Raised (any thread) when the core should be reloaded; true = the physical card changed.</summary>
     public event Action<bool>? ReconnectRequested;
+
+    /// <summary>Invalidate work from the previous network before waiting for connectivity.</summary>
+    public event Action? RecoveryStarted;
 
     /// <summary>
     /// Raised (any thread) when the network changed and the internet answers but no reconnect follows (no VPN in
@@ -85,7 +91,8 @@ public sealed class NetworkResumeManager
                 {
                     Logging.SaveLog($"{_tag}: woke up, the PC was asleep for about {(int)gap.TotalMinutes} min");
                 }
-                await HandleAsync(slept, routeLost, token);
+                await HandleChangeAsync(AppManager.Instance.Config, slept, routeLost, SettleAsync, Fingerprint,
+                    WaitForInternetAsync, token);
                 last = DateTime.UtcNow;
             }
             catch (OperationCanceledException)
@@ -99,7 +106,7 @@ public sealed class NetworkResumeManager
         }
     }
 
-    private async Task HandleAsync(bool slept, bool routeLost, CancellationToken token)
+    private async Task SettleAsync(CancellationToken token)
     {
         // Address changes come in bursts (DHCP, IPv6, adapters waking up): wait until they stop.
         do
@@ -107,24 +114,57 @@ public sealed class NetworkResumeManager
             _addressChanged = false;
             await Task.Delay(Settle, token);
         } while (_addressChanged);
+    }
 
-        var oldFingerprint = _fingerprint;
-        var newFingerprint = Fingerprint();
-        if (!ShouldReconnect(slept || routeLost, oldFingerprint, newFingerprint))
+    /// <summary>One recovery cycle. The loop serializes cycles even when several notifications arrive together.</summary>
+    public async Task HandleChangeAsync(Config config, bool slept, bool routeLost,
+        Func<CancellationToken, Task> settle, Func<string?> fingerprint,
+        Func<CancellationToken, Task<bool>> waitForInternet, CancellationToken token = default)
+    {
+        void BeginRecovery()
         {
-            return;
-        }
-        // Another network (not just a wake-up): its zapret strategy may differ, VPN or not.
-        var networkChanged = newFingerprint != null && oldFingerprint != newFingerprint;
-        var reconnect = AppManager.Instance.Config.ResumeReconnect != false
-                        && AppManager.Instance.Config.IndexId.IsNotEmpty()
-                        && DateTime.Now - _lastReconnect >= MinBetweenReconnects;
-        if (!reconnect && !networkChanged)
-        {
-            _fingerprint = newFingerprint;
-            return;
+            _recovering = true;
+            RecoveryStarted?.Invoke();
         }
 
+        try
+        {
+            var originalServer = config.IndexId;
+            if (slept) BeginRecovery();
+            await settle(token);
+            var oldFingerprint = _fingerprint;
+            var observed = fingerprint();
+            if (!ShouldReconnect(slept || routeLost, oldFingerprint, observed)) return;
+
+            var reconnect = config.ResumeReconnect != false && originalServer.IsNotEmpty()
+                            && DateTime.Now - _lastReconnect >= MinBetweenReconnects;
+            var networkChanged = observed != null && oldFingerprint != observed;
+            if (!reconnect && !networkChanged) return;
+            if (!slept) BeginRecovery();
+            if (!await waitForInternet(token)) return;
+            token.ThrowIfCancellationRequested();
+
+            _fingerprint = fingerprint();
+            // The user may already have switched profiles or disabled reconnection while offline.
+            if (!reconnect || config.ResumeReconnect == false || originalServer != config.IndexId)
+            {
+                if (_fingerprint != null && _fingerprint != oldFingerprint) NetworkSettled?.Invoke();
+                return;
+            }
+            _lastReconnect = DateTime.Now;
+            var cardChanged = CardOf(oldFingerprint) != CardOf(_fingerprint);
+            var reason = slept ? "after sleep" : routeLost ? "route lost" : "network changed";
+            Logging.SaveLog($"{_tag}: {reason}, reconnecting{(cardChanged ? " (new network card)" : "")}");
+            ReconnectRequested?.Invoke(cardChanged);
+        }
+        finally
+        {
+            _recovering = false;
+        }
+    }
+
+    private static async Task<bool> WaitForInternetAsync(CancellationToken token)
+    {
         // Reloading before the network is up just fails again: wait for the plain internet.
         var deadline = DateTime.UtcNow + WaitForInternet;
         while (!await ZapretWatchdog.ProbeInternetAsync(InternetProbeUrl, token))
@@ -132,24 +172,11 @@ public sealed class NetworkResumeManager
             if (DateTime.UtcNow > deadline)
             {
                 Logging.SaveLog($"{_tag}: no internet {WaitForInternet.TotalSeconds} s after the change, not reconnecting");
-                return;
+                return false;
             }
             await Task.Delay(Tick, token);
         }
-
-        newFingerprint = Fingerprint();
-        _fingerprint = newFingerprint;
-        if (!reconnect)
-        {
-            Logging.SaveLog($"{_tag}: network changed");
-            NetworkSettled?.Invoke();
-            return;
-        }
-        _lastReconnect = DateTime.Now;
-        var cardChanged = CardOf(oldFingerprint) != CardOf(newFingerprint);
-        var reason = slept ? "after sleep" : routeLost ? "route lost" : "network changed";
-        Logging.SaveLog($"{_tag}: {reason}, reconnecting{(cardChanged ? " (new network card)" : "")}");
-        ReconnectRequested?.Invoke(cardChanged);
+        return true;
     }
 
     /// <summary>A tick that took far longer than its delay: the PC was asleep or hibernated.</summary>

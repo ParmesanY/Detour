@@ -609,7 +609,9 @@ public partial class ProfilesViewModel : MyReactiveObject
         await SetDefaultServer(SelectedProfile.IndexId);
     }
 
-    public async Task SetDefaultServer(string? indexId)
+    public Task SetDefaultServer(string? indexId) => SetDefaultServer(indexId, null);
+
+    internal async Task SetDefaultServer(string? indexId, FailoverManager.ProbeContext? failover)
     {
         if (indexId.IsNullOrEmpty())
         {
@@ -621,6 +623,8 @@ public partial class ProfilesViewModel : MyReactiveObject
             return;
         }
         var item = await AppManager.Instance.GetProfileItem(indexId);
+        // A manual selection or a network change may have won while the profile was being read.
+        if (failover is { } context && !FailoverManager.Instance.IsCurrent(_config, context)) return;
         if (item is null)
         {
             Logging.SaveLog($"SetDefaultServer: server {indexId} not found");
@@ -630,9 +634,15 @@ public partial class ProfilesViewModel : MyReactiveObject
 
         if (await ConfigHandler.SetDefaultServerIndex(_config, indexId) == 0)
         {
+            if (_config.IndexId != indexId) return;
             Logging.SaveLog($"SetDefaultServer: switching to {item.Remarks}");
             await RefreshServers();
+            if (_config.IndexId != indexId) return;
             Reload();
+            if (failover.HasValue)
+            {
+                NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFailoverSwitched, item.Remarks));
+            }
             if (_config.AutoPickCore != false && item.CoreType is null && item.ConfigType != EConfigType.Custom)
             {
                 _ = Task.Run(async () =>

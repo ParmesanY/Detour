@@ -60,7 +60,9 @@ public sealed class AppManager
 
     #region App
 
-    public bool InitApp()
+    public bool StartDisconnected { get; private set; }
+
+    public bool InitApp(bool startDisconnected = false)
     {
         if (Utils.HasWritePermission() == false)
         {
@@ -74,6 +76,11 @@ public sealed class AppManager
             return false;
         }
         _config = config;
+        StartDisconnected = startDisconnected;
+        if (StartDisconnected)
+        {
+            ConfigHandler.ApplyConnectOnStartup(config, startDisconnected: true);
+        }
         Thread.CurrentThread.CurrentUICulture = new(_config.UiItem.CurrentLanguage);
 
         //Under Win10

@@ -46,9 +46,17 @@ public static class IntegrityCheck
     /// Pure core of the check: the remembered files that are gone, and the new remembered set (gone ones stay,
     /// so the warning keeps coming until they are back).
     /// </summary>
-    public static (List<string> Missing, List<string> Remember) Compare(IEnumerable<string> remembered, IEnumerable<string> present, Func<string, bool> exists)
+    public static (List<string> Missing, List<string> Remember) Compare(IEnumerable<string> remembered,
+        IEnumerable<string> present, Func<string, bool> exists, string? binDirectory = null)
     {
-        var known = remembered.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // A portable installation can move with guiConfigs. Old absolute paths
+        // belong to a different copy, and may even point to an offline drive.
+        var root = binDirectory == null ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(binDirectory)) + Path.DirectorySeparatorChar;
+        var known = remembered.Where(p => !string.IsNullOrEmpty(p) && !p.Contains('\0'))
+            .Where(p => root == null || (Path.IsPathFullyQualified(p)
+                && Path.GetFullPath(p).StartsWith(root, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var missing = known.Where(p => !exists(p)).ToList();
         var remember = known.Concat(present).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return (missing, remember);
@@ -64,7 +72,7 @@ public static class IntegrityCheck
                 var remembered = File.Exists(StatePath)
                     ? JsonUtils.Deserialize<List<string>>(File.ReadAllText(StatePath)) ?? []
                     : [];
-                var (missing, remember) = Compare(remembered, Watched(), File.Exists);
+                var (missing, remember) = Compare(remembered, Watched(), File.Exists, Utils.GetBinPath(""));
                 File.WriteAllText(StatePath, JsonUtils.Serialize(remember));
                 if (missing.Count > 0)
                 {

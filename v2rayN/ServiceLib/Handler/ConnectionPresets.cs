@@ -207,6 +207,10 @@ public static class ConnectionPresets
     /// <summary>Built-in presets with the domains from the downloaded lists added (see <see cref="SetExtraDomains"/>).</summary>
     public static IReadOnlyList<ConnectionPreset> All => _all;
 
+    // Only built-in destinations may be probed. Composite and process-only rules have no single site.
+    public static IReadOnlyList<ConnectionPreset> Services { get; } = _builtin
+        .Where(p => p.Id is not ("russia" or "blocked") && p.Domains.Count > 0).ToArray();
+
     /// <summary>
     /// Adds domains from updated public lists to the built-in presets (preset id → domains). The built-in
     /// domains always stay, so a broken download can only add, never remove.

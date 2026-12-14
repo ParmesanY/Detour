@@ -8,6 +8,17 @@ public partial class ConnectionPanelView
         this.WhenAnyValue(v => v.ViewModel).Subscribe(vm => DataContext = vm);
     }
 
+    private void BtnServices_Click(object sender, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        if (owner?.OwnedWindows.OfType<ServicesWindow>().FirstOrDefault() is { } existing)
+        {
+            existing.Activate();
+            return;
+        }
+        new ServicesWindow { Owner = owner }.Show();
+    }
+
     // Site check and block check live on the rules page: they edit the rules.
     private void BtnSiteCheck_Click(object sender, RoutedEventArgs e) => (Window.GetWindow(this) as MainWindow)?.ShowRulesPage();
 

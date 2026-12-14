@@ -47,7 +47,7 @@ public static class ProviderSubscription
 
     public record UserInfo(long Upload, long Download, long Total, long Expire)
     {
-        public long Used => Upload + Download;
+        public long Used => Upload > long.MaxValue - Download ? long.MaxValue : Upload + Download;
     }
 
     /// <summary>Parses "upload=1; download=2; total=3; expire=1700000000" (any order, missing parts = 0).</summary>
@@ -62,7 +62,8 @@ public static class ProviderSubscription
         foreach (var part in header!.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var kv = part.Split('=', 2, StringSplitOptions.TrimEntries);
-            if (kv.Length != 2 || !double.TryParse(kv[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d))
+            if (kv.Length != 2 || !decimal.TryParse(kv[1], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var d) || d < 0 || d > long.MaxValue)
             {
                 continue;
             }
@@ -72,7 +73,7 @@ public static class ProviderSubscription
                 case "upload": upload = v; any = true; break;
                 case "download": download = v; any = true; break;
                 case "total": total = v; any = true; break;
-                case "expire": expire = v; any = true; break;
+                case "expire" when v <= DateTimeOffset.MaxValue.ToUnixTimeSeconds(): expire = v; any = true; break;
             }
         }
         return any ? new UserInfo(upload, download, total, expire) : null;

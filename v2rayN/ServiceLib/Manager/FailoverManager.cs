@@ -40,9 +40,17 @@ public sealed class FailoverManager
     private const string BulkProbeUrl = "https://speed.cloudflare.com/__down?bytes=65536";
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(10);
     private DateTime _quietUntil = DateTime.MinValue;
+    private long _generation;
+
+    public readonly record struct ProbeContext(string ServerId, long Generation);
+
+    public ProbeContext Capture(Config config) => new(config.IndexId, Interlocked.Read(ref _generation));
+
+    public bool IsCurrent(Config config, ProbeContext context) => context == Capture(config)
+        && config.AutoFailover && config.EmergencyItem?.Active != true;
 
     /// <summary>Raised (any thread) with the server to switch to; the UI applies it like a manual pick.</summary>
-    public event Action<string, string>? SwitchRequested;
+    public event Action<string, string, ProbeContext>? SwitchRequested;
 
     public void Start()
     {
@@ -61,12 +69,13 @@ public sealed class FailoverManager
         _cts = null;
     }
 
-    /// <summary>Called after every core (re)start: give the new server time to come up.</summary>
+    /// <summary>Discard probes from the old network or core, even if the server ID stayed the same.</summary>
     public void NotifyReloaded()
     {
         _failures = 0;
         _frozenEpisode = false;
         _quietUntil = DateTime.Now + Grace;
+        Interlocked.Increment(ref _generation);
     }
 
     private async Task LoopAsync(CancellationToken token)
@@ -92,19 +101,28 @@ public sealed class FailoverManager
     private async Task TickAsync(CancellationToken token)
     {
         var config = AppManager.Instance.Config;
-        if (!config.AutoFailover || config.IndexId.IsNullOrEmpty() || DateTime.Now < _quietUntil
+        var context = Capture(config);
+        if (NetworkResumeManager.Instance.IsRecovering || !config.AutoFailover
+            || config.IndexId.IsNullOrEmpty() || DateTime.Now < _quietUntil
             || config.EmergencyItem?.Active == true)
         {
             return;
         }
 
         var alive = await ProbeProxyAsync(token);
+        if (!IsCurrent(config, context)) return;
         // A server the ISP freezes still answers small requests: every few ticks pull 64 KB too.
         if (alive && (++_ticks % BulkEvery == 0 || _failures > 0))
         {
-            var (ok, received) = await ProbeBulkAsync(token);
-            TransportStats.Instance.Record(await CurrentKindAsync(config), ok ? TransportStats.Outcome.Ok : TransportStats.Outcome.Frozen);
-            if (!ok)
+            var (outcome, received) = await ProbeBulkAsync(token);
+            if (!IsCurrent(config, context)) return;
+            if (outcome is { } verdict)
+            {
+                var kind = await CurrentKindAsync(config);
+                if (!IsCurrent(config, context)) return;
+                TransportStats.Instance.Record(kind, verdict);
+            }
+            if (outcome == TransportStats.Outcome.Frozen)
             {
                 alive = false;
                 _frozenEpisode = true;
@@ -140,6 +158,7 @@ public sealed class FailoverManager
 
         var now = DateTime.Now;
         var currentKind = await CurrentKindAsync(config);
+        if (!IsCurrent(config, context)) return;
         var currentIsUdp = TransportStats.IsUdp(currentKind);
         if (_failures == FailuresToSwitch)
         {
@@ -154,6 +173,7 @@ public sealed class FailoverManager
         // Russian sites open directly, foreign ones don't even directly: a white list (mobile networks, by IP).
         // Going through the server list then only burns time; only a relay on a Russian IP can get through.
         var whitelist = await LooksLikeWhitelistAsync(token);
+        if (!IsCurrent(config, context)) return;
         if (whitelist)
         {
             Logging.SaveLog($"{_tag}: Russian sites open directly, foreign ones don't: looks like a white list");
@@ -189,8 +209,7 @@ public sealed class FailoverManager
             return;
         }
 
-        _tried[config.IndexId] = now;
-        var current = await AppManager.Instance.GetProfileItem(config.IndexId);
+        var current = await AppManager.Instance.GetProfileItem(context.ServerId);
         var group = await AppManager.Instance.ProfileItems(current?.Subid ?? config.SubIndexId) ?? [];
         var exs = (await ProfileExManager.Instance.GetProfileExs()).ToDictionary(e => e.IndexId, e => e);
         // Servers on hosting networks Russian ISPs freeze as a whole go last (within the same country).
@@ -209,6 +228,7 @@ public sealed class FailoverManager
         var currentHost = ServerHost(current);
         var currentAsn = ServerNetworkCheck.CachedAsn(current?.Address);
         await TransportStats.Instance.RefreshHintsAsync(config, token);
+        if (!IsCurrent(config, context)) return;
         var candidates = group.Select(p =>
             {
                 var kind = TransportStats.KindOf(p);
@@ -232,6 +252,7 @@ public sealed class FailoverManager
         var next = whitelist
             ? PickNextUnderWhitelist(candidates, config.IndexId, _tried.Keys)
             : PickNext(candidates, config.IndexId, _tried.Keys, ServerNameFormatter.ExitCountry(current?.Remarks), preferUdp);
+        if (!IsCurrent(config, context)) return;
         if (next == null && whitelist)
         {
             Logging.SaveLog($"{_tag}: white list and no Russian relay to try: pausing");
@@ -251,13 +272,14 @@ public sealed class FailoverManager
             return;
         }
 
+        _tried[context.ServerId] = now;
         _switches.Add(now);
         _failures = 0;
         _frozenEpisode = false;
         _quietUntil = now + Grace;
         var nextItem = group.First(p => p.IndexId == next);
         Logging.SaveLog($"{_tag}: switching to {nextItem.Remarks}");
-        SwitchRequested?.Invoke(next, nextItem.Remarks);
+        SwitchRequested?.Invoke(next, nextItem.Remarks, context);
     }
 
     public record Candidate(string IndexId, int Delay, int Sort, string? Country = null, bool FrozenNetwork = false, bool RussianRelay = false,
@@ -349,9 +371,9 @@ public sealed class FailoverManager
     /// <summary>
     /// Downloads <see cref="BulkBytes"/> through the local proxy. Fails when no byte arrives for
     /// <see cref="StallTimeout"/> after the response started: what a freeze looks like. A failure to
-    /// connect at all counts as alive here (the small probe judges that). Returns the bytes received.
+    /// connect gives no bulk verdict. The small probe still determines connectivity.
     /// </summary>
-    private static async Task<(bool Ok, long Received)> ProbeBulkAsync(CancellationToken token)
+    private static async Task<(TransportStats.Outcome? Outcome, long Received)> ProbeBulkAsync(CancellationToken token)
     {
         var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
         long received = 0;
@@ -367,9 +389,9 @@ public sealed class FailoverManager
             using var headers = CancellationTokenSource.CreateLinkedTokenSource(token);
             headers.CancelAfter(TimeSpan.FromSeconds(15));
             using var resp = await client.GetAsync(BulkProbeUrl, HttpCompletionOption.ResponseHeadersRead, headers.Token);
-            if (!resp.IsSuccessStatusCode)
+            if (!resp.IsSuccessStatusCode || resp.Content.Headers.ContentLength is < BulkBytes)
             {
-                return (true, 0); // the test site itself refuses: no verdict
+                return (null, 0); // The endpoint did not offer the requested payload.
             }
             await using var stream = await resp.Content.ReadAsStreamAsync(token);
             var buffer = new byte[16 * 1024];
@@ -384,7 +406,7 @@ public sealed class FailoverManager
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
-                    return (false, received); // the response started, then the data stopped
+                    return (TransportStats.Outcome.Frozen, received);
                 }
                 if (n == 0)
                 {
@@ -392,16 +414,20 @@ public sealed class FailoverManager
                 }
                 received += n;
             }
-            return (true, received);
+            return (BulkOutcome(received, BulkBytes), received);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
         {
-            return (IsFrozen(received, BulkBytes) == false, received);
+            return (BulkOutcome(received, BulkBytes), received);
         }
     }
 
     /// <summary>The body broke off after some data: a freeze. Nothing at all is a different failure.</summary>
     public static bool IsFrozen(long received, long expected) => received > 0 && received < expected;
+
+    public static TransportStats.Outcome? BulkOutcome(long received, long expected)
+        => IsFrozen(received, expected) ? TransportStats.Outcome.Frozen
+            : received >= expected ? TransportStats.Outcome.Ok : null;
 
     private static async Task<bool> ProbeProxyAsync(CancellationToken token)
     {

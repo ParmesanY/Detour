@@ -5,10 +5,9 @@ namespace ServiceLib.Manager;
 /// connections keep failing (the app sent data, nothing came back) while none of them succeeds is checked
 /// directly, through zapret and through the VPN — the same check as "A site doesn't open" — and:
 /// <list type="bullet">
-/// <item>a site without a rule gets one at the top of the rules (e.g. a Russian site that refuses the VPN's
+/// <item>a site without a rule gets one after all existing rules (e.g. a Russian site that refuses the VPN's
 /// foreign address goes direct), with a notice;</item>
-/// <item>a site the user has a rule for (their own or a preset) only gets a notice with the suggestion: the
-/// user's rules are never changed behind their back.</item>
+/// <item>sites covered by manual rules are left alone, including during diagnosis.</item>
 /// </list>
 /// At most one check every 3 minutes (the zapret check restarts winws), each site once a day, 10 a day.
 /// </summary>
@@ -68,12 +67,23 @@ public sealed class SiteAutoFixManager
     /// <summary>Clears partial failures and pauses auto-fix briefly after a core reload.</summary>
     public void NotifyCoreReloaded()
     {
-        _ignoreUntil = DateTime.Now + PostReloadGrace;
-        _detector.Reset();
+        lock (_detector)
+        {
+            _ignoreUntil = DateTime.Now + PostReloadGrace;
+            _detector.Reset();
+        }
     }
 
     /// <summary>Raised after Detour added a rule by itself: the rules page reloads if it has no unsaved edits.</summary>
     public event Action? RulesChanged;
+
+    public async Task<bool> ReviewAsync(Config config, SiteAutoFixPolicy.AddedRule expected, bool keepAsManual)
+    {
+        if (!await SiteAutoFixPolicy.ReviewAndSaveAsync(config, expected, keepAsManual, ConfigHandler.SaveConfig)) return false;
+        RulesChanged?.Invoke();
+        if (!keepAsManual || expected.Mode == EConnectionMode.ZapretThenVpn) AppEvents.CoreReloadRequested.Publish();
+        return true;
+    }
 
     public void Start()
     {
@@ -81,6 +91,14 @@ public sealed class SiteAutoFixManager
     }
 
     private void OnPolled(DateTime now, IReadOnlyList<ConnectionItem> connections)
+    {
+        lock (_detector)
+        {
+            ObserveConnections(now, connections);
+        }
+    }
+
+    private void ObserveConnections(DateTime now, IReadOnlyList<ConnectionItem> connections)
     {
         var config = AppManager.Instance.Config;
         if (config.AutoFixSites == false || now < _ignoreUntil)
@@ -98,11 +116,12 @@ public sealed class SiteAutoFixManager
             }
             _lastCheck = now;
             _checks.Add(now);
+            var failures = _detector.Failures(host);
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await FixAsync(config, host);
+                    await FixAsync(config, host, failures);
                 }
                 catch (Exception ex)
                 {
@@ -116,10 +135,45 @@ public sealed class SiteAutoFixManager
         }
     }
 
-    private async Task FixAsync(Config config, string host)
+    private async Task FixAsync(Config config, string host, IReadOnlyList<MetadataItem> failures)
     {
+        List<ConnectionRule>? originalRules;
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            originalRules = config.ConnectionRules;
+            if (!SiteAutoFixPolicy.CanProbe(config, host, failures))
+            {
+                NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixSkipped, host));
+                return;
+            }
+        }
         Logging.SaveLog($"{_tag}: {host} keeps failing on its path, checking the others");
-        var r = await SiteCheckManager.CheckAsync(config, host);
+        using var probe = new CancellationTokenSource();
+        bool AllowDirect(IPAddress[] addresses)
+        {
+            lock (ConnectionRulesManager.RulesLock)
+            {
+                if (ReferenceEquals(config, AppManager.Instance.Config) && ReferenceEquals(config.ConnectionRules, originalRules)
+                    && SiteAutoFixPolicy.CanProbe(config, host, failures, addresses))
+                {
+                    return true;
+                }
+            }
+            // Prevent a policy refusal from triggering another direct attempt through zapret.
+            probe.Cancel();
+            return false;
+        }
+        SiteCheckResult r;
+        try
+        {
+            r = await SiteCheckManager.CheckAsync(config, host, ct: probe.Token, allowDirect: AllowDirect);
+            probe.Token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (probe.IsCancellationRequested)
+        {
+            NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixSkipped, host));
+            return;
+        }
         Logging.SaveLog($"{_tag}: {host}: direct={r.Direct} zapret={r.Zapret} vpn={r.Vpn} -> {r.Suggested} (rule: {r.Current})");
         if (r.Suggested is not { } mode || !r.ChangeSuggested)
         {
@@ -130,14 +184,10 @@ public sealed class SiteAutoFixManager
             NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixSuggest, host, AppText.ModeName(current), AppText.ModeName(mode)));
             return;
         }
-        lock (ConnectionRulesManager.RulesLock)
+        if (!ReferenceEquals(config, AppManager.Instance.Config)
+            || !SiteAutoFixPolicy.TryAppend(config, originalRules, host, failures, mode))
         {
-            config.ConnectionRules ??= [];
-            if (config.ConnectionRules.Any(x => x.Target.Equals(host, StringComparison.OrdinalIgnoreCase)))
-            {
-                return;
-            }
-            config.ConnectionRules.Insert(0, new ConnectionRule { Target = host, Mode = mode });
+            return;
         }
         await ConfigHandler.SaveConfig(config);
         Logging.SaveLog($"{_tag}: rule added: {host} {mode}");
@@ -149,14 +199,14 @@ public sealed class SiteAutoFixManager
     private static Detector.Sample ToSample(ConnectionItem c)
     {
         var chains = c.chains ?? [];
-        return new(c.id ?? "", SiteCheckManager.NormalizeHost(c.metadata?.host), (long)c.upload, (long)c.download,
-            chains.Any(x => x.Equals(Global.BlockTag, StringComparison.OrdinalIgnoreCase)));
+        return new(c.id ?? "", SiteCheckManager.NormalizeHost(c.metadata?.host, stripWww: false), (long)c.upload, (long)c.download,
+            chains.Any(x => x.Equals(Global.BlockTag, StringComparison.OrdinalIgnoreCase)), c.metadata);
     }
 
     /// <summary>Connection outcomes per site; pure, for tests.</summary>
     public sealed class Detector
     {
-        public record Sample(string Id, string? Host, long Upload, long Download, bool Blocked);
+        public record Sample(string Id, string? Host, long Upload, long Download, bool Blocked, MetadataItem? Metadata = null);
 
         public static readonly TimeSpan Window = TimeSpan.FromMinutes(3);
         public static readonly TimeSpan StuckAfter = TimeSpan.FromSeconds(15);
@@ -172,14 +222,18 @@ public sealed class SiteAutoFixManager
         private sealed class Track
         {
             public required string Host;
+            public MetadataItem? Metadata;
             public long Up, Down;
             public DateTime FirstSeen;
             public bool Counted;
         }
 
         private readonly Dictionary<string, Track> _open = new();
-        private readonly Dictionary<string, List<(DateTime At, bool Ok)>> _events = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<(DateTime At, bool Ok, MetadataItem? Metadata)>> _events = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, DateTime> _reported = new(StringComparer.OrdinalIgnoreCase);
+
+        public MetadataItem[] Failures(string host) =>
+            _events[host].Where(e => !e.Ok).Select(e => e.Metadata ?? new MetadataItem()).Distinct().ToArray();
 
         public void Reset()
         {
@@ -214,6 +268,7 @@ public sealed class SiteAutoFixManager
                 {
                     continue;
                 }
+                t.Metadata ??= s.Metadata;
                 if (t.Down >= WorksFrom)
                 {
                     Add(t.Host, now, true);
@@ -221,7 +276,7 @@ public sealed class SiteAutoFixManager
                 }
                 else if (t.Down == 0 && t.Up > 0 && now - t.FirstSeen >= StuckAfter)
                 {
-                    Add(t.Host, now, false);
+                    Add(t.Host, now, false, t.Metadata);
                     t.Counted = true;
                 }
             }
@@ -231,7 +286,7 @@ public sealed class SiteAutoFixManager
                 if (!t.Counted && t.Up > 0)
                 {
                     // Closed: a short answer (a redirect, a 204) still counts as working.
-                    Add(t.Host, now, t.Down >= FailedBelow);
+                    Add(t.Host, now, t.Down >= FailedBelow, t.Metadata);
                 }
             }
 
@@ -262,13 +317,13 @@ public sealed class SiteAutoFixManager
             return result;
         }
 
-        private void Add(string host, DateTime at, bool ok)
+        private void Add(string host, DateTime at, bool ok, MetadataItem? metadata = null)
         {
             if (!_events.TryGetValue(host, out var list))
             {
                 _events[host] = list = [];
             }
-            list.Add((at, ok));
+            list.Add((at, ok, ok ? null : metadata));
         }
     }
 }

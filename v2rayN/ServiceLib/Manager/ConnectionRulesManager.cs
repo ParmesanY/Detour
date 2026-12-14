@@ -89,7 +89,10 @@ public class ConnectionRulesManager
         {
             return false;
         }
-        config.ConnectionRules = JsonUtils.DeepCopy(profile.Rules) ?? [];
+        lock (RulesLock)
+        {
+            config.ConnectionRules = JsonUtils.DeepCopy(profile.Rules) ?? [];
+        }
         return true;
     }
 
@@ -298,13 +301,20 @@ public class ConnectionRulesManager
                 rule.FallbackActive = same.FallbackActive;
                 rule.FallbackSince = same.FallbackSince;
                 rule.FallbackCount = same.FallbackCount;
+                if (same.Enabled == rule.Enabled && same.Server == rule.Server && old.IndexOf(same) == rules.Count)
+                {
+                    rule.AutoAddedMode = same.AutoAddedMode;
+                }
             }
             rules.Add(rule);
         }
 
         if (errors.Count == 0)
         {
-            config.ConnectionRules = rules;
+            lock (RulesLock)
+            {
+                config.ConnectionRules = rules;
+            }
         }
         return errors;
     }

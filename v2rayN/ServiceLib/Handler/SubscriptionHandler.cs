@@ -60,8 +60,9 @@ public class SubscriptionHandler(
             catch (Exception ex)
             {
                 var hashCode = $"{item.Remarks}->";
-                Logging.SaveLog("UpdateSubscription", ex);
-                await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgFailedImportSubscription}: {ex.Message}");
+                // Provider and parser exceptions may contain credentials, URLs or response fragments.
+                Logging.SaveLog($"UpdateSubscription: {ex.GetType().Name}");
+                await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgFailedImportSubscription}");
                 await updateFunc?.Invoke(false, "-------------------------------------------------------");
             }
         }
@@ -94,19 +95,13 @@ public class SubscriptionHandler(
 
     private async Task<bool> ProcessDownloadResult(string id, string result, string hashCode)
     {
-        if (result.IsNullOrEmpty())
+        if (string.IsNullOrWhiteSpace(result))
         {
-            await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgSubscriptionDecodingFailed}");
+            await updateFunc?.Invoke(false, $"{hashCode}{AppText.SubscriptionIncomplete}");
             return false;
         }
 
         await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgGetSubscriptionSuccessfully}");
-
-        // If result is too short, display content directly
-        if (result.Length < 99)
-        {
-            await updateFunc?.Invoke(false, $"{hashCode}{result}");
-        }
 
         await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartParsingSubscription}");
 
@@ -143,6 +138,27 @@ public class SubscriptionHandler(
             return $"'{t[0]}' (JSON)";
         }
         return t.Take(64).All(c => char.IsAsciiLetterOrDigit(c) || c is '+' or '/' or '=' or '-' or '_') ? "base64-like text" : "other text";
+    }
+
+    // A partial refresh would replace all existing profiles with just the sources that answered.
+    public static async Task<string> CombineSourcesAsync(string main, string? additionalUrls, Func<string, Task<string>> download)
+    {
+        static string Decode(string body) => Utils.IsBase64String(body) ? Utils.Base64Decode(body) : body;
+        static bool Missing(string body) => string.IsNullOrWhiteSpace(body) || body.TrimStart().StartsWith('<');
+
+        if (Missing(main)) return string.Empty;
+        var urls = (additionalUrls ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (urls.Length == 0) return main;
+        var first = Decode(main);
+        if (Missing(first)) return string.Empty;
+        var result = new StringBuilder(first);
+        foreach (var url in urls)
+        {
+            var source = Decode(await download(Utils.GetPunycode(url)));
+            if (Missing(source)) return string.Empty;
+            result.AppendLine().Append(source);
+        }
+        return result.ToString();
     }
 
     private class SubscriptionHandlerProcessor : IDisposable
@@ -247,13 +263,8 @@ public class SubscriptionHandler(
             // Download main subscription content
             var result = await DownloadMainSubscription();
 
-            // Process additional subscription links (if any)
-            if (_item.ConvertTarget.IsNullOrEmpty() && _item.MoreUrl.TrimEx().IsNotEmpty())
-            {
-                result = await DownloadAdditionalSubscriptions(result);
-            }
-
-            return result;
+            return await CombineSourcesAsync(result, _item.ConvertTarget.IsNullOrEmpty() ? _item.MoreUrl : null,
+                DownloadSubscriptionContent);
         }
 
         private async Task<string> DownloadMainSubscription()
@@ -284,45 +295,6 @@ public class SubscriptionHandler(
             // Download and return result directly
             MainUrl = url;
             return await DownloadSubscriptionContent(url);
-        }
-
-        private async Task<string> DownloadAdditionalSubscriptions(string mainResult)
-        {
-            var result = mainResult;
-
-            // If main subscription result is Base64 encoded, decode it first
-            if (result.IsNotEmpty() && Utils.IsBase64String(result))
-            {
-                result = Utils.Base64Decode(result);
-            }
-
-            // Process additional URL list
-            var lstUrl = _item.MoreUrl.TrimEx().Split(",") ?? [];
-            foreach (var it in lstUrl)
-            {
-                var url2 = Utils.GetPunycode(it);
-                if (url2.IsNullOrEmpty())
-                {
-                    continue;
-                }
-
-                var additionalResult = await DownloadSubscriptionContent(url2);
-
-                if (additionalResult.IsNotEmpty())
-                {
-                    // Process additional subscription results, add to main result
-                    if (Utils.IsBase64String(additionalResult))
-                    {
-                        result += Environment.NewLine + Utils.Base64Decode(additionalResult);
-                    }
-                    else
-                    {
-                        result += Environment.NewLine + additionalResult;
-                    }
-                }
-            }
-
-            return result;
         }
 
         public void Dispose()

@@ -66,6 +66,35 @@ public class DetourFeaturesTests
     }
 
     [Test]
+    public async Task SubscriptionCountersAndTrafficSplitUseBytes()
+    {
+        const long gb = 1L << 30;
+        var now = new DateTime(2026, 12, 14, 12, 0, 0);
+        var (text, warn) = ServiceLib.ViewModels.ConnectionPanelViewModel.FormatSubInfo(2 * gb, 10 * gb, 0, now);
+        await Assert.That(text).Contains(string.Format(AppText.SubInfoTraffic, $"{8:f1} GB", $"{10:f1} GB"));
+        await Assert.That(warn).IsFalse();
+        await Assert.That(Utils.FormatBytes(512)).IsEqualTo("512 B");
+        await Assert.That(Utils.FormatBytes(1536)).IsEqualTo($"{1.5:f1} KB");
+        await Assert.That(Utils.HumanFy(1024)).IsEqualTo($"{1:f1} MB");
+        var past = new DateTimeOffset(now).AddDays(-1).ToUnixTimeSeconds();
+        var expired = ServiceLib.ViewModels.ConnectionPanelViewModel.FormatSubInfo(12 * gb, 10 * gb, past, now);
+        await Assert.That(expired.Warning).IsTrue();
+        await Assert.That(expired.Text).Contains(string.Format(AppText.SubInfoExpired, "13.12.2026"));
+        await Assert.That(expired.Text).Contains("0 B");
+    }
+
+    [Test]
+    public async Task BadProviderCountersDoNotBreakProfileRefresh()
+    {
+        var info = ProviderSubscription.ParseUserInfo("upload=-2;download=512;total=1e40;expire=9999999999999");
+        await Assert.That(info!.Used).IsEqualTo(512L);
+        await Assert.That(info.Total).IsEqualTo(0L);
+        await Assert.That(info.Expire).IsEqualTo(0L);
+        var huge = ProviderSubscription.ParseUserInfo("upload=9223372036854775807;download=256");
+        await Assert.That(huge!.Used).IsEqualTo(long.MaxValue);
+    }
+
+    [Test]
     public async Task ProviderSubscription_LinksAndUserInfo()
     {
         await Assert.That(ProviderSubscription.ExtractSubscriptionUrl("happ://add/https://sub.example.com/abc")).IsEqualTo("https://sub.example.com/abc");

@@ -152,7 +152,8 @@ public sealed class BrowserBridgeManager
         }
         if (mode is { } m)
         {
-            var rule = own ?? new ConnectionRule { Target = host };
+            var rule = own == null ? new ConnectionRule { Target = host } : JsonUtils.DeepCopy(own)!;
+            rule.AutoAddedMode = null;
             rule.Mode = m;
             rule.Enabled = true;
             rule.Server = null;
@@ -388,7 +389,10 @@ public sealed class BrowserBridgeManager
             _changes.Add(now);
         }
         var config = AppManager.Instance.Config;
-        config.ConnectionRules = rules;
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            config.ConnectionRules = rules;
+        }
         await ConfigHandler.SaveConfig(config);
         Logging.SaveLog($"{_tag}: rules changed from the browser");
         RulesChanged?.Invoke();

@@ -28,7 +28,7 @@ public static class SiteCheckManager
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(12);
 
     /// <summary>"https://www.Site.com/path" → "site.com"; null when it isn't a domain.</summary>
-    public static string? NormalizeHost(string? input)
+    public static string? NormalizeHost(string? input, bool stripWww = true)
     {
         var s = (input ?? string.Empty).Trim();
         if (s.Length == 0)
@@ -44,7 +44,7 @@ public static class SiteCheckManager
             return null;
         }
         var host = uri.IdnHost.ToLowerInvariant().TrimEnd('.');
-        return host.StartsWith("www.") ? host[4..] : host;
+        return stripWww && host.StartsWith("www.") ? host[4..] : host;
     }
 
     /// <summary>The user's enabled rule that covers the host: its domain or a preset listing it.</summary>
@@ -62,7 +62,7 @@ public static class SiteCheckManager
             var target = r.Target.Trim();
             return ConnectionRuleParser.GetTargetKind(target) switch
             {
-                EConnectionTarget.Domain => Covers(target, host),
+                EConnectionTarget.Domain => SiteAutoFixPolicy.MatchesDomain(target, host) == true,
                 EConnectionTarget.Preset => ConnectionPresets.Find(target)?.Domains.Any(d => !d.Contains(':') && Covers(d, host)) == true,
                 _ => false,
             };
@@ -70,8 +70,9 @@ public static class SiteCheckManager
     }
 
     public static async Task<SiteCheckResult> CheckAsync(Config config, string host, IProgress<string>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default, Func<IPAddress[], bool>? allowDirect = null)
     {
+        var automatic = allowDirect != null;
         var url = $"https://{host}/";
         var current = FindRule(config.ConnectionRules, host)?.Mode;
         var zapret = ZapretManager.Instance;
@@ -79,7 +80,8 @@ public static class SiteCheckManager
         var zapretCovers = zapret.IsRunning && !ZapretManager.UsesTpws && current is EConnectionMode.Zapret or EConnectionMode.ZapretThenVpn;
 
         progress?.Report(AppText.SiteChecking);
-        var first = await FetchAsync(DirectHandler(), url, ct);
+        var first = await FetchAsync(DirectHandler(allowDirect), url, ct, automatic);
+        ct.ThrowIfCancellationRequested();
         int? direct = zapretCovers ? null : first;
         int? viaZapret = zapretCovers ? first : null;
 
@@ -87,8 +89,9 @@ public static class SiteCheckManager
         {
             progress?.Report(AppText.SiteCheckingZapret);
             viaZapret = ZapretManager.UsesTpws
-                ? await FetchAsync(SocksHandler(config.ZapretItem.SocksPort), url, ct)
-                : await FetchWithWinwsAsync(config, host, url, ct);
+                ? await FetchAsync(SocksHandler(config.ZapretItem.SocksPort), url, ct, automatic)
+                : await FetchWithWinwsAsync(config, host, url, ct, allowDirect);
+            ct.ThrowIfCancellationRequested();
         }
 
         // The VPN path tells "blocked" from "the site is down"; with a non-VPN rule the proxy wouldn't use the VPN.
@@ -99,7 +102,7 @@ public static class SiteCheckManager
             if (await IsListeningAsync(port, ct))
             {
                 progress?.Report(AppText.SiteCheckingVpn);
-                vpn = await FetchAsync(SocksHandler(port), url, ct);
+                vpn = await FetchAsync(SocksHandler(port), url, ct, automatic);
             }
         }
         return Evaluate(host, current, direct, viaZapret, vpn);
@@ -150,7 +153,8 @@ public static class SiteCheckManager
         return new(host, Ok(direct), Ok(zapret), Ok(vpn), mode, current, verdict);
     }
 
-    private static async Task<int?> FetchWithWinwsAsync(Config config, string host, string url, CancellationToken ct)
+    private static async Task<int?> FetchWithWinwsAsync(Config config, string host, string url, CancellationToken ct,
+        Func<IPAddress[], bool>? allowDirect)
     {
         var compiled = ConnectionRulesManager.Instance.Compile(config);
         try
@@ -166,7 +170,7 @@ public static class SiteCheckManager
             }
             // Let winws hook in before measuring.
             await Task.Delay(1500, ct);
-            return await FetchAsync(DirectHandler(), url, ct);
+            return await FetchAsync(DirectHandler(allowDirect), url, ct, allowDirect != null);
         }
         finally
         {
@@ -175,7 +179,7 @@ public static class SiteCheckManager
         }
     }
 
-    private static SocketsHttpHandler DirectHandler()
+    private static SocketsHttpHandler DirectHandler(Func<IPAddress[], bool>? allowDirect)
     {
         var localAddress = ZapretWatchdog.PhysicalIPv4Address();
         return new SocketsHttpHandler
@@ -185,6 +189,11 @@ public static class SiteCheckManager
             ConnectCallback = async (ctx, ct) =>
             {
                 var addresses = await ZapretWatchdog.ResolveDirectAsync(ctx.DnsEndPoint.Host, localAddress, ct);
+                if (allowDirect != null && !allowDirect(addresses))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    throw new HttpRequestException("Direct check cancelled by routing policy.");
+                }
                 return await ZapretWatchdog.ConnectBoundAsync(addresses, ctx.DnsEndPoint.Port, localAddress, ct);
             },
         };
@@ -198,8 +207,14 @@ public static class SiteCheckManager
     };
 
     /// <summary>HTTP status when enough data came through (past a DPI freeze), <see cref="NoData"/> when it didn't.</summary>
-    private static async Task<int> FetchAsync(SocketsHttpHandler handler, string url, CancellationToken ct)
+    private static async Task<int?> FetchAsync(SocketsHttpHandler handler, string url, CancellationToken ct, bool automatic)
     {
+        // A redirect may point at a host covered by a different rule. Keep the
+        // caller's stricter policy for service cards even on a manual check.
+        if (automatic)
+        {
+            handler.AllowAutoRedirect = false;
+        }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(_timeout);
         try
@@ -207,6 +222,10 @@ public static class SiteCheckManager
             using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36");
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            if (automatic && (int)response.StatusCode is >= 300 and < 400)
+            {
+                return null;
+            }
             await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
             var buffer = new byte[8192];
             var total = 0;
@@ -229,6 +248,22 @@ public static class SiteCheckManager
         {
             return NoData;
         }
+    }
+
+    /// <summary>Check just the service homepage through the existing core. No alternate paths or redirects.</summary>
+    public static async Task<bool?> CheckServiceAsync(ConnectionPreset service, CancellationToken ct)
+    {
+        var preset = ConnectionPresets.Services.Single(p => p.Id == service.Id);
+        var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        if (!await IsListeningAsync(port, ct))
+        {
+            return null;
+        }
+        var handler = SocksHandler(port);
+        handler.AllowAutoRedirect = false;
+        var status = await FetchAsync(handler, $"https://{preset.Domains[0]}/", ct, automatic: false);
+        ct.ThrowIfCancellationRequested();
+        return status is >= 200 and < 400;
     }
 
     private static async Task<bool> IsListeningAsync(int port, CancellationToken ct)

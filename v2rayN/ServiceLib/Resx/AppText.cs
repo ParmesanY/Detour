@@ -14,6 +14,40 @@ public static class AppText
 
     public static bool IsRussian => Ru;
 
+    public static string ServicesTitle => T("Сервисы", "Services");
+    public static string ServicesHint => T(
+        "Выберите три сервиса. Время проверки включает HTTPS-запрос к главной странице через Detour. Маршрут виден пять минут, если ядро сообщило о соединении.",
+        "Pick three services. Check time includes an HTTPS request to the homepage through Detour. The route is shown for five minutes when reported by the core.");
+    public static string ServiceCheckTime => T("HTTPS · {0} мс", "HTTPS · {0} ms");
+    public static string ServiceCheck => T("Проверить", "Check");
+    public static string ServicesCheckAll => T("Проверить все три", "Check all three");
+    public static string ServiceRule => T("Правило сайта", "Site rule");
+    public static string ServiceDefault => T("По умолчанию", "Default");
+    public static string ServiceOverride => T("Общий режим", "Override");
+    public static string ServiceConnection => T("Последнее соединение", "Last connection");
+    public static string ServiceUnknown => T("Нет свежих данных", "No recent data");
+    public static string ServiceHistory => T("Переключения за сеанс", "Switches this session");
+    public static string ServiceEmpty => T("Автоматических переключений между zapret и VPN пока не было.",
+        "No automatic switches between zapret and VPN yet.");
+    public static string ServiceFailed => T("Повторные сбои проверки zapret", "Repeated zapret check failures");
+    public static string ServiceRecovered => T("Все адреса снова прошли проверку zapret", "All endpoints passed the zapret checks");
+    public static string ServicePending => T("Новый маршрут ещё не проверен", "New route not checked yet");
+    public static string ServiceAuto => T("Правила, добавленные автоматически", "Automatically added rules");
+    public static string ServiceUndo => T("Отменить", "Undo");
+    public static string ServiceKeep => T("Больше не менять автоматически", "Keep as manual rule");
+    public static string ServiceKeepHint => T("Оставить это правило как ручное. Пока оно включено, Detour пропустит сайт при автоисправлении.",
+        "Keep this rule as a manual one. While enabled it excludes the site from automatic fixes.");
+    public static string ServiceSaveError => T("Не удалось сохранить изменения. Проверьте текущие правила.", "Could not save changes. Check the current rules.");
+    public static string ServiceCheckError => T("Не удалось выполнить проверку.", "Could not run the check.");
+    public static string ServiceHealthName(ServiceHealth health) => health switch
+    {
+        ServiceHealth.Checking => T("Проверяем…", "Checking…"),
+        ServiceHealth.Working => T("Работает", "Working"),
+        ServiceHealth.Unavailable => T("Недоступен", "Unavailable"),
+        ServiceHealth.CoreOffline => T("Локальный прокси недоступен", "Local proxy unavailable"),
+        _ => ServiceUnknown,
+    };
+
     // Navigation
     public static string NavServers => T("Серверы", "Servers");
     public static string NavRules => T("Правила", "Rules");
@@ -463,7 +497,7 @@ public static class AppText
         "Для zapret нужны права администратора (драйвер WinDivert). Перезапустите клиент от имени администратора.",
         "zapret needs administrator rights (WinDivert driver). Restart the client as administrator.");
     public static string ZapretRegistryAsking => T("Спрашиваю Detour Map, что работает у вашего провайдера…", "Asking Detour Map what works on your ISP…");
-    public static string ZapretRegistryNote => T("из реестра Detour Map: сработала у {0} из {1} человек в сети {2}", "from the Detour Map registry: worked for {0} of {1} people on {2}");
+    public static string ZapretRegistryNote => T("Detour Map, сеть {2}. Успешных результатов {0} из {1}", "Detour Map, {2}. Successful results: {0} of {1}");
     public static string ZapretExperimentalNote => T(
         "экспериментальная: поддельный пакет с адресом из белого списка (vk.com, yandex.ru, onetrust.com). Если вы участвуете в Detour Map, результат поможет понять, у каких провайдеров она работает",
         "experimental: a fake packet with a whitelisted name (vk.com, yandex.ru, onetrust.com). With Detour Map on, the result shows which ISPs it works for");
@@ -673,11 +707,14 @@ public static class AppText
         "Waiting {0} s: the ISP freezes a server for 2 minutes after frequent connections to it");
     public static string AutoFixSites => T("Чинить сайты сами", "Fix sites by itself");
     public static string AutoFixSitesHint => T(
-        "Если сайт без правила раз за разом не открывается, Detour проверит его напрямую, через zapret и через VPN и сам добавит правило. Ваши правила не меняет — только подсказывает. Работает в режиме «весь компьютер».",
-        "When a site without a rule keeps failing, Detour checks it directly, through zapret and through the VPN and adds a rule itself. Your own rules are never changed, only suggested. Works in whole-computer mode.");
+        "В режиме «весь компьютер» Detour проверяет проблемные сайты без правила и добавляет подходящий маршрут в конец списка. Если прямая проверка может нарушить ваши правила, Detour её пропустит.",
+        "In whole-computer mode, Detour checks failing sites without a rule and adds a route at the end of the list. It skips direct checks that could conflict with your rules.");
     public static string AutoFixApplied => T(
-        "{0} не открывался — добавлено правило «{1}» (вверху списка на странице «Правила», там же его можно убрать).",
-        "{0} didn't open: added the rule \"{1}\" (at the top of the Rules page, where it can be removed).");
+        "{0} не открывался. В конец списка «Правила» добавлено правило «{1}». Там же его можно убрать.",
+        "{0} didn't open. Added \"{1}\" at the end of the Rules list. You can remove it there.");
+    public static string AutoFixSkipped => T(
+        "{0} не открывается. Прямая проверка пропущена, чтобы сохранить ваши настройки. Проверьте маршрут на странице «Правила».",
+        "{0} failed to load. Skipped the direct check to respect your settings. Review the route on the Rules page.");
     public static string AutoFixSuggest => T(
         "{0} не открывается по вашему правилу «{1}». Проверка показала, что подойдёт «{2}» — поменяйте правило на странице «Правила».",
         "{0} doesn't open with your rule ({1}). The check suggests: {2}; change the rule on the Rules page.");
@@ -880,7 +917,10 @@ public static class AppText
         "Summary: no obvious leaks. The VPN itself can't be hidden on a PC, but Russian services see an ordinary connection.");
     public static string VisSummaryWarn => T("Итог: стоит исправить пунктов: {0} (помечены [!]).", "Summary: {0} item(s) worth fixing (marked [!]).");
     public static string SubInfoTitle => T("Подписка: ", "Subscription: ");
-    public static string SubInfoTraffic => T("{0} из {1}", "{0} of {1}");
+    public static string SubInfoTraffic => T("осталось {0} из {1}", "{0} of {1} left");
+    public static string SubInfoExpired => T("истекла {0}", "expired {0}");
+    public static string SubscriptionIncomplete => T("Не удалось загрузить все данные подписки. Список серверов сохранён без изменений.",
+        "Could not download all subscription data. The server list is unchanged.");
     public static string SubInfoUsed => T("израсходовано {0}", "{0} used");
     public static string SubInfoExpire => T("до {0}", "until {0}");
     public static string SubSendHwid => T("Провайдер требует привязку устройства (HWID)", "Provider requires device binding (HWID)");

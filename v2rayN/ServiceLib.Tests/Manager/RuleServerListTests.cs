@@ -41,7 +41,7 @@ public class RuleServerListTests
         var alive = new HashSet<string> { "b", "c" };
         var selected = new List<string>();
         Task<bool> Probe(string m) => Task.FromResult(alive.Contains(m));
-        Task Select(string s, string m) { selected.Add(m); return Task.CompletedTask; }
+        Task<bool> Select(string s, string m, CancellationToken ct) { selected.Add(m); return Task.FromResult(true); }
         var list = new RuleServerFailover.ListState("servers: a; b; c", ["a", "b", "c"]);
 
         await Assert.That(await RuleServerFailover.CheckAsync(list, Probe, Select)).IsNull(); // 1st failure
@@ -60,5 +60,46 @@ public class RuleServerListTests
         await RuleServerFailover.CheckAsync(list, Probe, Select);
         await Assert.That(await RuleServerFailover.CheckAsync(list, Probe, Select)).IsNull();
         await Assert.That(list.Current).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task FailedSelectorUpdateKeepsCurrentServerAndRetriesNextRound()
+    {
+        var list = new RuleServerFailover.ListState("servers: a; b", ["a", "b"]) { Failures = 1 };
+        Task<bool> Probe(string name) => Task.FromResult(name == "b");
+        var result = await RuleServerFailover.CheckAsync(list, Probe, (_, _, _) => Task.FromResult(false));
+        await Assert.That(result).IsNull();
+        await Assert.That(list.Current).IsEqualTo(0);
+        await Assert.That(list.LastDown).IsNull();
+        result = await RuleServerFailover.CheckAsync(list, Probe, (_, _, _) => Task.FromResult(true));
+        await Assert.That(result).IsEqualTo("b");
+        await Assert.That(list.LastDown).IsEqualTo("a");
+        await Assert.That(list.Failures).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CoreReloadDuringBackupProbeCancelsSwitch()
+    {
+        using var cts = new CancellationTokenSource();
+        var list = new RuleServerFailover.ListState("servers: a; b", ["a", "b"]) { Failures = 1 };
+        Task<bool> Probe(string name)
+        {
+            if (name == "b") cts.Cancel();
+            return Task.FromResult(name == "b");
+        }
+        var requested = false;
+        try
+        {
+            await RuleServerFailover.CheckAsync(list, Probe, (_, _, _) =>
+            {
+                requested = true;
+                return Task.FromResult(true);
+            }, cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        await Assert.That(cts.IsCancellationRequested).IsTrue();
+        await Assert.That(requested).IsFalse();
+        await Assert.That(list.Current).IsEqualTo(0);
+        await Assert.That(list.LastDown).IsNull();
     }
 }

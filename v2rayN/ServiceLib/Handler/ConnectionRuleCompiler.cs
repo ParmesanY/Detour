@@ -153,7 +153,7 @@ public static class ConnectionRuleCompiler
         return copy;
     }
 
-    private static (List<string> Domains, List<string> Ips, List<string> Processes) Expand(ConnectionRule rule, List<string> warnings)
+    internal static (List<string> Domains, List<string> Ips, List<string> Processes) Expand(ConnectionRule rule, List<string> warnings)
     {
         var target = rule.Target.Trim();
         switch (ConnectionRuleParser.GetTargetKind(target))

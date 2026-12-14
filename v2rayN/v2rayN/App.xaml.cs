@@ -47,7 +47,8 @@ public partial class App
             return;
         }
 
-        if (!AppManager.Instance.InitApp())
+        var startDisconnected = e.Args.Contains("--start-disconnected", StringComparer.OrdinalIgnoreCase);
+        if (!AppManager.Instance.InitApp(startDisconnected))
         {
             UI.Show($"Loading GUI configuration file is abnormal,please restart the application{Environment.NewLine}加载GUI配置文件异常,请重启应用");
             Environment.Exit(0);

@@ -2,6 +2,23 @@ namespace ServiceLib.Tests.Manager;
 
 public class DirectDnsTests
 {
+    [Test]
+    public async Task OnlyStandaloneCustomProfilesCanStartBeforeDnsProbeCompletes()
+    {
+        var custom = new CoreConfigContext
+        {
+            Node = new ProfileItem { ConfigType = EConfigType.Custom },
+            RunCoreType = ECoreType.Xray,
+        };
+        var generated = custom with { Node = new ProfileItem { ConfigType = EConfigType.VLESS } };
+        var tun = generated with { IsTunEnabled = true, RunCoreType = ECoreType.sing_box };
+        await Assert.That(CoreManager.NeedsDnsBeforeStart(custom, null)).IsFalse();
+        await Assert.That(CoreManager.NeedsDnsBeforeStart(generated, null)).IsTrue();
+        await Assert.That(CoreManager.NeedsDnsBeforeStart(custom with { IsTunEnabled = true }, null)).IsTrue();
+        await Assert.That(CoreManager.NeedsDnsBeforeStart(custom, tun)).IsTrue();
+        await Assert.That(CoreManager.NeedsDnsBeforeStart(custom, generated)).IsTrue();
+    }
+
     /// <summary>A response to <paramref name="query"/> with the given flags and answer records.</summary>
     private static byte[] Response(byte[] query, byte flags2, byte flags3, params (ushort Type, byte[] Data)[] answers)
     {

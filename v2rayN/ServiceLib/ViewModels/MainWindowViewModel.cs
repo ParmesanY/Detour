@@ -405,6 +405,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             return;
         }
 
+        var startup = Stopwatch.StartNew();
         //await ConfigHandler.InitBuiltinRouting(_config);
         await ConfigHandler.InitBuiltinDNS(_config);
         await ConfigHandler.InitBuiltinFullConfigTemplate(_config);
@@ -419,20 +420,23 @@ public partial class MainWindowViewModel : MyReactiveObject
         BlockMapManager.Instance.Start(_config);
         TrafficSplitManager.Instance.Start(_config);
         KillSwitchManager.Instance.Start(_config);
-        FailoverManager.Instance.SwitchRequested += (indexId, remarks) =>
+        FailoverManager.Instance.SwitchRequested += (indexId, _, context) =>
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {
-                NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFailoverSwitched, remarks));
-                await ProfilesViewModel.SetDefaultServer(indexId);
+                if (!FailoverManager.Instance.IsCurrent(_config, context)) return;
+                await ProfilesViewModel.SetDefaultServer(indexId, context);
             });
         FailoverManager.Instance.Start();
         SiteAutoFixManager.Instance.Start();
+        StallWatchManager.Instance.ConnectionsPolled += (now, items) => ServiceJournal.Instance.Observe(_config, now, items);
         // The emergency mode was on when the app closed: the servers are probably still blocked.
         _ = EmergencyModeManager.Instance.ResumeAsync();
         StallWatchManager.Instance.Start();
         GameModeManager.Instance.Start();
         AntiCheatGuard.Instance.Start();
         BrowserBridgeManager.Instance.Apply(_config);
+        NetworkResumeManager.Instance.RecoveryStarted += FailoverManager.Instance.NotifyReloaded;
+        NetworkResumeManager.Instance.RecoveryStarted += ServiceJournal.Instance.CoreReloaded;
         NetworkResumeManager.Instance.ReconnectRequested += cardChanged =>
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {
@@ -484,7 +488,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         {
             _ = Task.Run(() => ConnectionRulesManager.Instance.SyncZapretAsync(_config));
         }
-        else if (Utils.IsWindows() && _config.ZapretItem.Enabled && ZapretManager.Instance.IsInstalled)
+        // A one-off disconnected launch must not restart elevated and reapply ConnectOnStartup.
+        else if (Utils.IsWindows() && !AppManager.Instance.StartDisconnected
+            && _config.ZapretItem.Enabled && ZapretManager.Instance.IsInstalled)
         {
             if (!Utils.IsAdministrator())
             {
@@ -552,8 +558,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         {
             await StatisticsManager.Instance.Init(_config, UpdateStatisticsHandler);
         }
+        var beforeServers = startup.ElapsedMilliseconds;
         await RefreshServersDispatcherAsync();
-
+        Logging.SaveLog($"Startup: initialization {beforeServers} ms, server list {startup.ElapsedMilliseconds - beforeServers} ms");
         await Reload();
 
         if (ProfilesViewModel != null)
@@ -1070,6 +1077,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         {
             FailoverManager.Instance.NotifyReloaded();
             SiteAutoFixManager.Instance.NotifyCoreReloaded();
+            ServiceJournal.Instance.CoreReloaded();
             Logging.SaveLog($"Reload: done in {reloadWatch.ElapsedMilliseconds} ms{(_hasNextReloadJob ? ", running the queued one" : "")}");
             SetReloadEnabled(true);
             _reloadSemaphore.Release();

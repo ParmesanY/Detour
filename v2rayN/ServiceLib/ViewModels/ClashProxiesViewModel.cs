@@ -324,9 +324,9 @@ public partial class ClashProxiesViewModel : MyReactiveObject
             return;
         }
 
-        await ClashApiManager.Instance.SetActiveProxy(groupName, nodeName);
+        var changed = await ClashApiManager.Instance.SetActiveProxy(groupName, nodeName);
         await GetClashProxies();
-        NoticeManager.Instance.Enqueue(ResUI.OperationSuccess);
+        NoticeManager.Instance.Enqueue(changed ? ResUI.OperationSuccess : ResUI.OperationFailed);
     }
 
     private async Task GetClashModes()

@@ -46,6 +46,25 @@ public class ConfigHandlerCustomSubscriptionTests
     }
 
     [Test]
+    public async Task MissingSourceNeverProducesPartialSubscription()
+    {
+        const string extra = "https://example.org/a, https://example.org/b";
+        const string first = "vless://first";
+        const string second = "vless://second";
+        var noMain = await SubscriptionHandler.CombineSourcesAsync("", extra, _ => throw new InvalidOperationException());
+        await Assert.That(noMain).IsEmpty();
+        foreach (var broken in new[] { "", "  ", "<html>service unavailable</html>", Convert.ToBase64String(Encoding.UTF8.GetBytes("<html>login</html>")) })
+        {
+            var partial = await SubscriptionHandler.CombineSourcesAsync(first, extra,
+                url => Task.FromResult(url.EndsWith("/a") ? second : broken));
+            await Assert.That(partial).IsEmpty();
+        }
+        var valid = await SubscriptionHandler.CombineSourcesAsync(first, "https://example.org/a, ",
+            _ => Task.FromResult(Convert.ToBase64String(Encoding.UTF8.GetBytes(second))));
+        await Assert.That(valid).IsEqualTo(first + Environment.NewLine + second);
+    }
+
+    [Test]
     public async Task AddBatchServers_UnsuccessfulSubscriptionUpdate_PreservesExistingProfiles()
     {
         var config = CoreConfigTestFactory.CreateConfig();

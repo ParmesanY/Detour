@@ -205,6 +205,7 @@
                             Margin="0,2,0,0"
                             FontSize="10.5"
                             Text="{Binding SubInfoText}"
+                            ToolTip="{Binding SubInfoText}"
                             TextTrimming="CharacterEllipsis">
                             <TextBlock.Style>
                                 <Style BasedOn="{StaticResource DetourMono}" TargetType="TextBlock">
@@ -524,6 +525,13 @@
                     Style="{StaticResource DetourLabel}"
                     Text="{x:Static resx:AppText.ToolsTitle}" />
                 <WrapPanel Orientation="Horizontal">
+                    <ui:Button
+                        Margin="0,0,8,0"
+                        Padding="10,4"
+                        Appearance="Secondary"
+                        Click="BtnServices_Click"
+                        Content="{x:Static resx:AppText.ServicesTitle}"
+                        Icon="{ui:SymbolIcon Globe24}" />
                     <ui:Button
                         Margin="0,0,8,0"
                         Padding="10,4"

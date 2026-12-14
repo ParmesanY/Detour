@@ -66,8 +66,11 @@ public class ConnectionLearningManager
             }
         }
 
-        rule.LearnedDomains = [.. domains.Order(StringComparer.OrdinalIgnoreCase)];
-        rule.LearnedIps = [.. ips.Order(StringComparer.Ordinal)];
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            rule.LearnedDomains = [.. domains.Order(StringComparer.OrdinalIgnoreCase)];
+            rule.LearnedIps = [.. ips.Order(StringComparer.Ordinal)];
+        }
         return (domains.Count - startDomains, ips.Count - startIps);
     }
 

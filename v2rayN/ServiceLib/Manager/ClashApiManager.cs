@@ -136,7 +136,7 @@ public sealed class ClashApiManager
         return -1;
     }
 
-    public async Task SetActiveProxy(string groupName, string nodeName)
+    public async Task<bool> SetActiveProxy(string groupName, string nodeName, CancellationToken ct = default)
     {
         try
         {
@@ -147,12 +147,18 @@ public sealed class ClashApiManager
                 ["name"] = nodeName,
             };
             var jsonString = JsonUtils.Serialize(jsonObject);
-            var content = new StringContent(jsonString, Encoding.UTF8, "application/json");
-            await httpClient.PutAsync(url, content);
+            using var content = new StringContent(jsonString, Encoding.UTF8, "application/json");
+            using var response = await httpClient.PutAsync(url, content, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                Logging.SaveLog($"{_tag}: selector update rejected (HTTP {(int)response.StatusCode})");
+            }
+            return response.IsSuccessStatusCode;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             Logging.SaveLog(_tag, ex);
+            return false;
         }
     }
 

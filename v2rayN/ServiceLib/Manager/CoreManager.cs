@@ -82,6 +82,28 @@ public class CoreManager
         }
     }
 
+    // A standalone custom profile supplies its own DNS. Generated configs and
+    // the TUN pre-core can depend on DirectDns.CoreEndpoint during generation.
+    public static bool NeedsDnsBeforeStart(CoreConfigContext main, CoreConfigContext? pre)
+        => main.Node.ConfigType != EConfigType.Custom || main.IsTunEnabled || pre != null;
+
+    private static async Task ProbeDnsAsync(bool background)
+    {
+        using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        try
+        {
+            await DirectDns.EnsureProbedAsync(ct: probe.Token);
+        }
+        catch (OperationCanceledException) when (probe.IsCancellationRequested)
+        {
+            // Keep the last known endpoint.
+        }
+        catch (Exception ex) when (background)
+        {
+            Logging.SaveLog("Core DNS probe", ex);
+        }
+    }
+
     /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
     /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
     public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
@@ -94,15 +116,13 @@ public class CoreManager
 
         var node = mainContext.Node;
         var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
-        // Which direct DNS gets past this ISP decides the cores' core-dns (VPN server names under TUN).
-        try
+        if (NeedsDnsBeforeStart(mainContext, preContext))
         {
-            using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            await DirectDns.EnsureProbedAsync(ct: probe.Token);
+            await ProbeDnsAsync(background: false);
         }
-        catch (OperationCanceledException)
+        else
         {
-            // keep the last known endpoint
+            _ = ProbeDnsAsync(background: true);
         }
         var result = await CoreConfigHandler.GenerateClientConfig(mainContext, fileName);
         if (result.Success != true)

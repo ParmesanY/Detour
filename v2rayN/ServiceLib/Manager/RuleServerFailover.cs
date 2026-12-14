@@ -82,7 +82,7 @@ public sealed class RuleServerFailover
                 foreach (var list in lists)
                 {
                     var from = list.Names[list.Current];
-                    if (await CheckAsync(list, ProbeAsync, SelectAsync, ct) != null)
+                    if (await CheckAsync(list, ProbeAsync, ClashApiManager.Instance.SetActiveProxy, ct) != null)
                     {
                         NoticeManager.Instance.Enqueue(string.Format(AppText.RuleServerSwitched,
                             RuleTargets(list.ListText), from, list.Names[list.Current]));
@@ -114,9 +114,12 @@ public sealed class RuleServerFailover
 
     /// <summary>One check of a list. Returns the member switched to, or null when nothing changed.</summary>
     public static async Task<string?> CheckAsync(ListState list, Func<string, Task<bool>> probe,
-        Func<string, string, Task> select, CancellationToken ct = default)
+        Func<string, string, CancellationToken, Task<bool>> select, CancellationToken ct = default)
     {
-        if (await probe(list.Members[list.Current]))
+        ct.ThrowIfCancellationRequested();
+        var healthy = await probe(list.Members[list.Current]);
+        ct.ThrowIfCancellationRequested();
+        if (healthy)
         {
             list.Failures = 0;
             return null;
@@ -133,8 +136,14 @@ public sealed class RuleServerFailover
             {
                 continue;
             }
+            // A probe may outlive its core. Never send that result to the replacement selector.
+            ct.ThrowIfCancellationRequested();
+            if (!await select(list.Selector, list.Members[i], ct))
+            {
+                return null;
+            }
+            ct.ThrowIfCancellationRequested();
             Logging.SaveLog($"RuleServerFailover: {list.Selector}: {list.Names[list.Current]} is down -> {list.Names[i]}");
-            await select(list.Selector, list.Members[i]);
             list.LastDown = list.Names[list.Current];
             list.Current = i;
             list.Failures = 0;
@@ -145,7 +154,4 @@ public sealed class RuleServerFailover
 
     private static async Task<bool> ProbeAsync(string outbound)
         => await ClashApiManager.Instance.ProbeDelay(outbound, ProbeTimeoutMs) > 0;
-
-    private static Task SelectAsync(string selector, string outbound)
-        => ClashApiManager.Instance.SetActiveProxy(selector, outbound);
 }

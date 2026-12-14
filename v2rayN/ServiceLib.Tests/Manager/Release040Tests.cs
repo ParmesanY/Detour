@@ -72,6 +72,14 @@ public class Release040Tests
     }
 
     [Test]
+    public async Task BulkProbe_OnlyAFullPayloadCountsAsSuccess()
+    {
+        await Assert.That(FailoverManager.BulkOutcome(0, 65_536)).IsNull();
+        await Assert.That(FailoverManager.BulkOutcome(18_000, 65_536)).IsEqualTo(TransportStats.Outcome.Frozen);
+        await Assert.That(FailoverManager.BulkOutcome(65_536, 65_536)).IsEqualTo(TransportStats.Outcome.Ok);
+    }
+
+    [Test]
     public async Task IsFrozen_OnlyWhenDataStopsShort()
     {
         await Assert.That(FailoverManager.IsFrozen(18_000, 65_536)).IsTrue();

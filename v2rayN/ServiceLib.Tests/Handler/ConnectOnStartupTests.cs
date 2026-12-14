@@ -2,6 +2,17 @@ namespace ServiceLib.Tests.Handler;
 
 public class ConnectOnStartupTests
 {
+    [Test]
+    public async Task OneOffDisconnectedLaunchPreservesNextStartup()
+    {
+        var config = Make(true, true, tun: true, sys: ESysProxyType.ForcedChange);
+        ConfigHandler.ApplyConnectOnStartup(config, startDisconnected: true);
+        await Assert.That(config.TunModeItem.EnableTun).IsFalse();
+        await Assert.That(config.SystemProxyItem.SysProxyType).IsEqualTo(ESysProxyType.ForcedClear);
+        ConfigHandler.ApplyConnectOnStartup(config);
+        await Assert.That(config.TunModeItem.EnableTun).IsTrue();
+    }
+
     private static Config Make(bool? connect, bool? preferTun, string? indexId = "abc", bool tun = false,
         ESysProxyType sys = ESysProxyType.ForcedClear) => new()
     {

@@ -23,6 +23,9 @@ public class ConnectionRule
     /// </summary>
     public string? Server { get; set; }
 
+    /// <summary>Present only while the automatically added domain rule is untouched.</summary>
+    public EConnectionMode? AutoAddedMode { get; set; }
+
     /// <summary>
     /// For <see cref="EConnectionMode.ZapretThenVpn" />: set when zapret did not work and the
     /// target was moved to VPN. Kept in the config so the decision survives a restart.

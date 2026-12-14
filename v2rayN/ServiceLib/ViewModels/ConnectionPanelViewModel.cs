@@ -145,24 +145,25 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         }
     }
 
-    /// <summary>"Подписка: 12.3 GB из 100 GB · до 01.12.2026"; warn when ≥90% used or ≤3 days left.</summary>
+    /// <summary>Provider counters are bytes. Warn when ≥90% used or ≤3 days left.</summary>
     public static (string Text, bool Warning) FormatSubInfo(long used, long total, long expire, DateTime now)
     {
         var parts = new List<string>();
         var warn = false;
+        used = Math.Max(0, used);
         if (total > 0)
         {
-            parts.Add(string.Format(AppText.SubInfoTraffic, Utils.HumanFy(used), Utils.HumanFy(total)));
+            parts.Add(string.Format(AppText.SubInfoTraffic, Utils.FormatBytes(Math.Max(0, total - used)), Utils.FormatBytes(total)));
             warn |= used >= total * 0.9;
         }
         else if (used > 0)
         {
-            parts.Add(string.Format(AppText.SubInfoUsed, Utils.HumanFy(used)));
+            parts.Add(string.Format(AppText.SubInfoUsed, Utils.FormatBytes(used)));
         }
-        if (expire > 0)
+        if (expire > 0 && expire <= DateTimeOffset.MaxValue.ToUnixTimeSeconds())
         {
             var until = DateTimeOffset.FromUnixTimeSeconds(expire).LocalDateTime;
-            parts.Add(string.Format(AppText.SubInfoExpire, until.ToString("dd.MM.yyyy")));
+            parts.Add(string.Format(until <= now ? AppText.SubInfoExpired : AppText.SubInfoExpire, until.ToString("dd.MM.yyyy")));
             warn |= until - now <= TimeSpan.FromDays(3);
         }
         return parts.Count == 0 ? (string.Empty, false) : (AppText.SubInfoTitle + string.Join(" · ", parts), warn);
@@ -171,7 +172,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     private void RefreshSavings()
     {
         var s = TrafficSplitManager.Instance.Snapshot();
-        static string Size(long b) => Utils.HumanFy(b);
+        static string Size(long b) => Utils.FormatBytes(b);
         static int Percent(long part, long all) => all > 0 ? (int)Math.Round(part * 100.0 / all) : 0;
 
         var today = s.TodayVpn + s.TodayDirect + s.TodayZapret;

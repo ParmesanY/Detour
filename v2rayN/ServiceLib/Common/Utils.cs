@@ -158,7 +158,14 @@ public class Utils
         }
     }
 
-    public static string HumanFy(long amount)
+    /// <summary>Raw byte counts from provider headers and core traffic counters.</summary>
+    public static string FormatBytes(long bytes)
+        => bytes < 1024 ? $"{bytes} B" : HumanFy(bytes / 1024.0);
+
+    /// <summary>Existing statistics and download callers supply kilobytes.</summary>
+    public static string HumanFy(long amount) => HumanFy((double)amount);
+
+    private static string HumanFy(double amount)
     {
         if (amount <= 0)
         {

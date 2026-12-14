@@ -10,7 +10,7 @@ namespace ServiceLib.Manager;
 /// </summary>
 public class ZapretWatchdog
 {
-    private static readonly Lazy<ZapretWatchdog> _instance = new(() => new(ProbeAsync, () => DateTime.Now));
+    private static readonly Lazy<ZapretWatchdog> _instance = new(() => new(ProbeAsync, () => DateTime.Now, ServiceJournal.Instance));
     public static ZapretWatchdog Instance => _instance.Value;
 
     private const string _tag = "ZapretWatchdog";
@@ -41,15 +41,17 @@ public class ZapretWatchdog
 
     private readonly Func<string, CancellationToken, Task<bool>> _probe;
     private readonly Func<DateTime> _now;
+    private readonly ServiceJournal? _journal;
     private readonly Dictionary<string, int> _failures = [];
     private readonly Dictionary<string, int> _successes = [];
     private int _started;
     private DateTime _startedAt;
 
-    public ZapretWatchdog(Func<string, CancellationToken, Task<bool>> probe, Func<DateTime> now)
+    public ZapretWatchdog(Func<string, CancellationToken, Task<bool>> probe, Func<DateTime> now, ServiceJournal? journal = null)
     {
         _probe = probe;
         _now = now;
+        _journal = journal;
     }
 
     /// <summary>
@@ -91,7 +93,7 @@ public class ZapretWatchdog
                         {
                             rulesSnapshot = config.ConnectionRules?.ToList() ?? [];
                         }
-                        var messages = await CheckOnceAsync(rulesSnapshot);
+                        var messages = await CheckOnceAsync(rulesSnapshot, activeConfig: config);
                         if (messages.Count > 0)
                         {
                             await ConfigHandler.SaveConfig(config);
@@ -133,7 +135,8 @@ public class ZapretWatchdog
     /// One check round. Changes rule state in place and returns a message per switched rule;
     /// an empty list means routing does not need to be regenerated.
     /// </summary>
-    public async Task<List<string>> CheckOnceAsync(IList<ConnectionRule> rules, CancellationToken cancellationToken = default)
+    public async Task<List<string>> CheckOnceAsync(IList<ConnectionRule> rules, CancellationToken cancellationToken = default,
+        Config? activeConfig = null)
     {
         var messages = new List<string>();
         List<ConnectionRule> snapshot;
@@ -159,39 +162,46 @@ public class ZapretWatchdog
 
             // Every key host must work: a service is broken if e.g. its gateway or video host is blocked.
             var results = await Task.WhenAll(urls.Select(u => _probe(u, cancellationToken)));
-            var works = results.All(ok => ok);
-            var name = DisplayName(rule);
-
-            if (rule.FallbackActive)
+            lock (ConnectionRulesManager.RulesLock)
             {
-                // On VPN: move to zapret only after it worked several times in a row.
-                var successes = works ? _successes.GetValueOrDefault(rule.Id) + 1 : 0;
-                _successes[rule.Id] = successes;
-                if (successes >= SuccessesToUseZapret)
+                if (!rule.Enabled || rule.Mode != EConnectionMode.ZapretThenVpn
+                    || activeConfig != null && (activeConfig.ConnectionRulesOverride != null
+                        || activeConfig.ConnectionRules?.Contains(rule) != true))
                 {
-                    rule.FallbackActive = false;
-                    rule.FallbackSince = null;
-                    _successes[rule.Id] = 0;
-                    _failures[rule.Id] = 0;
-                    messages.Add(string.Format(AppText.WatchdogToZapret, name));
+                    continue;
                 }
-                continue;
-            }
-
-            // On zapret: back to VPN after a few failures in a row.
-            var failures = works ? 0 : _failures.GetValueOrDefault(rule.Id) + 1;
-            _failures[rule.Id] = failures;
-            if (failures >= FailuresToFallback)
-            {
-                rule.FallbackActive = true;
-                rule.FallbackSince = _now();
-                rule.FallbackCount++;
-                _failures[rule.Id] = 0;
-                _successes[rule.Id] = 0;
-                messages.Add(string.Format(AppText.WatchdogToVpn, name));
+                ApplyResult(rule, results.All(ok => ok), messages);
             }
         }
         return messages;
+    }
+
+    private void ApplyResult(ConnectionRule rule, bool works, List<string> messages)
+    {
+        var name = DisplayName(rule);
+
+        if (rule.FallbackActive)
+        {
+            var successes = works ? _successes.GetValueOrDefault(rule.Id) + 1 : 0;
+            _successes[rule.Id] = successes;
+            if (successes < SuccessesToUseZapret) return;
+            rule.FallbackActive = false;
+            rule.FallbackSince = null;
+            messages.Add(string.Format(AppText.WatchdogToZapret, name));
+        }
+        else
+        {
+            var failures = works ? 0 : _failures.GetValueOrDefault(rule.Id) + 1;
+            _failures[rule.Id] = failures;
+            if (failures < FailuresToFallback) return;
+            rule.FallbackActive = true;
+            rule.FallbackSince = _now();
+            rule.FallbackCount++;
+            messages.Add(string.Format(AppText.WatchdogToVpn, name));
+        }
+        _successes[rule.Id] = 0;
+        _failures[rule.Id] = 0;
+        _journal?.Switched(rule, _now());
     }
 
     /// <summary>
