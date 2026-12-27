@@ -80,15 +80,23 @@ internal sealed class ConnectionProgress(string profile)
                 interrupted |= group.Interrupted;
                 routed |= group.Pinned != null || group.Observed != null;
             }
-            if (pending || selecting)
+            bool manual = groups.Any(g => g.Manual);
+            if (manual && pending && !groups.Any(g => g.Checking || g.Selecting))
+                return Show(AppText.ChecksManual, AppText.ChecksWaiting, retry: true);
+            if (pending || selecting || manual && groups.Any(g => g.Checking))
                 return Show(AppText.PanelChecking, blocked ? AppText.StepLookingBlocked : AppText.StepLooking);
+            if (manual) prefix += AppText.ChecksLastResult + " · ";
             if (passed == 0)
             {
                 var detail = interrupted ? AppText.StepStalled : routed ? AppText.StepRouteNoData : AppText.StepNoData;
-                return Show(AppText.PanelUnavailable, blocked ? $"{detail}. {AppText.StepBlocked}" : detail, true, retry: true);
+                var incomplete = groups.Any(g => g.Tested < g.Candidates.Length);
+                var title = incomplete ? string.Format(AppText.ChecksPending, groups.Sum(g => g.Tested), groups.Sum(g => g.Candidates.Length))
+                    : AppText.PanelUnavailable;
+                if (incomplete) detail += " · " + AppText.ChecksIncomplete;
+                return Show(title, blocked ? $"{detail}. {AppText.StepBlocked}" : detail, true, retry: true);
             }
             var coverage = string.Format(AppText.StepCoverage, passed, total);
-            if (passed == total) return Show(AppText.PanelOnline, coverage);
+            if (passed == total) return Show(manual ? AppText.ChecksManual : AppText.PanelOnline, coverage);
             if (missing != null) coverage += Environment.NewLine + string.Format(AppText.StepMissing, string.Join(", ", missing));
             return Show(AppText.PanelPartial, coverage, true, retry: true);
         }

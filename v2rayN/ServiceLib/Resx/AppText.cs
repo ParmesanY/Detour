@@ -627,6 +627,90 @@ public static class AppText
     public static string StepStalled => T("Сервер ответил, но загрузка прервалась", "Server replied but the transfer stalled");
     public static string StepRouteNoData => T("Узел выбран, но данные не получены", "Route selected, no data received");
     public static string StepMonitorLost => T("Проверка узлов остановилась. Переподключитесь", "Node checks stopped. Please reconnect");
+    public static string ChecksTitle => T("Проверки групп", "Group checks");
+    public static string ChecksMode => T("Режим проверок", "Check mode");
+    public static string ChecksManual => T("ВРУЧНУЮ", "MANUAL");
+    public static string ChecksPending => T("ПРОВЕРЕНО {0}/{1}", "CHECKED {0}/{1}");
+    public static string ChecksIncomplete => T("Проверены не все узлы", "Some nodes are still untested");
+    public static string ChecksWaiting => T("Запустите проверку, чтобы узнать состояние групп", "Run a check to see group status");
+    public static string ChecksNotRun => T("Нет результатов", "Not checked yet");
+    public static string ChecksLast => T("Последние данные", "Last payload");
+    public static string ChecksLastResult => T("Последняя проверка", "Last check");
+    public static string ChecksNodes => T("Проверено узлов {0}/{1}", "Nodes checked {0}/{1}");
+    public static string ChecksUnknownNode => T("Узел не определён · в группе {0}", "Node unknown · {0} in group");
+    public static string ChecksPassed => T("Успешных проверок {0} из {1}", "{0} of {1} checks passed");
+    public static string ChecksRun => T("Проверить", "Check now");
+    public static string ChecksGroups => T("Группы маршрутов", "Route groups");
+    public static string ChecksNone => T("В этом профиле нет поддерживаемых групп Xray.", "This profile has no supported Xray groups.");
+    public static string ChecksOffline => T("Подключитесь, чтобы увидеть группы маршрутов.", "Connect to see route groups.");
+    public static string ChecksPaused => T("Проверки приостановлены до восстановления подключения.", "Checks are paused until the connection recovers.");
+    public static string ChecksUsage => T("Прочитано за сеанс", "Read this session");
+    public static string ChecksScope => T("Счётчик учитывает содержимое ответов, включая пробы запасных узлов. У ядра свои проверки.",
+        "The counter includes response bodies from group checks and candidate probes. The core runs its own checks separately.");
+    public static string ChecksHistory => T("События за сеанс", "Session events");
+    public static string ChecksNoHistory => T("Пока нет событий", "No events yet");
+    public static string ChecksPreview => T("Предпросмотр отчёта", "Preview report");
+    public static string ChecksPrivacy => T("В отчёте только режим, время, события, результаты и объём данных. Его можно скопировать или сохранить на этом устройстве.",
+        "The report only includes the mode, times, events, results and usage. Copy it or save it on this device.");
+    public static string ChecksSaveError => T("Не удалось сохранить файл. Проверьте права на запись.", "Could not save the file. Check write permissions.");
+    public static string ChecksModeError => T("Режим изменён только до перезапуска. Не удалось сохранить настройки.", "The mode changed for this session only. Could not save settings.");
+
+    internal static string CheckMode(ServiceCheckMode mode) => mode switch
+    {
+        ServiceCheckMode.Economy => T("Экономный", "Economy"),
+        ServiceCheckMode.Manual => T("Вручную", "Manual"),
+        _ => T("Обычный", "Standard")
+    };
+
+    internal static string CheckModeHint(ServiceCheckMode mode) => mode switch
+    {
+        ServiceCheckMode.Economy => T("После трёх успешных проверок интервал вырастет с 2 до 4 минут. При сбое вернётся к 2 минутам.",
+            "After three successful checks the interval grows from 2 to 4 minutes. A failure brings it back to 2 minutes."),
+        ServiceCheckMode.Manual => T("Detour проверяет группы и подбирает узлы только по вашей команде.",
+            "Detour checks groups and selects alternatives only when you ask."),
+        _ => T("Detour проверяет группы каждые 2 минуты и при сбое ищет замену.",
+            "Detour checks groups every 2 minutes and looks for alternatives on failure.")
+    };
+
+    internal static string CheckName(CheckScope scope) => scope switch
+    {
+        CheckScope.Web => T("Сайты", "Web"),
+        CheckScope.Video => T("Видео", "Video"),
+        CheckScope.Combined => T("Сайты и видео", "Web and video"),
+        _ => ""
+    };
+
+    internal static string CheckReason(CheckFailure failure) => failure switch
+    {
+        CheckFailure.Timeout => T("истекло время ожидания", "timed out"),
+        CheckFailure.Dns => T("ошибка DNS", "DNS resolution failed"),
+        CheckFailure.Http => T("ошибка статуса HTTP", "unexpected HTTP status"),
+        CheckFailure.Content => T("неожиданный тип ответа", "unexpected content type"),
+        CheckFailure.Incomplete => T("получена только часть ответа", "incomplete response"),
+        CheckFailure.Transport => T("ошибка соединения", "connection failed"),
+        _ => ""
+    };
+
+    internal static string CheckAction(CheckEvent action) => action switch
+    {
+        CheckEvent.Started => StepProcess,
+        CheckEvent.Disconnected => T("Отключение", "Disconnected"),
+        CheckEvent.Sleep => T("Выход из сна", "Woke from sleep"),
+        CheckEvent.NetworkChanged => T("Смена сети", "Network changed"),
+        CheckEvent.RouteLost => T("Пропал маршрут", "Route lost"),
+        CheckEvent.Restarting => StepRestart,
+        CheckEvent.Restarted => StepRestarted,
+        CheckEvent.RestartFailed => T("Не удалось перезапустить Xray", "Xray restart failed"),
+        CheckEvent.Checked => T("Проверка", "Check"),
+        CheckEvent.CheckFailed => T("Сбой проверки", "Check failed"),
+        CheckEvent.Switched => T("Выбран другой узел", "Switched node"),
+        CheckEvent.Native => T("Выбор узла возвращён ядру", "Node selection returned to core"),
+        CheckEvent.Reverted => T("Возврат к предыдущему маршруту", "Route rolled back"),
+        CheckEvent.Empty => StepEmpty,
+        CheckEvent.Manual => CheckMode(ServiceCheckMode.Manual),
+        CheckEvent.Economy => CheckMode(ServiceCheckMode.Economy),
+        _ => CheckMode(ServiceCheckMode.Standard)
+    };
     public static string StepBusy => T("Локальный порт занят другим процессом", "Local port is in use by another process");
     public static string StepPortFailed => T("Локальный прокси не ответил", "Local proxy did not respond");
     public static string StepFailed => T("Не удалось запустить профиль. Проверьте журнал", "Profile startup failed. Check the log");

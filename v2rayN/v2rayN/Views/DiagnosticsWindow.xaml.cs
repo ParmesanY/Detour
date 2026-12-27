@@ -6,9 +6,20 @@ public partial class DiagnosticsWindow
 {
     private CancellationTokenSource? _cts;
 
-    public DiagnosticsWindow()
+    public DiagnosticsWindow() : this(null) { }
+
+    internal DiagnosticsWindow(string? report)
     {
         InitializeComponent();
+        if (report != null)
+        {
+            Title = titleBar.Title = AppText.ChecksPreview;
+            hint.Text = AppText.ChecksPrivacy;
+            txtReport.Text = report;
+            btnBlockMap.Visibility = btnVisibility.Visibility = btnNetCheck.Visibility =
+                btnRerun.Visibility = btnExport.Visibility = progress.Visibility = Visibility.Collapsed;
+            return;
+        }
         Loaded += async (_, _) => await RunAsync();
         Closed += (_, _) => _cts?.Cancel();
     }
@@ -152,7 +163,11 @@ public partial class DiagnosticsWindow
         };
         if (dlg.ShowDialog(this) == true)
         {
-            File.WriteAllText(dlg.FileName, txtReport.Text);
+            try { File.WriteAllText(dlg.FileName, txtReport.Text); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                NoticeManager.Instance.Enqueue(AppText.ChecksSaveError);
+            }
         }
     }
 }

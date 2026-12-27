@@ -58,6 +58,10 @@ public class ConnectionProgressTests
         await Assert.That(Read(p).Detail).Contains(AppText.StepLookingBlocked);
         group.Selecting = false;
         p.Availability(new(30, "(TEST) 192.0.2.2"));
+        group.TestedNode("a");
+        await Assert.That(Read(p).Title).IsEqualTo(string.Format(AppText.ChecksPending, 1, 2));
+        await Assert.That(Read(p).Detail).Contains(AppText.ChecksIncomplete);
+        group.TestedNode("b");
         await Assert.That(Read(p).Title).IsEqualTo(AppText.PanelUnavailable);
         await Assert.That(Read(p).Detail).Contains(AppText.StepBlocked);
         group.Observed = "b";

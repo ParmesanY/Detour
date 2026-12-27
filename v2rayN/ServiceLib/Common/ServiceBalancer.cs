@@ -31,34 +31,151 @@ internal sealed class ServiceBalancer
         internal bool FirstCheck { get; set; } = true;
         internal const int MonitorLost = -2;
         internal volatile int LastScore = -1;
+        internal volatile bool Checking;
         internal volatile bool Selecting;
         internal volatile bool Interrupted;
+        internal volatile CheckFailure[] Errors = [];
+        internal CheckSession? Session;
+        internal CheckScope Scope => Targets.Length == Video.Length ? CheckScope.Video
+            : Targets.Length == General.Length ? CheckScope.Web : CheckScope.Combined;
+        internal int FullScore => (1 << Targets.Length) - 1;
+        private readonly HashSet<string> _tested = new(StringComparer.Ordinal);
+        internal volatile int Tested;
+        private long _lastSuccess;
+        internal DateTimeOffset? LastSuccess => Interlocked.Read(ref _lastSuccess) is > 0 and var ticks
+            ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+        private int _healthy;
+
+        internal void TestedNode(string node)
+        {
+            if (_tested.Add(node)) Tested = _tested.Count;
+        }
+
+        internal bool AlreadyTested(string node) => _tested.Contains(node);
+
+        internal void Measured(int score)
+        {
+            if (score > 0) Interlocked.Exchange(ref _lastSuccess, DateTime.UtcNow.Ticks);
+            if ((Pinned ?? Observed) is { } node) TestedNode(node);
+            LastScore = score;
+        }
+
+        internal void BeginPass()
+        {
+            if (Tested != Candidates.Length && _healthy == 0) return;
+            _tested.Clear();
+            Tested = 0;
+        }
+
+        internal void CompleteCheck(bool completed)
+        {
+            _healthy = completed && LastScore == FullScore ? Math.Min(_healthy + 1, 3) : 0;
+            if (completed) Session?.Record(CheckEvent.Checked, this);
+            Checking = false;
+        }
+
+        private readonly object _gate = new();
+        private CancellationTokenSource? _round;
+        private volatile bool _paused;
+        private bool _reset;
+        private volatile ServiceCheckMode _mode;
         private volatile TaskCompletionSource? _retry;
 
-        internal bool CanRetry => _retry is { Task.IsCompleted: false };
-        internal bool RequestRetry() => _retry?.TrySetResult() == true;
-
-        internal async Task WaitForNextAsync(bool first, CancellationToken token)
+        internal bool Manual => _mode == ServiceCheckMode.Manual;
+        internal bool CanCheck => !_paused && _retry is { Task.IsCompleted: false };
+        internal bool CanRetry => CanCheck && LastScore != FullScore && (LastScore >= 0 || Manual);
+        internal bool RequestRetry(bool individual = false)
         {
-            var regular = TimeSpan.FromMinutes(2);
-            if (LastScore == (1 << Targets.Length) - 1)
-            {
-                await Task.Delay(regular, token).ConfigureAwait(false);
-                return;
-            }
+            lock (_gate)
+                return (individual ? CanCheck : CanRetry) && _retry?.TrySetResult() == true;
+        }
 
-            // Give the next batch one early chance if the first three couldn't open a protected pool.
-            var delay = first && BlockedFallback && LastScore == 0 && Candidates.Length > 3
-                ? TimeSpan.FromSeconds(10) : regular;
+        internal void Configure(ServiceCheckMode mode, bool paused)
+        {
+            lock (_gate)
+            {
+                if (_mode == mode && _paused == paused) return;
+                _mode = mode;
+                _paused = paused;
+                _reset |= paused;
+                if (_round != null && (_retry != null || Manual || paused)) _ = _round.CancelAsync();
+            }
+        }
+
+        internal void ResetMeasurements(bool networkChanged)
+        {
+            _tested.Clear();
+            Tested = _healthy = Cursor = 0;
+            FirstCheck = true;
+            LastScore = -1;
+            Observed = null;
+            Selecting = Interrupted = false;
+            Errors = [];
+            if (networkChanged)
+            {
+                Recent.Remember(null, 0);
+                Interlocked.Exchange(ref _lastSuccess, 0);
+            }
+        }
+
+        internal TimeSpan Delay(bool first, TimeSpan? initial = null)
+        {
+            if (_paused || Manual) return Timeout.InfiniteTimeSpan;
+            if (initial.HasValue) return initial.Value;
+            if (first && BlockedFallback && LastScore == 0 && Candidates.Length > 3 && Tested < Candidates.Length)
+                return TimeSpan.FromSeconds(10);
+            return TimeSpan.FromMinutes(_mode == ServiceCheckMode.Economy && _healthy >= 3 ? 4 : 2);
+        }
+
+        internal async Task WaitForNextAsync(bool first, CancellationToken token, TimeSpan? initial = null)
+        {
             var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _retry = retry;
             try
             {
-                await retry.Task.WaitAsync(delay, token).ConfigureAwait(false);
+                await retry.Task.WaitAsync(Delay(first, initial), token).ConfigureAwait(false);
                 LastScore = -1;
             }
             catch (TimeoutException) { }
             finally { _retry = null; }
+        }
+
+        internal async Task MonitorAsync(TimeSpan initial, Func<bool> ownsPort, Func<CancellationToken, Task> check,
+            Action<string> log, CancellationToken token)
+        {
+            var first = false;
+            while (true)
+            {
+                token.ThrowIfCancellationRequested();
+                using var round = CancellationTokenSource.CreateLinkedTokenSource(token);
+                Task wait;
+                lock (_gate)
+                {
+                    if (_reset) ResetMeasurements(networkChanged: true);
+                    _reset = false;
+                    _round = round;
+                    wait = WaitForNextAsync(first, round.Token, FirstCheck ? initial : null);
+                }
+                try
+                {
+                    await wait.ConfigureAwait(false);
+                    round.Token.ThrowIfCancellationRequested();
+                    if (!ownsPort()) break;
+                    first = FirstCheck;
+                    await check(round.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (round.IsCancellationRequested) { }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    log($"Auto service check failed ({ex.GetType().Name})");
+                }
+                finally
+                {
+                    lock (_gate) _round = null;
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            LastScore = MonitorLost;
         }
     }
 
@@ -113,12 +230,7 @@ internal sealed class ServiceBalancer
         foreach (var group in Groups)
         {
             group.Pinned = null;
-            group.Observed = null;
-            group.Cursor = 0;
-            group.FirstCheck = true;
-            group.LastScore = -1;
-            group.Selecting = false;
-            group.Interrupted = false;
+            group.ResetMeasurements(networkChanged: false);
         }
     }
 
@@ -179,30 +291,10 @@ internal sealed class ServiceBalancer
     {
         try
         {
-            await Task.Delay(InitialDelay, token).ConfigureAwait(false);
-            await Task.WhenAll(Groups.Select(RunGroupAsync)).ConfigureAwait(false);
+            await Task.WhenAll(Groups.Select(group => group.MonitorAsync(InitialDelay, ownsPort,
+                ct => CheckAsync(group, _channel.MeasureAsync, _channel.SelectAsync, log, ct, token), log, token))).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-
-        async Task RunGroupAsync(Group group)
-        {
-            while (ownsPort())
-            {
-                token.ThrowIfCancellationRequested();
-                var first = group.FirstCheck;
-                try
-                {
-                    await CheckAsync(group, log, token).ConfigureAwait(false);
-                }
-                catch (Exception ex) when (!token.IsCancellationRequested)
-                {
-                    log($"Auto service check failed ({ex.GetType().Name})");
-                }
-                await group.WaitForNextAsync(first, token).ConfigureAwait(false);
-            }
-            token.ThrowIfCancellationRequested();
-            group.LastScore = Group.MonitorLost;
-        }
     }
 
     internal Task CheckAsync(Group group, Action<string> log, CancellationToken token)
@@ -215,29 +307,38 @@ internal sealed class ServiceBalancer
     // service and restore at least one other. Never move a whole group on a single positive signal.
     internal static async Task CheckAsync(Group group,
         Func<Group, string?, CancellationToken, Task<int>> measure,
-        Func<Group, string?, CancellationToken, Task> select, Action<string> log, CancellationToken token)
+        Func<Group, string?, CancellationToken, Task> select, Action<string> log, CancellationToken token,
+        CancellationToken? lifetime = null)
     {
+        var completed = false;
+        group.Checking = true;
         try
         {
-            await CheckGroupAsync(group, measure, select, log, token).ConfigureAwait(false);
+            group.BeginPass();
+            await CheckGroupAsync(group, measure, select, log, token, lifetime ?? token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            completed = true;
         }
         catch (Exception) when (!token.IsCancellationRequested)
         {
             group.Recent.Remember(null, 0);
             if (!group.Selecting || group.LastScore < 0) group.LastScore = 0;
+            group.Session?.Record(CheckEvent.CheckFailed, group);
             throw;
         }
         finally
         {
             group.Selecting = false;
+            group.CompleteCheck(completed);
         }
     }
 
     private static async Task CheckGroupAsync(Group group,
         Func<Group, string?, CancellationToken, Task<int>> measure,
-        Func<Group, string?, CancellationToken, Task> select, Action<string> log, CancellationToken token)
+        Func<Group, string?, CancellationToken, Task> select, Action<string> log, CancellationToken token,
+        CancellationToken lifetime)
     {
-        var all = (1 << group.Targets.Length) - 1;
+        var all = group.FullScore;
         var recent = group.FirstCheck ? group.Recent.Read(Environment.TickCount64) : null;
         group.FirstCheck = false;
         if (recent == group.Pinned || !group.Candidates.Contains(recent)) recent = null;
@@ -246,7 +347,7 @@ internal sealed class ServiceBalancer
         {
             var score = await measure(group, null, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            group.LastScore = score;
+            group.Measured(score);
             group.Recent.Remember(score == all ? group.Pinned ?? group.Observed : null, Environment.TickCount64);
             return score;
         }
@@ -283,7 +384,7 @@ internal sealed class ServiceBalancer
                     token.ThrowIfCancellationRequested();
                     var tag = group.Candidates[group.Cursor];
                     group.Cursor = (group.Cursor + 1) % group.Candidates.Length;
-                    if (tag == group.Pinned || tag == recent) continue;
+                    if (tag == group.Pinned || tag == recent || group.AlreadyTested(tag)) continue;
                     pending.Add(Probe(tag));
                     tried++;
                 }
@@ -291,6 +392,8 @@ internal sealed class ServiceBalancer
                 var done = await Task.WhenAny(pending).ConfigureAwait(false);
                 pending.Remove(done);
                 var (candidate, score) = await done.ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                group.TestedNode(candidate);
                 if (!Improves(score, best)) continue;
                 best = score;
                 next = candidate;
@@ -311,31 +414,50 @@ internal sealed class ServiceBalancer
         current |= await Current().ConfigureAwait(false);
         if (current != 0 && (current == best || (current & best) != current)) return;
         var fallback = current == 0 ? null : group.Pinned;
-        async Task<int> Apply(string? tag)
+        var previous = group.Pinned;
+        async Task Switch(string? tag)
         {
-            token.ThrowIfCancellationRequested();
-            await select(group, tag, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
+            // Finish a routing command even if checks were disabled, so an unverified change can be undone.
+            await select(group, tag, lifetime).ConfigureAwait(false);
             group.Pinned = tag;
             group.Observed = null;
             group.LastScore = -1;
+            group.Errors = [];
+            group.Interrupted = false;
             group.Recent.Remember(null, 0);
-            // A successful routing RPC doesn't guarantee a working path through the group.
-            return await Current().ConfigureAwait(false);
+        }
+        async Task Revert()
+        {
+            await Switch(fallback).ConfigureAwait(false);
+            group.Session?.Record(CheckEvent.Reverted, group);
+            if (!token.IsCancellationRequested) await Current().ConfigureAwait(false);
         }
         int verified;
-        try { verified = await Apply(next).ConfigureAwait(false); }
-        catch (Exception) when (next != null && group.Pinned == next && !token.IsCancellationRequested)
+        try
         {
-            await Apply(fallback).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            await Switch(next).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            // A successful routing RPC doesn't guarantee a working path through the group.
+            verified = await Current().ConfigureAwait(false);
+        }
+        catch (Exception) when (!lifetime.IsCancellationRequested && group.Pinned != previous)
+        {
+            if (token.IsCancellationRequested)
+            {
+                await Switch(previous).ConfigureAwait(false);
+                group.Session?.Record(CheckEvent.Reverted, group);
+            }
+            else if (next != null) await Revert().ConfigureAwait(false);
             throw;
         }
         if (next != null && !Improves(verified, current))
         {
-            await Apply(fallback).ConfigureAwait(false);
+            await Revert().ConfigureAwait(false);
             log("Auto: group check did not confirm an improvement, reverted switch");
             return;
         }
+        group.Session?.Record(next == null ? CheckEvent.Native : CheckEvent.Switched, group);
         log(next == null ? "Auto: no verified replacement, restored native selection"
             : $"Auto: verified service coverage {BitOperations.PopCount((uint)current)} -> {BitOperations.PopCount((uint)verified)}/{group.Targets.Length}");
     }

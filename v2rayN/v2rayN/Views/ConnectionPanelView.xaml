@@ -585,6 +585,12 @@
                         Margin="0,0,8,0"
                         Padding="10,4"
                         Appearance="Secondary"
+                        Click="BtnChecks_Click"
+                        Content="{x:Static resx:AppText.ChecksTitle}" />
+                    <ui:Button
+                        Margin="0,0,8,0"
+                        Padding="10,4"
+                        Appearance="Secondary"
                         Click="BtnSiteCheck_Click"
                         Content="{x:Static resx:AppText.SiteTitle}"
                         Icon="{ui:SymbolIcon GlobeSearch24}"

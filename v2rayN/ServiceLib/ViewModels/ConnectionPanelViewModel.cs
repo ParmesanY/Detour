@@ -219,13 +219,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         CheckIpCmd = ReactiveCommand.CreateFromTask(CheckIpAsync);
         RetryServicesCmd = ReactiveCommand.Create(() =>
         {
-            var core = CoreManager.Instance;
-            var progress = core.Progress;
-            if (progress != null && !NetworkResumeManager.Instance.IsRecovering &&
-                ConnectionProgress.Read(progress, _config.IndexId, IsConnected, core.HasCoreDied, KillSwitchManager.Instance.IsEngaged).CanRetry)
-            {
-                foreach (var group in progress.Groups) group.RequestRetry();
-            }
+            if (IsConnected) CoreManager.Instance.RequestCheck();
             RefreshProgress();
         });
         NewBridgeCodeCmd = ReactiveCommand.CreateFromTask(async () =>
@@ -294,7 +288,12 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         var ticks = 0;
         _engagedPoll = new Timer(_ =>
         {
-            KillSwitchEngaged = KillSwitchManager.Instance.IsEngaged;
+            var engaged = KillSwitchManager.Instance.IsEngaged;
+            if (KillSwitchEngaged != engaged)
+            {
+                KillSwitchEngaged = engaged;
+                CoreManager.Instance.RefreshCheckPolicy();
+            }
             RxSchedulers.MainThreadScheduler.Schedule(RefreshProgress);
             UptimeText = _connectedSince is { } since ? FormatUptime(DateTime.Now - since) : "--:--:--";
             // The selected server can change without any status bar event reaching us.
@@ -338,7 +337,11 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         });
 
         _statusBar.WhenAnyValue(x => x.EnableTun, x => x.SystemProxySelected, x => x.RunningServerDisplay, x => x.SelectedServer)
-            .Subscribe(_ => Refresh());
+            .Subscribe(_ =>
+            {
+                CoreManager.Instance.SetChecksConnected(_statusBar.EnableTun || ProxyOn(_statusBar.SystemProxySelected));
+                Refresh();
+            });
         this.WhenAnyValue(x => x.UseTun).Skip(1).SubscribeAsync(async v =>
         {
             _config.UiItem.PreferTunConnect = v;

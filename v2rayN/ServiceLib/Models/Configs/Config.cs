@@ -49,6 +49,13 @@ public class Config
     /// <summary>Switch to another server of the group when the active one stops passing traffic.</summary>
     public bool AutoFailover { get; set; }
 
+    /// <summary>Service checks for imported Xray groups. Independent of profile failover.</summary>
+    public ServiceCheckMode ServiceChecks
+    {
+        get;
+        set => field = Enum.IsDefined(value) ? value : ServiceCheckMode.Standard;
+    }
+
     /// <summary>Reconnect after sleep/network changes and recover Xray once under a live Windows TUN (null = on).</summary>
     public bool? ResumeReconnect { get; set; }
 

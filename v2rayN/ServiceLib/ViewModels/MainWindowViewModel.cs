@@ -437,6 +437,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         BrowserBridgeManager.Instance.Apply(_config);
         NetworkResumeManager.Instance.RecoveryStarted += FailoverManager.Instance.NotifyReloaded;
         NetworkResumeManager.Instance.RecoveryStarted += ServiceJournal.Instance.CoreReloaded;
+        NetworkResumeManager.Instance.CheckNetworkChanged += CoreManager.Instance.OnCheckNetworkChange;
         NetworkResumeManager.Instance.ReconnectRequested += cardChanged =>
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {

@@ -24,6 +24,9 @@ public class CoreManager
     private Task? _balanceTask;
     private volatile ServiceBalancer? _activeBalance;
     private readonly ServiceBalancer.History _recent = new();
+    internal CheckSession Checks { get; } = new();
+    private volatile bool _connected = true;
+    internal bool ChecksConnected => _connected;
     private readonly CoreRouteWatch _routeWatch = new();
     private volatile HashSet<int> _ownServiceServerPorts = [];
 
@@ -132,6 +135,7 @@ public class CoreManager
         {
             // A full reload can replace config.json before it stops the previous processes.
             await StopRecoveryAsync();
+            await StopBalanceAsync();
             await LoadCoreLocked(mainContext, preContext);
         }
         catch
@@ -273,6 +277,8 @@ public class CoreManager
 
         if (mainReady && _processService is { HasExited: false } owner)
         {
+            if (_startupComplete) Checks.Record(CheckEvent.Started);
+            if (progress.EmptyBlockedPool) Checks.Record(CheckEvent.Empty);
             StartBalance(balance, owner);
             if (Utils.IsWindows() && XrayRecovery.Supports(mainContext, preContext)
                 && _processPreService is { HasExited: false } tun)
@@ -376,10 +382,49 @@ public class CoreManager
         }
     }
 
+    internal void SetChecksConnected(bool connected)
+    {
+        if (_connected == connected) return;
+        _connected = connected;
+        if (!connected && Progress != null) Checks.Record(CheckEvent.Disconnected);
+        RefreshCheckPolicy();
+    }
+
+    internal void OnCheckNetworkChange(CheckEvent? reason)
+    {
+        if (reason.HasValue) Checks.Record(reason.Value);
+        RefreshCheckPolicy();
+    }
+
+    internal void RefreshCheckPolicy()
+    {
+        lock (Checks)
+        {
+            if (_activeBalance is not { } balance) return;
+            var paused = !_connected || NetworkResumeManager.Instance.IsRecovering || KillSwitchManager.Instance.IsEngaged;
+            foreach (var group in balance.Groups) group.Configure(_config.ServiceChecks, paused);
+        }
+    }
+
+    internal bool CanCheck(ConnectionProgress progress)
+        => _connected && Progress == progress && progress.Profile == _config.IndexId
+            && progress.Phase == ConnectionProgress.Stage.Checking && _activeBalance?.Groups == progress.Groups
+            && !HasCoreDied && !KillSwitchManager.Instance.IsEngaged && !NetworkResumeManager.Instance.IsRecovering;
+
+    internal void RequestCheck(ServiceBalancer.Group? individual = null)
+    {
+        var progress = Progress;
+        if (progress == null || !CanCheck(progress)) return;
+        foreach (var group in progress.Groups)
+            if (individual == null || group == individual) group.RequestRetry(individual != null);
+    }
+
     private void StartBalance(ServiceBalancer? balance, ProcessService owner)
     {
         if (balance == null) return;
+        foreach (var group in balance.Groups) group.Session = Checks;
         _activeBalance = balance;
+        RefreshCheckPolicy();
         _balanceStop = new();
         _balanceTask = balance.MonitorAsync(
             () => !owner.HasExited && (!Utils.IsWindows() || PortOwner.ListenerPid(balance.Port) == owner.Id),
@@ -429,6 +474,7 @@ public class CoreManager
                 // Keep the dead process visible to Kill Switch until the replacement owns the ports.
                 _startupComplete = false;
                 previous.Phase = ConnectionProgress.Stage.Recovering;
+                Checks.Record(CheckEvent.Restarting);
                 FailoverManager.Instance.NotifyReloaded();
                 ServiceJournal.Instance.CoreReloaded();
                 SiteAutoFixManager.Instance.NotifyCoreReloaded();
@@ -447,6 +493,7 @@ public class CoreManager
             if (next == null)
             {
                 previous.Phase = recovery.PortBusy ? ConnectionProgress.Stage.Busy : ConnectionProgress.Stage.RecoveryFailed;
+                Checks.Record(CheckEvent.RestartFailed);
                 Logging.SaveLog("Xray exited, no replacement started");
                 return;
             }
@@ -460,6 +507,7 @@ public class CoreManager
                 EmptyBlockedPool = previous.EmptyBlockedPool, Groups = previous.Groups
             };
             Progress = progress;
+            Checks.Record(CheckEvent.Restarted);
             StartBalance(balance, next);
             if (balance == null && !progress.EmptyBlockedPool) _ = CheckRestartAsync(progress);
             Logging.SaveLog("Xray restarted once, SOCKS ready, TUN process unchanged");
@@ -468,7 +516,10 @@ public class CoreManager
         catch (Exception ex)
         {
             if (previous.Phase == ConnectionProgress.Stage.Recovering)
+            {
                 previous.Phase = ConnectionProgress.Stage.RecoveryFailed;
+                Checks.Record(CheckEvent.RestartFailed);
+            }
             Logging.SaveLog($"Xray recovery failed ({ex.GetType().Name})");
         }
     }

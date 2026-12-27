@@ -9,6 +9,8 @@
     WindowStartupLocation="CenterOwner">
     <DockPanel Margin="16">
         <TextBlock
+            x:Name="hint"
+            TextWrapping="Wrap"
             Margin="0,0,0,8"
             Classes="hint"
             DockPanel.Dock="Top"
@@ -43,6 +45,7 @@
             FontFamily="Cascadia Mono, Menlo, DejaVu Sans Mono, monospace"
             FontSize="12"
             IsReadOnly="True"
+            VerticalAlignment="Stretch"
             ScrollViewer.HorizontalScrollBarVisibility="Auto"
             TextWrapping="NoWrap"
             VerticalContentAlignment="Top" />

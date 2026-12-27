@@ -7,14 +7,26 @@ public partial class DiagnosticsWindow : Window
 {
     private CancellationTokenSource? _cts;
 
-    public DiagnosticsWindow()
+    public DiagnosticsWindow() : this(null) { }
+
+    internal DiagnosticsWindow(string? report)
     {
         InitializeComponent();
-        Opened += async (_, _) => await RunAsync();
-        Closed += (_, _) => _cts?.Cancel();
-        btnRerun.Click += async (_, _) => await RunAsync();
-        btnNetCheck.Click += async (_, _) => await NetCheckAsync();
-        btnVisibility.Click += async (_, _) => await VisibilityAsync();
+        if (report != null)
+        {
+            Title = AppText.ChecksPreview;
+            hint.Text = AppText.ChecksPrivacy;
+            txtReport.Text = report;
+            btnVisibility.IsVisible = btnNetCheck.IsVisible = btnRerun.IsVisible = progress.IsVisible = false;
+        }
+        else
+        {
+            Opened += async (_, _) => await RunAsync();
+            Closed += (_, _) => _cts?.Cancel();
+            btnRerun.Click += async (_, _) => await RunAsync();
+            btnNetCheck.Click += async (_, _) => await NetCheckAsync();
+            btnVisibility.Click += async (_, _) => await VisibilityAsync();
+        }
         btnCopy.Click += async (_, _) =>
         {
             await AvaUtils.SetClipboardData(this, txtReport.Text ?? string.Empty);
@@ -28,7 +40,11 @@ public partial class DiagnosticsWindow : Window
             });
             if (file?.TryGetLocalPath() is { } path)
             {
-                await File.WriteAllTextAsync(path, txtReport.Text ?? string.Empty);
+                try { await File.WriteAllTextAsync(path, txtReport.Text ?? string.Empty); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    NoticeManager.Instance.Enqueue(AppText.ChecksSaveError);
+                }
             }
         };
     }

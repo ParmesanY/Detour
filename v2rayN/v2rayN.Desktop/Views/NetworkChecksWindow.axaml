@@ -1,0 +1,73 @@
+<Window
+    x:Class="v2rayN.Desktop.Views.NetworkChecksWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
+    xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    x:DataType="vms:NetworkChecksViewModel"
+    Title="{x:Static resx:AppText.ChecksTitle}"
+    Width="740" Height="700" MinWidth="490" MinHeight="410"
+    WindowStartupLocation="CenterOwner">
+    <DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="20">
+                <Border Padding="16" Classes="card">
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Static resx:AppText.ChecksUsage}" Classes="hint" />
+                                <TextBlock Text="{Binding Usage}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.ChecksMode}" />
+                                <ComboBox Margin="0,6,0,0" Width="182" HorizontalAlignment="Left"
+                                          AutomationProperties.Name="{x:Static resx:AppText.ChecksMode}"
+                                          ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" />
+                            </StackPanel>
+                        </DockPanel>
+                        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="{Binding ModeHint}" />
+                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{x:Static resx:AppText.ChecksScope}"
+                                   Classes="hint" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Margin="0,18,0,10" FontWeight="SemiBold" FontSize="16" Text="{x:Static resx:AppText.ChecksGroups}" />
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Classes="hint"
+                           IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <ItemsControl ItemsSource="{Binding Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vms:CheckGroupViewModel">
+                            <Border Padding="14" Margin="0,0,0,8" Classes="card">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Margin="12,0,0,0" Command="{Binding RetryCmd}"
+                                                   Content="{x:Static resx:AppText.ChecksRun}" />
+                                        <StackPanel VerticalAlignment="Center">
+                                            <WrapPanel>
+                                                <TextBlock Margin="0,0,12,0" Text="{Binding Name}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
+                                            </WrapPanel>
+                                            <TextBlock Margin="0,4,0,0" Text="{Binding Details}" TextWrapping="Wrap"
+                                                       Classes="hint" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock Text="{Binding Problems}" TextWrapping="Wrap" Margin="0,6,0,0"
+                                               IsVisible="{Binding Problems, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <DockPanel Margin="0,12,0,10">
+                    <Button DockPanel.Dock="Right" Classes="Primary" Theme="{DynamicResource SolidButton}" x:Name="btnPreview"
+                               Content="{x:Static resx:AppText.ChecksPreview}" />
+                    <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap"
+                               Text="{x:Static resx:AppText.ChecksHistory}" />
+                </DockPanel>
+                <TextBox Height="120" Padding="10" VerticalContentAlignment="Top" IsReadOnly="True" AcceptsReturn="True"
+                         FontFamily="Cascadia Mono, Menlo, DejaVu Sans Mono, monospace" FontSize="13" TextWrapping="Wrap"
+                         AutomationProperties.Name="{x:Static resx:AppText.ChecksHistory}"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto" Text="{Binding Timeline, Mode=OneWay}" />
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

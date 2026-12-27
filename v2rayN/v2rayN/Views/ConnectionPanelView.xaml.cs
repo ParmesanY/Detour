@@ -22,6 +22,14 @@ public partial class ConnectionPanelView
         TrafficFrame.Height = narrow ? 42 : 74;
     }
 
+    private void BtnChecks_Click(object sender, RoutedEventArgs e)
+    {
+        var owner = Window.GetWindow(this);
+        if (owner?.OwnedWindows.OfType<NetworkChecksWindow>().FirstOrDefault() is { } existing)
+            existing.Activate();
+        else new NetworkChecksWindow { Owner = owner }.Show();
+    }
+
     private void BtnServices_Click(object sender, RoutedEventArgs e)
     {
         var owner = Window.GetWindow(this);

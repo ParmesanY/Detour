@@ -42,6 +42,7 @@ public sealed class NetworkResumeManager
 
     /// <summary>Invalidate work from the previous network before waiting for connectivity.</summary>
     public event Action? RecoveryStarted;
+    internal event Action<CheckEvent?>? CheckNetworkChanged;
 
     /// <summary>
     /// Raised (any thread) when the network changed and the internet answers but no reconnect follows (no VPN in
@@ -126,13 +127,14 @@ public sealed class NetworkResumeManager
         void BeginRecovery()
         {
             _recovering = true;
+            CheckNetworkChanged?.Invoke(slept ? CheckEvent.Sleep : routeLost ? CheckEvent.RouteLost : CheckEvent.NetworkChanged);
             RecoveryStarted?.Invoke();
         }
 
         try
         {
             var originalServer = config.IndexId;
-            if (slept) BeginRecovery();
+            if (slept || routeLost) BeginRecovery();
             await settle(token);
             var oldFingerprint = _fingerprint;
             var observed = fingerprint();
@@ -141,7 +143,7 @@ public sealed class NetworkResumeManager
             var reconnect = config.ResumeReconnect != false && originalServer.IsNotEmpty()
                             && DateTime.Now - _lastReconnect >= MinBetweenReconnects;
             var wait = reconnect || (observed != null && oldFingerprint != observed);
-            if (wait && !slept) BeginRecovery();
+            if (wait && !_recovering) BeginRecovery();
             var online = wait && await waitForInternet(token);
             // A manual retry also needs fresh DNS if automatic recovery was disabled or timed out.
             Interlocked.Increment(ref _networkGeneration);
@@ -163,7 +165,11 @@ public sealed class NetworkResumeManager
         }
         finally
         {
-            _recovering = false;
+            if (_recovering)
+            {
+                _recovering = false;
+                CheckNetworkChanged?.Invoke(null);
+            }
         }
     }
 

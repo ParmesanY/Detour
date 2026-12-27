@@ -133,6 +133,7 @@
                         Text="{Binding IpCheckText}"
                         TextTrimming="CharacterEllipsis" />
                     <Button Command="{Binding CheckIpCmd}" Content="{x:Static resx:AppText.IpCheck}" />
+                    <Button x:Name="btnChecks" Content="{x:Static resx:AppText.ChecksTitle}" />
                 </StackPanel>
                 <WrapPanel VerticalAlignment="Center">
                     <ToggleSwitch

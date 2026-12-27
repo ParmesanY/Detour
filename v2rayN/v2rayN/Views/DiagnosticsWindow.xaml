@@ -17,8 +17,9 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <ui:TitleBar Title="{x:Static resx:AppText.DiagTitle}" ShowMaximize="True" ShowMinimize="False" />
+        <ui:TitleBar x:Name="titleBar" Title="{x:Static resx:AppText.DiagTitle}" ShowMaximize="True" ShowMinimize="False" />
         <TextBlock
+            x:Name="hint"
             Grid.Row="1"
             Margin="16,4,16,8"
             Foreground="{DynamicResource TextFillColorSecondaryBrush}"
@@ -47,6 +48,7 @@
                 Margin="0,0,12,0"
                 IsIndeterminate="True" />
             <ui:Button
+                x:Name="btnBlockMap"
                 Margin="0,0,8,0"
                 Click="BtnBlockMap_Click"
                 Content="{x:Static resx:AppText.BlockMapButton}"

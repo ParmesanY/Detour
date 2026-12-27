@@ -154,6 +154,7 @@ public class ServiceBalancerTests
 
     [Test]
     [Arguments(200, 24576, "text/html", 1)]
+    [Arguments(200, 65536, "text/html", 1)]
     [Arguments(200, 24575, "text/html", 0)]
     [Arguments(200, 0, "text/html", 0)]
     [Arguments(200, 24576, "image/png", 0)]
@@ -167,6 +168,12 @@ public class ServiceBalancerTests
         var score = await BalanceChannel.CheckAsync(client, ServiceBalancer.General[0], 1, default, () => partial = true);
         await Assert.That(score).IsEqualTo(expected);
         await Assert.That(partial).IsEqualTo(status == 200 && mediaType == "text/html" && length < 24576);
+        var session = new CheckSession();
+        var result = await BalanceChannel.ReadAsync(client, ServiceBalancer.General[0], default, session);
+        var failure = status != 200 ? CheckFailure.Http : mediaType != "text/html" ? CheckFailure.Content
+            : length < 24576 ? CheckFailure.Incomplete : CheckFailure.None;
+        await Assert.That(result.Failure).IsEqualTo(failure);
+        await Assert.That(session.Bytes).IsEqualTo(status == 200 && mediaType == "text/html" ? Math.Min(length, 24576L) : 0L);
     }
 
     private sealed class Reply(int status, int length, string type) : HttpMessageHandler

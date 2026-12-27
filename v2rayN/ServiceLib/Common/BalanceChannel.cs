@@ -99,14 +99,18 @@ internal sealed class BalanceChannel
                 foreach (var host in hosts) _observed[host] = null;
         try
         {
-            Action? incomplete = null;
+            var checks = group.Targets.Select(target => ReadAsync(client, target, token, group.Session));
+            var results = await Task.WhenAll(checks).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (candidate == null)
             {
-                group.Interrupted = false;
-                incomplete = () => group.Interrupted = true;
+                group.Interrupted = results.Any(r => r.Interrupted);
+                group.Errors = results.Select(r => r.Failure).ToArray();
             }
-            var checks = group.Targets.Select((target, i) => CheckAsync(client, target, 1 << i, token, incomplete));
-            return (await Task.WhenAll(checks).ConfigureAwait(false)).Sum();
+            int mask = 0;
+            for (int i = 0; i < results.Length; i++)
+                if (results[i].Failure == CheckFailure.None) mask |= 1 << i;
+            return mask;
         }
         finally
         {
@@ -123,11 +127,16 @@ internal sealed class BalanceChannel
         }
     }
 
-    internal static Task<int> CheckAsync(HttpClient client, ServiceBalancer.Target target, int bit, CancellationToken token)
-        => CheckAsync(client, target, bit, token, null);
-
     internal static async Task<int> CheckAsync(HttpClient client, ServiceBalancer.Target target, int bit,
-        CancellationToken token, Action? incomplete)
+        CancellationToken token, Action? incomplete = null)
+    {
+        var result = await ReadAsync(client, target, token, null).ConfigureAwait(false);
+        if (result.Interrupted) incomplete?.Invoke();
+        return result.Failure == CheckFailure.None ? bit : 0;
+    }
+
+    internal static async Task<(CheckFailure Failure, bool Interrupted)> ReadAsync(HttpClient client,
+        ServiceBalancer.Target target, CancellationToken token, CheckSession? session)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -136,12 +145,12 @@ internal sealed class BalanceChannel
         {
             using var response = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
                 .ConfigureAwait(false);
-            if (response.StatusCode != HttpStatusCode.OK ||
-                response.Content.Headers.ContentType?.MediaType is not string type) return 0;
+            if (response.StatusCode != HttpStatusCode.OK) return (CheckFailure.Http, false);
+            if (response.Content.Headers.ContentType?.MediaType is not string type) return (CheckFailure.Content, false);
             var matches = target.MediaType.EndsWith('/')
                 ? type.StartsWith(target.MediaType, StringComparison.OrdinalIgnoreCase)
                 : type.Equals(target.MediaType, StringComparison.OrdinalIgnoreCase);
-            if (!matches) return 0;
+            if (!matches) return (CheckFailure.Content, false);
             headers = true;
             await using var body = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
             var buffer = new byte[8192];
@@ -150,20 +159,21 @@ internal sealed class BalanceChannel
             {
                 var n = await body.ReadAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)), deadline.Token)
                     .ConfigureAwait(false);
-                if (n == 0)
-                {
-                    incomplete?.Invoke();
-                    return 0;
-                }
+                if (n == 0) return (CheckFailure.Incomplete, true);
+                session?.Received(n);
                 remaining -= n;
             }
-            return bit;
+            return (CheckFailure.None, false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or OperationCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or OperationCanceledException or TimeoutException)
         {
             token.ThrowIfCancellationRequested();
-            if (headers) incomplete?.Invoke();
-            return 0;
+            if (ex is OperationCanceledException or TimeoutException || deadline.IsCancellationRequested)
+                return (CheckFailure.Timeout, headers);
+            if (ex is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } ||
+                ex.GetBaseException() is SocketException { SocketErrorCode: SocketError.HostNotFound or SocketError.NoData or SocketError.TryAgain })
+                return (CheckFailure.Dns, headers);
+            return (headers ? CheckFailure.Incomplete : CheckFailure.Transport, headers);
         }
     }
 
