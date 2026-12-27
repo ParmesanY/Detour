@@ -30,7 +30,10 @@
                                    Classes="hint" />
                     </StackPanel>
                 </Border>
-                <TextBlock Margin="0,18,0,10" FontWeight="SemiBold" FontSize="16" Text="{x:Static resx:AppText.ChecksGroups}" />
+                <WrapPanel Margin="0,14,0,10">
+                    <TextBlock Margin="0,0,14,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="{x:Static resx:AppText.ChecksGroups}" />
+                    <Button Command="{Binding PauseSwitchesCmd}" Content="{Binding PauseCaption}" ToolTip.Tip="{x:Static resx:AppText.PauseSwitchHint}" />
+                </WrapPanel>
                 <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Classes="hint"
                            IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <ItemsControl ItemsSource="{Binding Groups}">
@@ -40,7 +43,7 @@
                                 <StackPanel>
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Margin="12,0,0,0" Command="{Binding RetryCmd}"
-                                                   Content="{x:Static resx:AppText.ChecksRun}" />
+                                                   Content="{Binding ButtonText}" />
                                         <StackPanel VerticalAlignment="Center">
                                             <WrapPanel>
                                                 <TextBlock Margin="0,0,12,0" Text="{Binding Name}" FontWeight="SemiBold" />
@@ -52,6 +55,8 @@
                                     </DockPanel>
                                     <TextBlock Text="{Binding Problems}" TextWrapping="Wrap" Margin="0,6,0,0"
                                                IsVisible="{Binding Problems, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                                    <TextBlock Text="{Binding ActionText}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,0"
+                                               IsVisible="{Binding ActionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

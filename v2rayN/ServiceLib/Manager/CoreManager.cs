@@ -402,7 +402,8 @@ public class CoreManager
         {
             if (_activeBalance is not { } balance) return;
             var paused = !_connected || NetworkResumeManager.Instance.IsRecovering || KillSwitchManager.Instance.IsEngaged;
-            foreach (var group in balance.Groups) group.Configure(_config.ServiceChecks, paused);
+            var held = SwitchPause.Instance.Current.Held;
+            foreach (var group in balance.Groups) group.Configure(_config.ServiceChecks, paused, held);
         }
     }
 

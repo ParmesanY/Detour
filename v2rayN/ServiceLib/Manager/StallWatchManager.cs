@@ -55,6 +55,7 @@ public sealed class StallWatchManager
         {
             return false;
         }
+        host = host.TrimEnd('.');
         foreach (var suffix in LongWaitHostSuffixes)
         {
             if (host.Equals(suffix, StringComparison.OrdinalIgnoreCase)
@@ -77,6 +78,8 @@ public sealed class StallWatchManager
 
     private CancellationTokenSource? _cts;
     private readonly Detector _detector = new();
+    private ConnectionProgress? _owner;
+    private int _network;
 
     /// <summary>Every poll's connections (worker thread), for other watchers (SiteAutoFixManager): one poll for all.</summary>
     public event Action<DateTime, IReadOnlyList<ConnectionItem>>? ConnectionsPolled;
@@ -111,6 +114,15 @@ public sealed class StallWatchManager
                     _detector.Reset();
                     continue;
                 }
+                var core = CoreManager.Instance;
+                var progress = core.Progress;
+                var network = NetworkResumeManager.Instance.NetworkGeneration;
+                if (_owner != progress || _network != network)
+                {
+                    _detector.Reset();
+                    _owner = progress;
+                    _network = network;
+                }
                 var connections = (await ClashApiManager.Instance.GetConnections())?.connections;
                 if (connections == null)
                 {
@@ -125,11 +137,17 @@ public sealed class StallWatchManager
                 {
                     Logging.SaveLog(_tag, ex);
                 }
-                foreach (var c in _detector.Observe(now, connections.Select(ToSample)))
+                void Signal(Sample s)
+                {
+                    if (progress != null && network == NetworkResumeManager.Instance.NetworkGeneration
+                        && core.CanCheck(progress) && AppManager.Instance.Config.TunModeItem.EnableTun)
+                        SignalGroup(progress.Groups, s, now);
+                }
+                foreach (var c in _detector.Observe(now, connections.Select(ToSample), Signal))
                 {
                     var what = c.Host.IsNullOrEmpty() ? c.Id : c.Host;
                     var waited = IsLongWaitTarget(c.Host, c.Process) ? LongWaitStallAfter : StallAfter;
-                    Logging.SaveLog($"{_tag}: {what} ({c.Process}) gets nothing back for {waited.TotalSeconds:0} s, closing it");
+                    Logging.SaveLog($"{_tag}: no response for {waited.TotalSeconds:0} s, closing connection");
                     await ClashApiManager.Instance.CloseConnection(c.Id);
                     if (now - _lastNotice > NoticeEvery)
                     {
@@ -149,16 +167,48 @@ public sealed class StallWatchManager
         }
     }
 
-    private static Sample ToSample(ConnectionItem c)
+    internal static Sample ToSample(ConnectionItem c)
     {
         var chains = c.chains ?? [];
-        var host = c.metadata?.host.IsNullOrEmpty() == false ? c.metadata.host : c.metadata?.destinationIP;
+        var host = c.metadata?.host?.TrimEnd('.');
+        var sniff = c.metadata?.sniffHost?.TrimEnd('.');
+        if (string.IsNullOrEmpty(host)) host = string.IsNullOrEmpty(sniff) ? c.metadata?.destinationIP : sniff;
         return new Sample(c.id ?? "", (long)c.upload, (long)c.download,
             chains.Count > 0 && !chains.Any(NotThroughVpn.Contains),
-            host, Path.GetFileName(c.metadata?.processPath ?? c.metadata?.process ?? ""));
+            host, Path.GetFileName(c.metadata?.processPath ?? c.metadata?.process ?? ""))
+        {
+            MainHttps = c.metadata is { network: "tcp", destinationPort: "443" }
+                && (string.IsNullOrEmpty(sniff) || sniff.Equals(host, StringComparison.OrdinalIgnoreCase))
+                && chains.Contains(Global.ProxyTag)
+                && chains.All(t => t == Global.ProxyTag || t.StartsWith(ZapretWatchdog.SelectorPrefix, StringComparison.Ordinal))
+        };
     }
 
-    public record Sample(string Id, long Upload, long Download, bool ThroughVpn, string? Host = null, string? Process = null);
+    public record Sample(string Id, long Upload, long Download, bool ThroughVpn, string? Host = null, string? Process = null)
+    {
+        internal bool MainHttps { get; init; }
+    }
+
+    internal static bool SignalGroup(IReadOnlyList<ServiceBalancer.Group> groups, Sample sample, DateTime now)
+    {
+        if (!sample.ThroughVpn || !sample.MainHttps || string.IsNullOrEmpty(sample.Id) || string.IsNullOrEmpty(sample.Host)
+            || IsLongWaitTarget(sample.Host, sample.Process)) return false;
+        var host = sample.Host.TrimEnd('.');
+        bool Matches(string service) => ConnectionPresets.Services.Any(p => p.Id == service
+            && p.Domains.Any(d => SiteAutoFixPolicy.MatchesDomain(d, host) == true));
+        var scope = Matches("youtube") ? CheckScope.Video
+            : Matches("spotify") || Matches("openai") || host.Equals("speed.cloudflare.com", StringComparison.OrdinalIgnoreCase)
+                ? CheckScope.Web : CheckScope.None;
+        if (scope == CheckScope.None) return false;
+        ServiceBalancer.Group? match = null;
+        foreach (var group in groups)
+        {
+            if (group.Scope != CheckScope.Combined && group.Scope != scope) continue;
+            if (match != null) return false;
+            match = group;
+        }
+        return match?.SignalStall(sample.Id, now) == true;
+    }
 
     /// <summary>Byte-counter history per connection; pure, for tests.</summary>
     public sealed class Detector
@@ -168,6 +218,7 @@ public sealed class StallWatchManager
             public long Up, Down, UpAtDownChange;
             public DateTime DownChangedAt, UpChangedAt;
             public DateTime? FirstUploadSinceDown;
+            public bool Signaled;
         }
 
         private readonly Dictionary<string, Track> _tracks = new();
@@ -179,7 +230,7 @@ public sealed class StallWatchManager
         }
 
         /// <summary>Takes the current connections; returns the ones to close now.</summary>
-        public List<Sample> Observe(DateTime now, IEnumerable<Sample> samples)
+        public List<Sample> Observe(DateTime now, IEnumerable<Sample> samples, Action<Sample>? signal = null)
         {
             var result = new List<Sample>();
             var seen = new HashSet<string>();
@@ -202,6 +253,7 @@ public sealed class StallWatchManager
                     t.DownChangedAt = now;
                     t.UpAtDownChange = s.Upload;
                     t.FirstUploadSinceDown = null;
+                    t.Signaled = false;
                 }
                 if (s.Upload != t.Up)
                 {
@@ -214,16 +266,22 @@ public sealed class StallWatchManager
                 }
 
                 var sentSince = t.Up - t.UpAtDownChange;
-                var stallThreshold = IsLongWaitTarget(s.Host, s.Process) ? LongWaitStallAfter : StallAfter;
+                var longWait = IsLongWaitTarget(s.Host, s.Process);
+                var stallThreshold = longWait ? LongWaitStallAfter : StallAfter;
                 // Measure stall duration from the first upload after the last download, NOT from DownChangedAt:
                 // otherwise a pooled HTTP/2 connection that sat idle for >20 s is killed immediately when it sends a new request.
                 if (t.Down >= MinDownloadBefore
                     && t.FirstUploadSinceDown is { } firstSent
-                    && now - firstSent >= stallThreshold
                     && now - t.UpChangedAt <= RecentUpload
-                    && sentSince is > 0 and <= MaxUploadWhileStalled
-                    && _closes.Count < MaxClosesPerMinute)
+                    && sentSince is > 0 and <= MaxUploadWhileStalled)
                 {
+                    // A hint only starts a group check. It never advances the close deadline.
+                    if (!longWait && !t.Signaled && t.UpChangedAt > firstSent && now - firstSent >= Interval * 2)
+                    {
+                        t.Signaled = true;
+                        signal?.Invoke(s);
+                    }
+                    if (now - firstSent < stallThreshold || _closes.Count >= MaxClosesPerMinute) continue;
                     _closes.Add(now);
                     _tracks.Remove(s.Id);
                     result.Add(s);

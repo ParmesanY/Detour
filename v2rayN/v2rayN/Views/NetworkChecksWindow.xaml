@@ -40,7 +40,10 @@
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                 </Border>
-                <TextBlock Margin="0,18,0,10" FontWeight="SemiBold" FontSize="16" Text="{x:Static resx:AppText.ChecksGroups}" />
+                <WrapPanel Margin="0,14,0,10">
+                    <TextBlock Margin="0,0,14,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="{x:Static resx:AppText.ChecksGroups}" />
+                    <ui:Button Command="{Binding PauseSwitchesCmd}" Content="{Binding PauseCaption}" ToolTip="{x:Static resx:AppText.PauseSwitchHint}" />
+                </WrapPanel>
                 <TextBlock Text="{Binding Status}" Style="{StaticResource OptionalText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                 <ItemsControl ItemsSource="{Binding Groups}">
                     <ItemsControl.ItemTemplate>
@@ -49,7 +52,7 @@
                                 <StackPanel>
                                     <DockPanel>
                                         <ui:Button DockPanel.Dock="Right" Margin="12,0,0,0" Command="{Binding RetryCmd}"
-                                                   Content="{x:Static resx:AppText.ChecksRun}" />
+                                                   Content="{Binding ButtonText}" />
                                         <StackPanel VerticalAlignment="Center">
                                             <WrapPanel>
                                                 <TextBlock Margin="0,0,12,0" Text="{Binding Name}" FontWeight="SemiBold" />
@@ -60,6 +63,7 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <TextBlock Text="{Binding Problems}" Margin="0,6,0,0" Style="{StaticResource OptionalText}" />
+                                    <TextBlock Text="{Binding ActionText}" Margin="0,6,0,0" FontWeight="SemiBold" Style="{StaticResource OptionalText}" />
                                 </StackPanel>
                             </Border>
                         </DataTemplate>

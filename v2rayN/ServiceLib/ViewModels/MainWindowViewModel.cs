@@ -426,6 +426,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                 if (!FailoverManager.Instance.IsCurrent(_config, context)) return;
                 await ProfilesViewModel.SetDefaultServer(indexId, context);
             });
+        SwitchPause.Instance.Changed += CoreManager.Instance.RefreshCheckPolicy;
         FailoverManager.Instance.Start();
         SiteAutoFixManager.Instance.Start();
         StallWatchManager.Instance.ConnectionsPolled += (now, items) => ServiceJournal.Instance.Observe(_config, now, items);

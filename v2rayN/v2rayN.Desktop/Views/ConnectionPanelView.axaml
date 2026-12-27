@@ -123,8 +123,12 @@
         </Border>
 
         <Border Margin="0,8,0,0" Padding="12,6" Classes="card">
-            <DockPanel>
-                <StackPanel Classes="row" DockPanel.Dock="Right" VerticalAlignment="Center">
+            <StackPanel Spacing="6">
+                <WrapPanel>
+                    <Button Command="{Binding PauseSwitchesCmd}" Content="{Binding PauseCaption}" Margin="0,0,12,4"
+                            ToolTip.Tip="{x:Static resx:AppText.PauseSwitchHint}" />
+                    <Button x:Name="btnChecks" Content="{x:Static resx:AppText.ChecksTitle}" Margin="0,0,12,4" />
+                    <Button Command="{Binding CheckIpCmd}" Content="{x:Static resx:AppText.IpCheck}" Margin="0,0,12,4" />
                     <TextBlock
                         MaxWidth="320"
                         VerticalAlignment="Center"
@@ -132,9 +136,7 @@
                         Margin="0"
                         Text="{Binding IpCheckText}"
                         TextTrimming="CharacterEllipsis" />
-                    <Button Command="{Binding CheckIpCmd}" Content="{x:Static resx:AppText.IpCheck}" />
-                    <Button x:Name="btnChecks" Content="{x:Static resx:AppText.ChecksTitle}" />
-                </StackPanel>
+                </WrapPanel>
                 <WrapPanel VerticalAlignment="Center">
                     <ToggleSwitch
                         x:Name="tglKillSwitch"
@@ -172,7 +174,7 @@
                         OffContent="{x:Static resx:AppText.AutoRunWindows}"
                         OnContent="{x:Static resx:AppText.AutoRunWindows}" />
                 </WrapPanel>
-            </DockPanel>
+            </StackPanel>
         </Border>
     </StackPanel>
 </UserControl>

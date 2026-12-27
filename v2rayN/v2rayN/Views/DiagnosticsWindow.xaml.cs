@@ -15,6 +15,8 @@ public partial class DiagnosticsWindow
         {
             Title = titleBar.Title = AppText.ChecksPreview;
             hint.Text = AppText.ChecksPrivacy;
+            txtReport.TextWrapping = TextWrapping.Wrap;
+            txtReport.HorizontalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Disabled;
             txtReport.Text = report;
             btnBlockMap.Visibility = btnVisibility.Visibility = btnNetCheck.Visibility =
                 btnRerun.Visibility = btnExport.Visibility = progress.Visibility = Visibility.Collapsed;

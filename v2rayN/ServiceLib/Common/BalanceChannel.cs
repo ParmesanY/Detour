@@ -99,18 +99,7 @@ internal sealed class BalanceChannel
                 foreach (var host in hosts) _observed[host] = null;
         try
         {
-            var checks = group.Targets.Select(target => ReadAsync(client, target, token, group.Session));
-            var results = await Task.WhenAll(checks).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (candidate == null)
-            {
-                group.Interrupted = results.Any(r => r.Interrupted);
-                group.Errors = results.Select(r => r.Failure).ToArray();
-            }
-            int mask = 0;
-            for (int i = 0; i < results.Length; i++)
-                if (results[i].Failure == CheckFailure.None) mask |= 1 << i;
-            return mask;
+            return await MeasureTargetsAsync(client, group, candidate != null, token).ConfigureAwait(false);
         }
         finally
         {
@@ -127,6 +116,43 @@ internal sealed class BalanceChannel
         }
     }
 
+    internal static async Task<int> MeasureTargetsAsync(HttpClient client, ServiceBalancer.Group group,
+        bool candidate, CancellationToken token)
+    {
+        var first = candidate ? group.ProbeFirst : -1;
+        Task<(CheckFailure Failure, bool Interrupted)> Probe(int index)
+        {
+            if (group.Deferred(index, DateTimeOffset.UtcNow) is { } wait)
+                return Task.FromResult((wait.Reason, false));
+            return ReadAsync(client, group.Targets[index], token, group.Session,
+                (failure, until) => group.Defer(index, failure, until));
+        }
+
+        // A reserve that misses the same sole target cannot improve the live route.
+        token.ThrowIfCancellationRequested();
+        var checks = new Task<(CheckFailure Failure, bool Interrupted)>[group.Targets.Length];
+        if (first >= 0)
+        {
+            checks[first] = Probe(first);
+            var result = await checks[first].ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (result.Failure != CheckFailure.None) return 0;
+        }
+        for (int i = 0; i < checks.Length; i++)
+            if (i != first) checks[i] = Probe(i);
+        var results = await Task.WhenAll(checks).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (!candidate)
+        {
+            group.Interrupted = results.Any(r => r.Interrupted);
+            group.Errors = results.Select(r => r.Failure).ToArray();
+        }
+        int mask = 0;
+        for (int i = 0; i < results.Length; i++)
+            if (results[i].Failure == CheckFailure.None) mask |= 1 << i;
+        return mask;
+    }
+
     internal static async Task<int> CheckAsync(HttpClient client, ServiceBalancer.Target target, int bit,
         CancellationToken token, Action? incomplete = null)
     {
@@ -136,7 +162,8 @@ internal sealed class BalanceChannel
     }
 
     internal static async Task<(CheckFailure Failure, bool Interrupted)> ReadAsync(HttpClient client,
-        ServiceBalancer.Target target, CancellationToken token, CheckSession? session)
+        ServiceBalancer.Target target, CancellationToken token, CheckSession? session,
+        Action<CheckFailure, DateTimeOffset>? defer = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
@@ -145,6 +172,20 @@ internal sealed class BalanceChannel
         {
             using var response = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
                 .ConfigureAwait(false);
+            var now = DateTimeOffset.UtcNow;
+            var retry = response.Headers.RetryAfter;
+            var requested = retry?.Delta ?? retry?.Date - now;
+            var pause = response.Headers.TryGetValues("cf-mitigated", out var values)
+                && values.Contains("challenge", StringComparer.OrdinalIgnoreCase) ? CheckFailure.Challenge
+                : response.StatusCode == HttpStatusCode.TooManyRequests ? CheckFailure.RateLimit
+                : response.StatusCode == HttpStatusCode.ServiceUnavailable && retry != null ? CheckFailure.RetryLater
+                : CheckFailure.None;
+            if (pause != CheckFailure.None)
+            {
+                var seconds = Math.Clamp(requested?.TotalSeconds ?? 300, 5, 3600);
+                defer?.Invoke(pause, now.AddSeconds(seconds));
+                return (pause, false);
+            }
             if (response.StatusCode != HttpStatusCode.OK) return (CheckFailure.Http, false);
             if (response.Content.Headers.ContentType?.MediaType is not string type) return (CheckFailure.Content, false);
             var matches = target.MediaType.EndsWith('/')

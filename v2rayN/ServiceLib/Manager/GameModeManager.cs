@@ -34,13 +34,13 @@ public sealed class GameModeManager
     ];
 
     private CancellationTokenSource? _cts;
-    private string? _activeGame;
+    private volatile string? _activeGame;
 
     /// <summary>Exe name of the running game, or null.</summary>
     public string? ActiveGame => _activeGame;
 
-    /// <summary>Game mode is on and a game is running: don't change the server under it.</summary>
-    public bool HoldsServer => AppManager.Instance.Config.GameMode != false && _activeGame != null;
+    public bool HoldsServer => _activeGame != null && AppManager.Instance.Config.GameMode != false;
+    internal void RefreshPause() => SwitchPause.Instance.Update(DateTimeOffset.UtcNow, game: HoldsServer);
 
     /// <summary>Raised (any thread) when a game starts (its exe name) or stops (null).</summary>
     public event Action<string?>? StateChanged;
@@ -60,6 +60,8 @@ public sealed class GameModeManager
     {
         _cts?.Cancel();
         _cts = null;
+        _activeGame = null;
+        SwitchPause.Instance.Update(DateTimeOffset.UtcNow, game: false);
     }
 
     private async Task LoopAsync(CancellationToken token)
@@ -71,10 +73,12 @@ public sealed class GameModeManager
                 var game = AppManager.Instance.Config.GameMode == false
                     ? null
                     : FindGame(RunningProcessNames(), KnownGames.Concat(AppManager.Instance.Config.GameProcesses ?? []));
+                token.ThrowIfCancellationRequested();
                 if (game != _activeGame)
                 {
                     Logging.SaveLog(game != null ? $"{_tag}: {game} started, the server stays fixed" : $"{_tag}: {_activeGame} closed");
                     _activeGame = game;
+                    RefreshPause();
                     StateChanged?.Invoke(game);
                 }
                 await Task.Delay(Interval, token);

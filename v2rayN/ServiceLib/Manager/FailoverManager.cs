@@ -43,12 +43,22 @@ public sealed class FailoverManager
     private DateTime _quietUntil = DateTime.MinValue;
     private long _generation;
 
-    public readonly record struct ProbeContext(string ServerId, long Generation);
+    public readonly record struct ProbeContext(string ServerId, long Generation)
+    {
+        internal SwitchPause.State Pause { get; init; }
+    }
 
-    public ProbeContext Capture(Config config) => new(config.IndexId, Interlocked.Read(ref _generation));
+    private readonly SwitchPause _pause;
+    public FailoverManager() : this(SwitchPause.Instance) { }
+    internal FailoverManager(SwitchPause pause) => _pause = pause;
+    private long _pauseRevision;
 
-    public bool IsCurrent(Config config, ProbeContext context) => context == Capture(config)
+    public ProbeContext Capture(Config config) => new(config.IndexId, Interlocked.Read(ref _generation)) { Pause = _pause.Current };
+
+    private bool ProbeStillValid(Config config, ProbeContext context) => context == Capture(config)
         && config.AutoFailover && config.EmergencyItem?.Active != true;
+
+    public bool IsCurrent(Config config, ProbeContext context) => !context.Pause.Held && ProbeStillValid(config, context);
 
     /// <summary>Raised (any thread) with the server to switch to; the UI applies it like a manual pick.</summary>
     public event Action<string, string, ProbeContext>? SwitchRequested;
@@ -103,6 +113,13 @@ public sealed class FailoverManager
     {
         var config = AppManager.Instance.Config;
         var context = Capture(config);
+        if (context.Pause.Revision != _pauseRevision)
+        {
+            _pauseRevision = context.Pause.Revision;
+            _failures = 0;
+            _heldNotified = false;
+            _frozenEpisode = false;
+        }
         if (NetworkResumeManager.Instance.IsRecovering || !config.AutoFailover
             || config.IndexId.IsNullOrEmpty() || DateTime.Now < _quietUntil
             || config.EmergencyItem?.Active == true)
@@ -113,16 +130,16 @@ public sealed class FailoverManager
         var progress = CoreManager.Instance.Progress;
         var alive = await ProbeProxyAsync(token);
         var evidence = alive ? ConnectionProgress.Evidence.Reply : ConnectionProgress.Evidence.NoReply;
-        if (!IsCurrent(config, context)) return;
+        if (!ProbeStillValid(config, context)) return;
         // A server the ISP freezes still answers small requests: every few ticks pull 64 KB too.
         if (alive && (++_ticks % BulkEvery == 0 || _failures > 0))
         {
             var (outcome, received) = await ProbeBulkAsync(token);
-            if (!IsCurrent(config, context)) return;
+            if (!ProbeStillValid(config, context)) return;
             if (outcome is { } verdict)
             {
                 var kind = await CurrentKindAsync(config);
-                if (!IsCurrent(config, context)) return;
+                if (!ProbeStillValid(config, context)) return;
                 TransportStats.Instance.Record(kind, verdict);
             }
             if (outcome == TransportStats.Outcome.Frozen)
@@ -143,7 +160,7 @@ public sealed class FailoverManager
         {
             // Both attempts use gstatic. A failure there can be specific to that site or exit.
             alive = await ConfirmTransferAsync(config, context, _failures + 1, ProbeBulkAsync, token);
-            if (!IsCurrent(config, context)) return;
+            if (!ProbeStillValid(config, context)) return;
             if (alive)
             {
                 evidence = ConnectionProgress.Evidence.Data;
@@ -169,6 +186,18 @@ public sealed class FailoverManager
             return;
         }
 
+        if (context.Pause.Held)
+        {
+            if (!_heldNotified)
+            {
+                NoticeManager.Instance.Enqueue(context.Pause.Game
+                    ? string.Format(AppText.GameModeHeldServer, GameModeManager.Instance.ActiveGame)
+                    : AppText.SwitchPausedOffline);
+                _heldNotified = true;
+            }
+            _failures = 0;
+            return;
+        }
         var online = await ZapretWatchdog.ProbeInternetAsync(InternetProbeUrl, token);
         if (!IsCurrent(config, context)) return;
         if (!online)
@@ -204,20 +233,6 @@ public sealed class FailoverManager
         {
             _whitelistNotified = false;
         }
-
-        // A new server mid-game means a new IP: the match drops and anti-fraud may ban the account.
-        if (GameModeManager.Instance.HoldsServer)
-        {
-            Logging.SaveLog($"{_tag}: {GameModeManager.Instance.ActiveGame} is running, not switching");
-            if (!_heldNotified)
-            {
-                _heldNotified = true;
-                NoticeManager.Instance.Enqueue(string.Format(AppText.GameModeHeldServer, GameModeManager.Instance.ActiveGame));
-            }
-            _failures = 0;
-            return;
-        }
-        _heldNotified = false;
 
         _switches.RemoveAll(t => now - t > Window);
         foreach (var key in _tried.Where(kv => now - kv.Value > Window).Select(kv => kv.Key).ToList())
@@ -307,7 +322,7 @@ public sealed class FailoverManager
     internal async Task<bool> ConfirmTransferAsync(Config config, ProbeContext context, int failures,
         Func<CancellationToken, Task<(TransportStats.Outcome? Outcome, long Received)>> probe, CancellationToken token)
     {
-        if (failures < FailuresToSwitch || !IsCurrent(config, context)) return false;
+        if (failures < FailuresToSwitch || !ProbeStillValid(config, context)) return false;
         lock (ConnectionRulesManager.RulesLock)
         {
             // An explicit direct route or a different server cannot confirm the main path.
@@ -323,7 +338,7 @@ public sealed class FailoverManager
         try
         {
             var (outcome, received) = await probe(limit.Token);
-            return IsCurrent(config, context) && !limit.IsCancellationRequested
+            return ProbeStillValid(config, context) && !limit.IsCancellationRequested
                 && outcome == TransportStats.Outcome.Ok && received >= BulkBytes;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested && limit.IsCancellationRequested)

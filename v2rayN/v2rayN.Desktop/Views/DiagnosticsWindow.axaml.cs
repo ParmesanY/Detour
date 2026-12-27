@@ -16,6 +16,8 @@ public partial class DiagnosticsWindow : Window
         {
             Title = AppText.ChecksPreview;
             hint.Text = AppText.ChecksPrivacy;
+            txtReport.TextWrapping = Avalonia.Media.TextWrapping.Wrap;
+            ScrollViewer.SetHorizontalScrollBarVisibility(txtReport, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
             txtReport.Text = report;
             btnVisibility.IsVisible = btnNetCheck.IsVisible = btnRerun.IsVisible = progress.IsVisible = false;
         }

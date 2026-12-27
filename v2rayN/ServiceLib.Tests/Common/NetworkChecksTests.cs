@@ -190,6 +190,43 @@ public class NetworkChecksTests
     }
 
     [Test]
+    public async Task FirstAcceptedRequestAfterResumeReachesTheNewRound()
+    {
+        var group = Web();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        int checks = 0;
+        var monitor = group.MonitorAsync(TimeSpan.FromMinutes(1), () => true, _ =>
+        {
+            Interlocked.Increment(ref checks);
+            group.Measured(group.FullScore);
+            return Task.CompletedTask;
+        }, _ => { }, limit.Token);
+        async Task Idle()
+        {
+            while (!group.CanCheck) await Task.Delay(1, limit.Token);
+        }
+        try
+        {
+            for (int attempt = 1; attempt <= 20; attempt++)
+            {
+                group.Configure(ServiceCheckMode.Standard, true);
+                while (group.LastScore != -1) await Task.Delay(1, limit.Token);
+                group.Configure(ServiceCheckMode.Standard, false);
+                await Idle();
+                await Assert.That(group.RequestRetry(true)).IsTrue();
+                await Idle();
+                await Assert.That(Volatile.Read(ref checks)).IsEqualTo(attempt);
+                await Assert.That(group.LastScore).IsEqualTo(group.FullScore);
+            }
+        }
+        finally
+        {
+            limit.Cancel();
+            try { await monitor; } catch (OperationCanceledException) { }
+        }
+    }
+
+    [Test]
     [Arguments("sleep")]
     [Arguments("network")]
     [Arguments("lost")]

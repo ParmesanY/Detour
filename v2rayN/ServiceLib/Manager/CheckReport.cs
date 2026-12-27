@@ -10,6 +10,7 @@ internal static class CheckReport
         if (score == ServiceBalancer.Group.MonitorLost) return AppText.StepMonitorLost;
         if (group.Checking || score < 0 && !group.Manual) return AppText.StepLooking;
         if (score < 0) return AppText.ChecksNotRun;
+        if (score == 0 && group.DeferredMask == group.FullScore) return AppText.ChecksDeferred;
         if (score == 0 && group.Tested < group.Candidates.Length) return AppText.ChecksIncomplete;
         return string.Format(AppText.ChecksPassed, BitOperations.PopCount((uint)score), group.Targets.Length);
     }
@@ -21,24 +22,55 @@ internal static class CheckReport
     {
         var nodes = Nodes(group.Tested, group.Candidates.Length, group.LastScore);
         var last = group.LastSuccess?.ToLocalTime().ToString("HH:mm:ss") ?? "—";
-        return $"{nodes}  ·  {AppText.ChecksLast} {last}";
+        var next = !group.Manual && group.NextCheck is { } time
+            ? Environment.NewLine + string.Format(AppText.ChecksNext, time.ToLocalTime().ToString("HH:mm:ss")) : "";
+        return $"{nodes}  ·  {AppText.ChecksLast} {last}{next}";
+    }
+
+    private static string? TargetName(CheckScope scope, int i)
+    {
+        var targets = scope == CheckScope.Video ? ServiceBalancer.Video : ServiceBalancer.General;
+        return i < targets.Length ? targets[i].Name : ServiceBalancer.Video.ElementAtOrDefault(i - targets.Length)?.Name;
     }
 
     internal static string Problems(ServiceBalancer.Group group)
     {
         if (group.Checking || group.LastScore < 0) return "";
         // Use the built-in service labels only. Never include a tag, URL or exception text.
-        var targets = group.Scope == CheckScope.Video ? ServiceBalancer.Video : ServiceBalancer.General;
         var errors = group.Errors;
         var problems = new List<string>();
+        var now = DateTimeOffset.UtcNow;
         for (int i = 0; i < errors.Length && i < group.Targets.Length; i++)
         {
-            if (errors[i] == CheckFailure.None) continue;
-            var target = i < targets.Length ? targets[i] : ServiceBalancer.Video.ElementAtOrDefault(i - targets.Length);
-            if (target != null) problems.Add($"{target.Name} — {AppText.CheckReason(errors[i])}");
+            var wait = group.Deferred(i, now);
+            if (errors[i] == CheckFailure.None && wait == null || TargetName(group.Scope, i) is not { } target) continue;
+            var after = wait == null ? "" : " · " + string.Format(AppText.ChecksAfter, wait.Until.ToLocalTime().ToString("HH:mm:ss"));
+            problems.Add($"{target} — {AppText.CheckReason(wait?.Reason ?? errors[i])}{after}");
         }
-        if (group.BlockedFallback && group.LastScore == 0) problems.Add(AppText.StepBlocked);
+        if (group.BlockedFallback && group.LastScore == 0 && group.DeferredMask != group.FullScore) problems.Add(AppText.StepBlocked);
         return string.Join(Environment.NewLine, problems);
+    }
+
+    internal static string ActionText(CheckEpisode episode)
+    {
+        var action = episode.Decision == CheckEvent.Checked ? AppText.ChecksKept : AppText.CheckAction(episode.Decision);
+        if (episode.FirstDataMs is { } ms)
+            action += " · " + string.Format(AppText.ChecksFirstData, (ms / 1000d).ToString("0.###"));
+        return action;
+    }
+
+    private static string Outcome(CheckEpisode episode, CheckScope scope)
+    {
+        var parts = new List<string>();
+        if (episode.Early) parts.Add(AppText.ChecksEarly);
+        var names = Enumerable.Range(0, 5).Where(i => (episode.Missing & 1 << i) != 0).Select(i => TargetName(scope, i));
+        var issue = string.Join(", ", names);
+        if (episode.Cause != CheckFailure.None) issue += " — " + AppText.CheckReason(episode.Cause);
+        parts.Add(issue);
+        parts.Add(ActionText(episode));
+        if (episode.Rounds > 1) parts.Add(string.Format(AppText.ChecksRounds, episode.Rounds));
+        if (episode.Resolved) parts.Add(AppText.ChecksRestored);
+        return string.Join(" · ", parts);
     }
 
     internal static string History(CheckSession session)
@@ -46,10 +78,21 @@ internal static class CheckReport
         var events = session.Snapshot();
         if (events.Length == 0) return AppText.ChecksNoHistory;
         var text = new StringBuilder();
+        var shown = new HashSet<(CheckScope, DateTimeOffset)>();
         foreach (var e in events)
         {
+            if (e.Episode != null && !shown.Add((e.Scope, e.Episode.Started))) continue;
             text.Append($"{e.At:HH:mm:ss}   ");
             if (e.Scope != CheckScope.None) text.Append(AppText.CheckName(e.Scope)).Append(" · ");
+            if (e.Episode != null)
+            {
+                text.Append(Outcome(e.Episode, e.Scope));
+                if (e.Event == CheckEvent.Checked) text.Append($" · {e.Passed}/{e.Total}");
+                if (e.Event == CheckEvent.CheckFailed) text.Append(" · ").Append(AppText.CheckAction(e.Event));
+                text.AppendLine();
+                continue;
+            }
+            if (e.Early) text.Append(AppText.ChecksEarly).Append(" · ");
             text.Append(AppText.CheckAction(e.Event));
             if (e.Event == CheckEvent.Checked)
             {

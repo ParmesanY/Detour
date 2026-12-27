@@ -30,6 +30,9 @@ public sealed class RuleServerFailover
         public List<string> Names { get; } = names is { } n && n.Count == members.Count ? n : members;
         public int Current { get; set; }
         public int Failures { get; set; }
+        internal SwitchPause Pause { get; init; } = SwitchPause.Instance;
+        internal NetworkResumeManager Network { get; init; } = NetworkResumeManager.Instance;
+        internal (long Pause, int Network) Revision;
         /// <summary>The server the list moved away from at the last switch.</summary>
         public string? LastDown { get; set; }
 
@@ -117,9 +120,18 @@ public sealed class RuleServerFailover
         Func<string, string, CancellationToken, Task<bool>> select, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+        var state = list.Pause.Current;
+        var network = list.Network.NetworkGeneration;
+        bool Stale() => list.Pause.Current != state || list.Network.IsRecovering || list.Network.NetworkGeneration != network;
+        if (list.Revision != (state.Revision, network))
+        {
+            list.Revision = (state.Revision, network);
+            list.Failures = 0;
+        }
+        if (state.Held || list.Network.IsRecovering) return null;
         var healthy = await probe(list.Members[list.Current]);
         ct.ThrowIfCancellationRequested();
-        if (healthy)
+        if (healthy || Stale())
         {
             list.Failures = 0;
             return null;
@@ -132,14 +144,22 @@ public sealed class RuleServerFailover
         for (var i = 0; i < list.Members.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
+            if (Stale()) return null;
             if (i == list.Current || !await probe(list.Members[i]))
             {
                 continue;
             }
             // A probe may outlive its core. Never send that result to the replacement selector.
             ct.ThrowIfCancellationRequested();
+            if (Stale()) return null;
             if (!await select(list.Selector, list.Members[i], ct))
             {
+                return null;
+            }
+            ct.ThrowIfCancellationRequested();
+            if (Stale() && await select(list.Selector, list.Members[list.Current], ct))
+            {
+                list.Failures = 0;
                 return null;
             }
             ct.ThrowIfCancellationRequested();

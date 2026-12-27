@@ -7,6 +7,8 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
     private readonly Timer _timer;
     private readonly IDisposable _changes;
     private ConnectionProgress? _current;
+    public ReactiveCommand<RxVoid, RxVoid> PauseSwitchesCmd { get; }
+    [Reactive] public partial string PauseCaption { get; set; } = "";
 
     public string[] Modes { get; } = Enum.GetValues<ServiceCheckMode>().Select(AppText.CheckMode).ToArray();
     [Reactive] public partial int ModeIndex { get; set; }
@@ -18,6 +20,11 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
 
     public NetworkChecksViewModel()
     {
+        PauseSwitchesCmd = ReactiveCommand.Create(() =>
+        {
+            SwitchPause.Instance.Toggle();
+            Refresh();
+        });
         ModeIndex = (int)_config.ServiceChecks;
         _changes = this.WhenAnyValue(x => x.ModeIndex).Skip(1).SubscribeAsync(async index =>
         {
@@ -39,6 +46,7 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
 
     private void Refresh()
     {
+        PauseCaption = SwitchPause.Instance.Caption;
         var current = _core.Progress;
         if (!_core.ChecksConnected || current?.Profile != _config.IndexId
             || current?.Phase != ConnectionProgress.Stage.Checking || _core.HasCoreDied
@@ -52,7 +60,9 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
         Status = !_core.ChecksConnected ? AppText.ChecksOffline : current == null ? AppText.ChecksPaused
             : current.EmptyBlockedPool ? AppText.StepEmpty : Groups.Count == 0 ? AppText.ChecksNone : "";
         foreach (var row in Groups) row.Refresh(_core.CanCheck(current!));
-        ModeHint = AppText.CheckModeHint(_config.ServiceChecks);
+        var hint = AppText.CheckModeHint(_config.ServiceChecks);
+        var pause = SwitchPause.Instance.Current;
+        ModeHint = pause.Held ? hint + Environment.NewLine + (pause.Game ? AppText.ChecksGame : AppText.ChecksHeld) : hint;
         Usage = Utils.FormatBytes(_core.Checks.Bytes);
         Timeline = CheckReport.History(_core.Checks);
     }
@@ -79,6 +89,8 @@ public sealed partial class CheckGroupViewModel : ReactiveObject
     [Reactive] public partial string Summary { get; set; } = "";
     [Reactive] public partial string Details { get; set; } = "";
     [Reactive] public partial string Problems { get; set; } = "";
+    [Reactive] public partial string ActionText { get; set; } = "";
+    [Reactive] public partial string ButtonText { get; set; } = "";
 
     internal CheckGroupViewModel(ServiceBalancer.Group group)
     {
@@ -95,6 +107,8 @@ public sealed partial class CheckGroupViewModel : ReactiveObject
         Summary = CheckReport.Summary(_group);
         Details = CheckReport.Details(_group);
         Problems = CheckReport.Problems(_group);
+        ButtonText = _group.Held ? AppText.ChecksOnly : AppText.ChecksRun;
+        ActionText = !_group.Checking && _group.Episode is { } episode ? CheckReport.ActionText(episode) : "";
         CanCheck = active && _group.CanCheck;
     }
 }

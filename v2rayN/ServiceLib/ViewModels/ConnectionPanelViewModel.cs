@@ -13,6 +13,8 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     public ReactiveCommand<RxVoid, RxVoid> UnblockCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> CheckIpCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> RetryServicesCmd { get; }
+    public ReactiveCommand<RxVoid, RxVoid> PauseSwitchesCmd { get; }
+    [Reactive] public partial string PauseCaption { get; set; } = "";
     public ReactiveCommand<RxVoid, RxVoid> NewBridgeCodeCmd { get; }
 
     [Reactive] public partial bool BrowserBridge { get; set; }
@@ -217,6 +219,11 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         });
 
         CheckIpCmd = ReactiveCommand.CreateFromTask(CheckIpAsync);
+        PauseSwitchesCmd = ReactiveCommand.Create(() =>
+        {
+            SwitchPause.Instance.Toggle();
+            RefreshProgress();
+        });
         RetryServicesCmd = ReactiveCommand.Create(() =>
         {
             if (IsConnected) CoreManager.Instance.RequestCheck();
@@ -254,6 +261,8 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         this.WhenAnyValue(x => x.GameMode).Skip(1).SubscribeAsync(async v =>
         {
             _config.GameMode = v;
+            GameModeManager.Instance.RefreshPause();
+            UpdateGameText();
             await ConfigHandler.SaveConfig(_config);
         });
         ResumeReconnect = _config.ResumeReconnect != false;
@@ -412,6 +421,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
 
     private void RefreshProgress()
     {
+        PauseCaption = SwitchPause.Instance.Caption;
         var core = CoreManager.Instance;
         var state = ConnectionProgress.Read(core.Progress, _config.IndexId, IsConnected, IsConnected && core.HasCoreDied, KillSwitchEngaged);
         StatusTitle = state.Title;

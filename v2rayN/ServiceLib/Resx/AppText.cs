@@ -639,7 +639,23 @@ public static class AppText
     public static string ChecksNodes => T("Проверено узлов {0}/{1}", "Nodes checked {0}/{1}");
     public static string ChecksUnknownNode => T("Узел не определён · в группе {0}", "Node unknown · {0} in group");
     public static string ChecksPassed => T("Успешных проверок {0} из {1}", "{0} of {1} checks passed");
-    public static string ChecksRun => T("Проверить", "Check now");
+    public static string ChecksRun => T("Проверить и восстановить", "Check and restore");
+    public static string ChecksOnly => T("Только проверить", "Check only");
+    public static string PauseSwitches => T("Пауза автосмены на 30 мин", "Pause switching for 30 min");
+    public static string ResumeSwitches => T("Снять паузу (до {0})", "End pause (until {0})");
+    public static string PauseSwitchHint => T(
+        "Detour продолжит проверки без автоматической смены профиля, узла группы и сервера в правиле. Ядро и провайдер могут изменить внешний IP.",
+        "Detour keeps checking without changing the profile, group node or server in a rule automatically. The core or provider can still change your public IP.");
+    public static string ChecksHeld => T("Автосмена на паузе", "Automatic switching paused");
+    public static string ChecksGame => T("Игровой режим удерживает сервер", "Game mode is holding the server");
+    public static string ChecksDeferred => T("Проверки отложены по запросу сайта", "Checks deferred at the site's request");
+    public static string ChecksAfter => T("повтор не раньше {0}", "retry after {0}");
+    public static string ChecksNext => T("Следующая проверка в {0}", "Next check at {0}");
+    public static string ChecksEarly => T("Зависли загрузки", "Downloads stalled");
+    public static string ChecksKept => T("Маршрут сохранён", "Route kept");
+    public static string ChecksRestored => T("Все проверки прошли", "All checks passed");
+    public static string ChecksFirstData => T("первые данные через {0} с", "first data after {0} s");
+    public static string ChecksRounds => T("проверок группы — {0}", "group checks — {0}");
     public static string ChecksGroups => T("Группы маршрутов", "Route groups");
     public static string ChecksNone => T("В этом профиле нет поддерживаемых групп Xray.", "This profile has no supported Xray groups.");
     public static string ChecksOffline => T("Подключитесь, чтобы увидеть группы маршрутов.", "Connect to see route groups.");
@@ -664,12 +680,12 @@ public static class AppText
 
     internal static string CheckModeHint(ServiceCheckMode mode) => mode switch
     {
-        ServiceCheckMode.Economy => T("После трёх успешных проверок интервал вырастет с 2 до 4 минут. При сбое вернётся к 2 минутам.",
-            "After three successful checks the interval grows from 2 to 4 minutes. A failure brings it back to 2 minutes."),
+        ServiceCheckMode.Economy => T("После трёх успехов интервал растёт с 2 до 4 минут. При сбое или зависании загрузок в TUN проверка пройдёт раньше.",
+            "After three successful checks the interval grows from 2 to 4 minutes. Checks run sooner after a failure or if downloads stall in TUN mode."),
         ServiceCheckMode.Manual => T("Detour проверяет группы и подбирает узлы только по вашей команде.",
             "Detour checks groups and selects alternatives only when you ask."),
-        _ => T("Detour проверяет группы каждые 2 минуты и при сбое ищет замену.",
-            "Detour checks groups every 2 minutes and looks for alternatives on failure.")
+        _ => T("Detour проверяет группы каждые 2 минуты и при повторном зависании загрузок в TUN.",
+            "Detour checks groups every 2 minutes and when multiple downloads stall in TUN mode.")
     };
 
     internal static string CheckName(CheckScope scope) => scope switch
@@ -682,6 +698,9 @@ public static class AppText
 
     internal static string CheckReason(CheckFailure failure) => failure switch
     {
+        CheckFailure.RateLimit => T("сайт ограничил частоту запросов", "site rate limit"),
+        CheckFailure.RetryLater => T("сайт просит повторить позже", "site asked to retry later"),
+        CheckFailure.Challenge => T("сайт требует подтверждения", "site requires verification"),
         CheckFailure.Timeout => T("истекло время ожидания", "timed out"),
         CheckFailure.Dns => T("ошибка DNS", "DNS resolution failed"),
         CheckFailure.Http => T("ошибка статуса HTTP", "unexpected HTTP status"),
@@ -702,6 +721,7 @@ public static class AppText
         CheckEvent.Restarted => StepRestarted,
         CheckEvent.RestartFailed => T("Не удалось перезапустить Xray", "Xray restart failed"),
         CheckEvent.Checked => T("Проверка", "Check"),
+        CheckEvent.Held => ChecksHeld,
         CheckEvent.CheckFailed => T("Сбой проверки", "Check failed"),
         CheckEvent.Switched => T("Выбран другой узел", "Switched node"),
         CheckEvent.Native => T("Выбор узла возвращён ядру", "Node selection returned to core"),
@@ -806,8 +826,8 @@ public static class AppText
         "After three consecutive failures with internet access, Detour looks for another server in the same subscription, preferring the same country. If the primary test site is unreachable, Detour tries a 64 KiB download from a second site when possible. A successful download keeps the current server.");
     public static string GameMode => T("Игровой режим", "Game mode");
     public static string GameModeHint => T(
-        "Пока запущена игра, Detour не меняет сервер на ходу: новый IP посреди матча рвёт игру, а античиты и антифрод (Roblox, Riot) могут забанить аккаунт. Игра идёт по своему правилу: VPN, zapret или напрямую.",
-        "While a game runs, Detour never switches servers on the fly: a new IP mid-match drops the game, and anti-cheat / anti-fraud (Roblox, Riot) may ban the account. The game keeps its own rule: VPN, zapret or direct.");
+        "Когда Detour замечает игру, он приостанавливает автосмену профиля, узла группы и сервера в правиле. Правила игры сохраняются. Ядро или провайдер могут изменить внешний IP.",
+        "When Detour detects a game, it pauses automatic changes to the profile, group node and server in a rule. The game keeps its rules. The core or provider can still change your public IP.");
     public static string BrowserBridge => T("Расширение для браузера", "Browser extension");
     public static string BrowserBridgeHint => T(
         "Расширение Detour для Chrome, Edge, Яндекс Браузера и Firefox: на любой вкладке — «этот сайт через VPN / zapret / напрямую», правило появляется сразу. Расширение лежит в папке extension рядом с Detour. Detour слушает только 127.0.0.1 и отвечает только расширению с кодом ниже.",
@@ -884,6 +904,8 @@ public static class AppText
         "Зависло соединение {0}: данные перестали приходить, пересоздаю его.",
         "Connection {0} stalled (no data coming back): recreating it.");
     public static string GameModeActive => T("Игра: {0} — сервер закреплён", "Game: {0} — server pinned");
+    public static string SwitchPausedOffline => T("Сервер не отвечает. Автосмена на паузе, можно выбрать сервер вручную.",
+        "Server not responding. Automatic switching is paused. You can choose a server manually.");
     public static string GameModeHeldServer => T(
         "Сервер не отвечает, но запущена {0}: не переключаю, чтобы не сменить IP посреди игры. Смените сервер вручную, если нужно.",
         "The server isn't answering, but {0} is running: not switching, so the IP doesn't change mid-game. Switch manually if needed.");

@@ -86,6 +86,8 @@ internal sealed class ConnectionProgress(string profile)
             if (pending || selecting || manual && groups.Any(g => g.Checking))
                 return Show(AppText.PanelChecking, blocked ? AppText.StepLookingBlocked : AppText.StepLooking);
             if (manual) prefix += AppText.ChecksLastResult + " · ";
+            if (passed == 0 && groups.All(g => g.DeferredMask == g.FullScore))
+                return Show(AppText.PanelPartial, AppText.ChecksDeferred, true);
             if (passed == 0)
             {
                 var detail = interrupted ? AppText.StepStalled : routed ? AppText.StepRouteNoData : AppText.StepNoData;

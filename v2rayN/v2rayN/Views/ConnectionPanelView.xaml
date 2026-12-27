@@ -416,9 +416,20 @@
             Padding="12,6"
             Style="{StaticResource DetourPanel}">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                    <ui:Button Margin="0,0,8,0" Padding="10,4" Appearance="Secondary"
+                               Command="{Binding PauseSwitchesCmd}" Content="{Binding PauseCaption}"
+                               ToolTip="{x:Static resx:AppText.PauseSwitchHint}" />
+                    <ui:Button
+                        Margin="0,0,8,0"
+                        Padding="10,4"
+                        Appearance="Secondary"
+                        Command="{Binding CheckIpCmd}"
+                        Content="{x:Static resx:AppText.IpCheck}"
+                        Icon="{ui:SymbolIcon Globe24}" />
                     <TextBlock
                         MaxWidth="360"
+                        HorizontalAlignment="Left"
                         Margin="0,0,8,0"
                         VerticalAlignment="Center"
                         FontSize="11.5"
@@ -436,13 +447,7 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ui:Button
-                        Padding="10,4"
-                        Appearance="Secondary"
-                        Command="{Binding CheckIpCmd}"
-                        Content="{x:Static resx:AppText.IpCheck}"
-                        Icon="{ui:SymbolIcon Globe24}" />
-                </StackPanel>
+                </DockPanel>
 
                 <WrapPanel VerticalAlignment="Center" Orientation="Horizontal">
                     <StackPanel
