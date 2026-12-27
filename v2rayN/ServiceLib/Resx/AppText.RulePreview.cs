@@ -16,6 +16,9 @@ public static partial class AppText
     public static string PreviewInvalid => T("Укажите один адрес или приложение. Для IP используйте отдельный адрес без маски.", "Enter an address or app. Use a single IP without a subnet mask.");
     public static string PreviewUnavailable => T("Сравнение недоступно. Проверьте список серверов и введите данные ещё раз.", "Preview unavailable. Check your server list and try again.");
     public static string PreviewService => T("Служебное правило выше пользовательских.", "An internal rule precedes user rules.");
+    public static string PreviewTun => T("Встроенное правило TUN блокирует трафик до проверки вашего списка.", "A built-in TUN rule blocks traffic before your rules apply.");
+    public static string PreviewTunDns => T("Решение встроенного правила TUN зависит от IP, который вернёт DNS.", "The built-in TUN rule depends on the IP address returned by DNS.");
+    public static string PreviewDns => T("Запрос на порту 53 обрабатывает DNS-служба ядра.", "The core's DNS service handles traffic on port 53.");
     public static string PreviewPreset => T("В наборе {0} доменов, {1} IP и сетей, {2} приложений", "Preset contains {0} domains, {1} IPs or ranges and {2} apps");
     public static string PreviewDisabled => T("Отключены и пропущены", "Disabled and skipped");
     public static string PreviewLater => T("Тоже подходят, но ниже", "Also match lower down");

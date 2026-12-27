@@ -31,15 +31,15 @@ internal static class RulePreview
     }
 
     internal sealed record Result(string? Outbound, int Number, ConnectionRule? Rule, string Pattern,
-        List<int> Disabled, List<int> Shadowed, EConnectionMode? Override, bool Live, bool WarpFallback)
+        List<int> Disabled, List<int> Shadowed, EConnectionMode? Override, bool Live, bool WarpFallback, bool Tun = false)
     {
         internal bool Direct => Outbound is Global.DirectTag or Global.RecordsTag or Global.ZapretOutboundRemarks;
         internal bool Block => Outbound == Global.BlockTag;
     }
 
     // null is a possible match (external lists, DNS, a missing process path). It outranks later matches.
-    internal static Result Evaluate(Config config, Query query, bool live = false, bool resolveIp = false,
-        IReadOnlyList<int>? sourceLines = null)
+    internal static Result Evaluate(Config config, Query query, bool live = false, bool sing = false,
+        IReadOnlyList<int>? sourceLines = null, string? routingStrategy = null)
     {
         var origins = new Dictionary<RulesItem, ConnectionRule>();
         var selectors = live ? new Dictionary<string, ConnectionRule>() : null;
@@ -48,13 +48,31 @@ internal static class RulePreview
         int Line(int i) => sourceLines?[i] ?? i + 1;
         var disabled = rules.Select((r, i) => (r, i)).Where(t => !t.r.Enabled).Select(t => Line(t.i)).ToList();
         var later = new List<int>();
+        // Legacy protection puts a sing-box inbound in front of Xray.
+        sing |= config.TunModeItem is { EnableTun: true, EnableLegacyProtect: true };
+        var strategy = !sing && routingStrategy.IsNotEmpty() ? routingStrategy : config.RoutingBasicItem?.DomainStrategy;
+        var resolveIp = strategy == Global.IPOnDemand;
+        var tun = config.TunModeItem;
+        var blocked = TunBlock(tun, query, sing, resolveIp);
         Result? first = null;
+        if (blocked != false)
+            first = new(blocked == true ? Global.BlockTag : null, 0, null, "", disabled, later, null, false, false, Tun: true);
+        else if (query.Port == 53 && (sing ? !string.Equals(tun?.DnsMode, "disabled", StringComparison.OrdinalIgnoreCase)
+            : tun?.EnableTun == true))
+            first = new(Global.DnsOutboundTag, 0, null, "", disabled, later, null, false, false);
+        Result? fallback = null;
         foreach (var row in compiled.RoutingRules)
         {
-            var match = Matches(row, query, resolveIp, out var pattern);
+            var afterMiss = strategy == Global.IPIfNonMatch && query.Host != null && row.Ip?.Count > 0;
+            var match = Matches(row, query, resolveIp || afterMiss, out var pattern);
             if (match == false) continue;
             var origin = origins.GetValueOrDefault(row);
             var number = origin == null ? 0 : Line(rules.IndexOf(origin));
+            if (afterMiss)
+            {
+                fallback ??= new(null, number, origin, pattern, disabled, later, config.ConnectionRulesOverride, false, false);
+                continue;
+            }
             if (first != null)
             {
                 if (match == true && number > 0 && number != first.Number && !later.Contains(number)) later.Add(number);
@@ -72,7 +90,34 @@ internal static class RulePreview
             first = new(match == null ? null : outbound, number, origin, pattern, disabled, later,
                 config.ConnectionRulesOverride, switching, warpFallback);
         }
-        return first ?? new("default", 0, null, "", disabled, later, config.ConnectionRulesOverride, false, false);
+        return first ?? fallback ?? new("default", 0, null, "", disabled, later, config.ConnectionRulesOverride, false, false);
+    }
+
+    private static bool? TunBlock(TunModeItem? tun, Query query, bool sing, bool resolveIp)
+    {
+        if (tun?.EnableTun != true) return false;
+        if (!sing)
+        {
+            var rules = JsonUtils.Deserialize<List<RulesItem>>(EmbedUtils.GetEmbedText(Global.V2raySampleTunRules))
+                ?? throw new InvalidDataException();
+            foreach (var row in rules)
+            {
+                if (row.OutboundTag != Global.BlockTag || row.Ip?.Count > 0 && query.Host == null && query.Ip == null) continue;
+                var match = Matches(row, query, resolveIp, out _);
+                if (match != false) return match;
+            }
+            return false;
+        }
+
+        // sing-box resolves names after the inbound rules. The adapter's own address is dropped, not its peer.
+        var rejects = JsonUtils.Deserialize<List<Rule4Sbox>>(EmbedUtils.GetEmbedText(Global.TunSingboxRulesFileName))
+            ?? throw new InvalidDataException();
+        if (rejects.Any(r => r.action == "reject" && r.network?.Contains(query.Network) != false
+            && r.port?.Contains(query.Port) != false
+            && r.ip_cidr?.Any(ip => SiteAutoFixPolicy.MatchesIp(query.Ip, ip) == true) != false)) return true;
+        bool Own(string address) => IPAddress.TryParse(address.Split('/')[0], out var ip) && ip.Equals(query.Ip);
+        return Own(tun.IPv4Address.NullIfEmpty() ?? Global.TunIPv4Address.First())
+            || tun.EnableIPv6Address && Own(tun.IPv6Address.NullIfEmpty() ?? Global.TunIPv6Address.First());
     }
 
     private static bool? Matches(RulesItem row, Query query, bool resolveIp, out string pattern)
@@ -82,8 +127,14 @@ internal static class RulePreview
         if (row.Network.IsNotEmpty() && !row.Network.Split(',').Contains(query.Network)) return false;
         if (row.Port.IsNotEmpty())
         {
-            if (!int.TryParse(row.Port, out var port)) return null;
-            if (query.Port != port) return false;
+            var match = Any([.. row.Port.Split(',')], part =>
+            {
+                var range = part.Split('-', 2);
+                if (!int.TryParse(range[0], out var start) || !int.TryParse(range[^1], out var end) || start > end)
+                    return null;
+                return query.Port >= start && query.Port <= end;
+            }, out pattern);
+            if (match != true) return match;
         }
         if (row.InboundTag?.Count > 0 || row.Protocol?.Count > 0) return null;
 
@@ -106,7 +157,7 @@ internal static class RulePreview
         if (row.Ip is { Count: > 0 } ips)
             return Any(ips, ip => query.Ip == null && !resolveIp && !appOnly ? false :
                 SiteAutoFixPolicy.MatchesIp(query.Ip, ip), out pattern);
-        return null;
+        return row.Port.IsNotEmpty() ? true : null;
     }
 
     private static bool? Any(List<string> patterns, Func<string, bool?> match, out string pattern)
@@ -135,17 +186,15 @@ internal static class RulePreview
         var routing = await SQLiteHelper.Instance.TableAsync<RoutingItem>().FirstOrDefaultAsync(item => item.IsActive);
         var custom = main?.ConfigType == EConfigType.Custom;
         var live = Utils.IsWindows() && sing && !custom && template?.Enabled != true && before.EmergencyItem?.Active != true;
-        var resolveIp = before.RoutingBasicItem?.DomainStrategy == Global.IPOnDemand ||
-            !sing && routing?.DomainStrategy == Global.IPOnDemand;
-        var old = Evaluate(before, query, live, resolveIp);
-        var next = Evaluate(after, query, live, resolveIp, sourceLines);
+        var old = Evaluate(before, query, live, sing, routingStrategy: routing?.DomainStrategy);
+        var next = Evaluate(after, query, live, sing, sourceLines, routing?.DomainStrategy);
         var (_, candidates) = await ServiceServerResolver.LoadCandidatesAsync(custom && core == ECoreType.Xray);
         var text = new StringBuilder();
         text.AppendLine($"{query.Network.ToUpperInvariant()} · {query.Port}");
         if (custom || template?.Enabled == true || core is not (ECoreType.sing_box or ECoreType.Xray))
             text.AppendLine(AppText.PreviewCustom);
         if (query.Process.Length > 0) text.AppendLine(AppText.PreviewProcessHint);
-        else if (before.ConnectionRules.Concat(after.ConnectionRules).Any(r => r.Enabled
+        else if ((before.ConnectionRules ?? []).Concat(after.ConnectionRules ?? []).Any(r => r.Enabled
             && ConnectionRuleParser.GetTargetKind(r.Target) == EConnectionTarget.Process))
             text.AppendLine(AppText.PreviewNoApp);
         Describe(text, AppText.PreviewBefore, old, main, candidates, sing);
@@ -164,6 +213,7 @@ internal static class RulePreview
         {
             null => AppText.PreviewUnknown,
             "default" => AppText.PreviewDefault,
+            Global.DnsOutboundTag => AppText.PreviewDns,
             Global.BlockTag => AppText.ModeBlock,
             Global.DirectTag or Global.RecordsTag or Global.ZapretOutboundRemarks => AppText.ModeDirect,
             Global.WarpOutboundRemarks => "WARP",
@@ -185,6 +235,7 @@ internal static class RulePreview
             if (source.Mode == EConnectionMode.ZapretThenVpn || result.Live)
                 text.AppendLine(AppText.PreviewHybrid);
         }
+        else if (result.Tun) text.AppendLine(tag == null ? AppText.PreviewTunDns : AppText.PreviewTun);
         else if (tag != "default") text.AppendLine(AppText.PreviewService);
         if (result.Override is { } forced)
             text.AppendLine($"{AppText.RulesOverride} · {AppText.ModeName(forced)}");

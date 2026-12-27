@@ -9,8 +9,8 @@ public class RulePreviewTests
         return config;
     }
 
-    private static RulePreview.Result Predict(Config config, string input, string app = "", bool udp = false, bool dns = false) =>
-        RulePreview.Evaluate(config, RulePreview.Query.Parse(input, app, udp)!, resolveIp: dns);
+    private static RulePreview.Result Predict(Config config, string input, string app = "", bool udp = false, bool sing = false) =>
+        RulePreview.Evaluate(config, RulePreview.Query.Parse(input, app, udp)!, sing: sing);
 
     [Test]
     public async Task OrderExplainsDisabledAndShadowedRulesWithoutMutatingSavedRules()
@@ -42,9 +42,93 @@ public class RulePreviewTests
             await Assert.That(forecast.Shadowed.Single()).IsEqualTo(2);
         }
         var resolve = Rules("192.0.2.0/24 +block\na.test +direct");
-        await Assert.That(Predict(resolve, "a.test", dns: true).Outbound).IsNull();
+        resolve.RoutingBasicItem = new() { DomainStrategy = Global.IPOnDemand };
+        await Assert.That(Predict(resolve, "a.test").Outbound).IsNull();
+        resolve.RoutingBasicItem.DomainStrategy = Global.AsIs;
         await Assert.That(Predict(resolve, "a.test").Direct).IsTrue();
         await Assert.That(Predict(Rules("geoip:private +block\n1.2.3.4 +vpn"), "1.2.3.4").Outbound).IsNull();
+    }
+
+    [Test]
+    public async Task TunRejectsPrecedeRulesOnBothCores()
+    {
+        var config = Rules("a.test +direct\n224.0.0.251 +vpn\nff02::fb +direct");
+        await Assert.That(Predict(config, "a.test:5353", udp: true).Direct).IsTrue();
+        config.TunModeItem = new() { EnableTun = true, EnableLegacyProtect = false };
+        foreach (var sing in new[] { false, true })
+        {
+            foreach (var port in new[] { 135, 137, 138, 139, 5353 })
+            {
+                var match = Predict(config, $"a.test:{port}", udp: true, sing: sing);
+                await Assert.That(match.Block).IsTrue();
+                await Assert.That(match.Number).IsEqualTo(0);
+                await Assert.That(match.Shadowed.Single()).IsEqualTo(1);
+                await Assert.That(Predict(config, $"a.test:{port}", sing: sing).Direct).IsTrue();
+            }
+            await Assert.That(Predict(config, "a.test:136", udp: true, sing: sing).Direct).IsTrue();
+            await Assert.That(Predict(config, "a.test:140", udp: true, sing: sing).Direct).IsTrue();
+            await Assert.That(Predict(config, "224.0.0.251:53", sing: sing).Block).IsTrue();
+            await Assert.That(Predict(config, "ff02::fb", sing: sing).Block).IsTrue();
+        }
+        config.RoutingBasicItem = new() { DomainStrategy = Global.IPOnDemand };
+        var unknown = Predict(config, "a.test");
+        await Assert.That(unknown.Outbound).IsNull();
+        await Assert.That(unknown.Tun).IsTrue();
+        await Assert.That(Predict(config, "a.test", sing: true).Direct).IsTrue();
+        await Assert.That(Predict(config, "a.test:5353", udp: true).Block).IsTrue();
+    }
+
+    [Test]
+    public async Task DnsInterceptionDependsOnTheInboundCore()
+    {
+        var config = Rules("192.0.2.1 +direct");
+        config.TunModeItem = new() { EnableLegacyProtect = false };
+        var dns = "192.0.2.1:53";
+        await Assert.That(Predict(config, dns).Direct).IsTrue();
+        var result = Predict(config, dns, udp: true, sing: true);
+        await Assert.That(result.Outbound).IsEqualTo(Global.DnsOutboundTag);
+        var lines = new StringBuilder();
+        RulePreview.Describe(lines, "Test", result, null, [], true);
+        await Assert.That(lines.ToString().Contains(AppText.PreviewDns)).IsTrue();
+        config.TunModeItem.DnsMode = "Disabled";
+        await Assert.That(Predict(config, dns, sing: true).Direct).IsTrue();
+        config.TunModeItem.EnableTun = true;
+        await Assert.That(Predict(config, dns).Outbound).IsEqualTo(Global.DnsOutboundTag);
+        config.TunModeItem.EnableLegacyProtect = true;
+        await Assert.That(Predict(config, dns).Direct).IsTrue();
+    }
+
+    [Test]
+    public async Task SingboxDropsOnlyOwnTunAddressesAndKeepsTheResolver()
+    {
+        var config = Rules("192.0.2.0/24 +direct\n2001:db8::/32 +direct");
+        config.TunModeItem = new() { EnableTun = true, IPv4Address = "192.0.2.1/30", IPv6Address = "2001:db8::1/126" };
+        await Assert.That(Predict(config, "192.0.2.1", sing: true).Block).IsTrue();
+        await Assert.That(Predict(config, "192.0.2.2", sing: true).Direct).IsTrue();
+        await Assert.That(Predict(config, "2001:db8::1", sing: true).Direct).IsTrue();
+        config.TunModeItem.EnableIPv6Address = true;
+        await Assert.That(Predict(config, "2001:db8::1", sing: true).Block).IsTrue();
+        await Assert.That(Predict(config, "2001:db8::2", sing: true).Direct).IsTrue();
+        config.TunModeItem.EnableLegacyProtect = false;
+        await Assert.That(Predict(config, "192.0.2.1").Direct).IsTrue();
+    }
+
+    [Test]
+    public async Task ResolveAfterMissDefersIpRulesAndHonorsCoreStrategy()
+    {
+        var config = Rules("192.0.2.0/24 +block\na.test +direct");
+        config.RoutingBasicItem = new() { DomainStrategy = Global.IPIfNonMatch };
+        var domain = RulePreview.Query.Parse("a.test")!;
+        await Assert.That(Predict(config, "a.test").Direct).IsTrue();
+        var missed = Predict(config, "b.test");
+        await Assert.That(missed.Outbound).IsNull();
+        await Assert.That(missed.Number).IsEqualTo(1);
+        await Assert.That(Predict(config, "198.51.100.1").Outbound).IsEqualTo("default");
+        await Assert.That(RulePreview.Evaluate(config, domain, routingStrategy: Global.IPOnDemand).Outbound).IsNull();
+        await Assert.That(RulePreview.Evaluate(config, domain, sing: true, routingStrategy: Global.IPOnDemand).Direct).IsTrue();
+        config.RoutingBasicItem.DomainStrategy = Global.IPOnDemand;
+        await Assert.That(RulePreview.Evaluate(config, domain, routingStrategy: Global.AsIs).Direct).IsTrue();
+        await Assert.That(Predict(config, "a.test", sing: true).Outbound).IsNull();
     }
 
     [Test]
