@@ -1,0 +1,235 @@
+using System.Buffers.Binary;
+using System.Net.Http;
+
+namespace ServiceLib.Common;
+
+/// <summary>One session-only authenticated loopback inbound for HTTPS checks and the Xray routing RPC.</summary>
+internal sealed class BalanceChannel
+{
+    private readonly Dictionary<(string Tag, bool Group), string> _users = [];
+    private readonly string _password = Guid.NewGuid().ToString("N");
+    private readonly string _inbound = "detour-check-" + Guid.NewGuid().ToString("N");
+    private readonly Dictionary<string, string?> _observed = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Uri _proxy;
+    internal int Port => _proxy.Port;
+
+    internal BalanceChannel()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        _proxy = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}");
+    }
+
+    internal void Configure(JsonObject root, JsonArray inbounds, JsonArray rules, IEnumerable<ServiceBalancer.Group> groups)
+    {
+        var prefix = _inbound;
+        var api = prefix + "-rpc";
+        // No API listener. Only the authenticated control user on this inbound can reach the API tag.
+        root["api"] = new JsonObject { ["tag"] = api, ["services"] = new JsonArray("RoutingService") };
+        var accounts = new JsonArray();
+        inbounds.Add(new JsonObject
+        {
+            ["tag"] = prefix, ["listen"] = "127.0.0.1", ["port"] = _proxy.Port, ["protocol"] = "http",
+            ["settings"] = new JsonObject { ["accounts"] = accounts }
+        });
+        void Bind(string tag, bool group)
+        {
+            var user = "check" + _users.Count;
+            if (!_users.TryAdd((tag, group), user)) return;
+            accounts.Add(new JsonObject { ["user"] = user, ["pass"] = _password });
+            rules.Insert(0, new JsonObject
+            {
+                ["type"] = "field", ["inboundTag"] = new JsonArray(prefix), ["user"] = new JsonArray(user),
+                [group ? "balancerTag" : "outboundTag"] = tag
+            });
+        }
+        Bind(api, false);
+        foreach (var group in groups)
+        {
+            Bind(group.Tag, true);
+            foreach (var tag in group.Candidates) Bind(tag, false);
+        }
+    }
+
+    // Only the private check inbound and the exact targets of the current native probe count.
+    // Groups have disjoint target hosts. Missing or mixed evidence never identifies a node.
+    internal void ObserveAccess(string line)
+    {
+        if (ReadExit(line, _inbound) is not { } exit) return;
+        lock (_observed)
+        {
+            if (_observed.TryGetValue(exit.Host, out var previous))
+                _observed[exit.Host] = previous == null || previous == exit.Tag ? exit.Tag : "";
+        }
+    }
+
+    internal static (string Host, string Tag)? ReadExit(string line, string inbound)
+    {
+        const string accepted = " accepted ";
+        var start = line.IndexOf(accepted, StringComparison.Ordinal);
+        if (start < 0 || !line.Contains(inbound, StringComparison.Ordinal)) return null;
+        start += accepted.Length;
+        // Xray's HTTP CONNECT listener logs //host:443. SOCKS-style records use tcp:host:443.
+        if (line.AsSpan(start).StartsWith("//")) start += 2;
+        else if (line.AsSpan(start).StartsWith("tcp:")) start += 4;
+        else return null;
+        var end = line.IndexOf(":443 [", start, StringComparison.Ordinal);
+        if (end <= start || !line.AsSpan(end + 6).StartsWith(inbound, StringComparison.Ordinal)) return null;
+        var arrow = end + 6 + inbound.Length;
+        if (!line.AsSpan(arrow).StartsWith(" -> ") && !line.AsSpan(arrow).StartsWith(" >> ")) return null;
+        var close = line.IndexOf(']', arrow + 4);
+        return close > arrow + 4 ? (line[start..end], line[(arrow + 4)..close]) : null;
+    }
+
+    internal async Task<int> MeasureAsync(ServiceBalancer.Group group, string? candidate, CancellationToken token)
+    {
+        var user = candidate == null ? _users[(group.Tag, true)] : _users[(candidate, false)];
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            Proxy = new WebProxy(_proxy) { Credentials = new NetworkCredential(user, _password) },
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            MaxResponseDrainSize = 0
+        });
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0");
+        var hosts = candidate == null && group.Pinned == null
+            ? group.Targets.Select(t => new Uri(t.Url).Host).ToArray() : null;
+        if (hosts != null)
+            lock (_observed)
+                foreach (var host in hosts) _observed[host] = null;
+        try
+        {
+            Action? incomplete = null;
+            if (candidate == null)
+            {
+                group.Interrupted = false;
+                incomplete = () => group.Interrupted = true;
+            }
+            var checks = group.Targets.Select((target, i) => CheckAsync(client, target, 1 << i, token, incomplete));
+            return (await Task.WhenAll(checks).ConfigureAwait(false)).Sum();
+        }
+        finally
+        {
+            if (hosts != null)
+            {
+                lock (_observed)
+                {
+                    var tag = _observed[hosts[0]];
+                    group.Observed = tag != null && group.Candidates.Contains(tag) && hosts.All(h => _observed[h] == tag)
+                        ? tag : null;
+                    foreach (var host in hosts) _observed.Remove(host);
+                }
+            }
+        }
+    }
+
+    internal static Task<int> CheckAsync(HttpClient client, ServiceBalancer.Target target, int bit, CancellationToken token)
+        => CheckAsync(client, target, bit, token, null);
+
+    internal static async Task<int> CheckAsync(HttpClient client, ServiceBalancer.Target target, int bit,
+        CancellationToken token, Action? incomplete)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        bool headers = false;
+        try
+        {
+            using var response = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                .ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK ||
+                response.Content.Headers.ContentType?.MediaType is not string type) return 0;
+            var matches = target.MediaType.EndsWith('/')
+                ? type.StartsWith(target.MediaType, StringComparison.OrdinalIgnoreCase)
+                : type.Equals(target.MediaType, StringComparison.OrdinalIgnoreCase);
+            if (!matches) return 0;
+            headers = true;
+            await using var body = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+            var buffer = new byte[8192];
+            int remaining = target.Bytes;
+            while (remaining > 0)
+            {
+                var n = await body.ReadAsync(buffer.AsMemory(0, Math.Min(remaining, buffer.Length)), deadline.Token)
+                    .ConfigureAwait(false);
+                if (n == 0)
+                {
+                    incomplete?.Invoke();
+                    return 0;
+                }
+                remaining -= n;
+            }
+            return bit;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException or OperationCanceledException)
+        {
+            token.ThrowIfCancellationRequested();
+            if (headers) incomplete?.Invoke();
+            return 0;
+        }
+    }
+
+    // Tunnel h2c over authenticated CONNECT to Xray's internal API outbound. No public admin socket.
+    private async ValueTask<Stream> OpenControlAsync(SocketsHttpConnectionContext _, CancellationToken token)
+    {
+        var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            await socket.ConnectAsync(IPAddress.Loopback, _proxy.Port, token).ConfigureAwait(false);
+            var stream = new NetworkStream(socket, ownsSocket: true);
+            var auth = Convert.ToBase64String(Encoding.ASCII.GetBytes("check0:" + _password));
+            var request = $"CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: 127.0.0.1:1\r\nProxy-Authorization: Basic {auth}\r\n\r\n";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(request), token).ConfigureAwait(false);
+            var head = new byte[2048];
+            int count = 0;
+            while (count < head.Length)
+            {
+                var read = await stream.ReadAsync(head.AsMemory(count), token).ConfigureAwait(false);
+                if (read == 0) break;
+                count += read;
+                if (!head.AsSpan(0, count).EndsWith("\r\n\r\n"u8)) continue;
+                if (head.AsSpan(0, count).StartsWith("HTTP/1.1 200 "u8)) return stream;
+                break;
+            }
+            throw new IOException("Routing channel unavailable");
+        }
+        catch
+        {
+            socket.Dispose();
+            throw;
+        }
+    }
+
+    internal async Task SelectAsync(ServiceBalancer.Group group, string? candidate, CancellationToken token)
+    {
+        if (candidate != null && !group.Candidates.Contains(candidate)) throw new ArgumentException(nameof(candidate));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(4));
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            UseProxy = false, ConnectCallback = OpenControlAsync, AllowAutoRedirect = false
+        });
+        // Xray OverrideBalancerTargetRequest contains two protobuf strings. BinaryWriter.Write(string)
+        // writes the UTF-8 byte length as a varint. The 5-byte prefix is the uncompressed gRPC envelope.
+        using var data = new MemoryStream();
+        data.Position = 5;
+        using (var fields = new BinaryWriter(data, Encoding.UTF8, leaveOpen: true))
+        {
+            fields.Write((byte)0x0a);
+            fields.Write(group.Tag);
+            fields.Write((byte)0x12);
+            fields.Write(candidate ?? "");
+        }
+        var frame = data.ToArray();
+        BinaryPrimitives.WriteInt32BigEndian(frame.AsSpan(1), frame.Length - 5);
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            "http://127.0.0.1/xray.app.router.command.RoutingService/OverrideBalancerTarget")
+        {
+            Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            Content = new ByteArrayContent(frame)
+        };
+        request.Headers.TE.ParseAdd("trailers");
+        request.Content.Headers.ContentType = new("application/grpc");
+        using var response = await client.SendAsync(request, deadline.Token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode || !response.TrailingHeaders.TryGetValues("grpc-status", out var status)
+            || status.SingleOrDefault() != "0") throw new IOException("Balancer update rejected");
+    }
+}

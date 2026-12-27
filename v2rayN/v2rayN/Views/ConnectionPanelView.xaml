@@ -12,6 +12,7 @@
     <UserControl.Resources>
         <conv:InvertBoolConverter x:Key="Inverse" />
         <conv:NotEmptyToBoolConverter x:Key="NotEmpty" />
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
         <!--  Accent while connected, idle grey otherwise.  -->
         <Style x:Key="StateFill" TargetType="Rectangle">
@@ -20,6 +21,9 @@
                 <DataTrigger Binding="{Binding IsConnected}" Value="True">
                     <Setter Property="Fill" Value="{DynamicResource DetourAccentBrush}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding ConnectionWarning}" Value="True">
+                    <Setter Property="Fill" Value="{DynamicResource DetourWarnBrush}" />
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 
@@ -27,12 +31,23 @@
             <Setter Property="FontSize" Value="15" />
             <Setter Property="Margin" Value="0,3,0,0" />
         </Style>
+        <Style x:Key="TrafficDetail" BasedOn="{StaticResource DetourMono}" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Style.Triggers>
+                <Trigger Property="Text" Value="">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
 
     <StackPanel>
         <Border Style="{StaticResource DetourPanel}">
             <Grid>
                 <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
@@ -62,12 +77,14 @@
                                 FontWeight="SemiBold">
                                 <TextBlock.Style>
                                     <Style BasedOn="{StaticResource DetourMono}" TargetType="TextBlock">
-                                        <Setter Property="Text" Value="{x:Static resx:AppText.PanelOffline}" />
+                                        <Setter Property="Text" Value="{Binding StatusTitle}" />
                                         <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsConnected}" Value="True">
-                                                <Setter Property="Text" Value="{x:Static resx:AppText.PanelOnline}" />
                                                 <Setter Property="Foreground" Value="{DynamicResource DetourAccentBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding ConnectionWarning}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource DetourWarnBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -110,7 +127,11 @@
                 </Border>
 
                 <!--  ===== Body: readouts | graph | button =====  -->
-                <Grid Grid.Row="1" Margin="16,14,16,16">
+                <Grid Grid.Row="1" Margin="16,14,16,12" SizeChanged="PanelBodySizeChanged">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" MinWidth="300" />
                         <ColumnDefinition Width="*" />
@@ -125,6 +146,7 @@
                             HorizontalAlignment="Left"
                             FontSize="17"
                             FontWeight="SemiBold"
+                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                             Text="{Binding ServerName}"
                             TextTrimming="CharacterEllipsis"
                             ToolTip="{Binding StatusDetail}" />
@@ -154,16 +176,15 @@
                     </StackPanel>
 
                     <!--  Traffic graph  -->
-                    <Grid Grid.Column="1" Margin="20,0">
+                    <Grid x:Name="TrafficPane" Grid.Column="1" Margin="16,0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid>
-                            <TextBlock Style="{StaticResource DetourLabel}" Text="{x:Static resx:AppText.PanelTraffic}" />
-                            <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <TextBlock Style="{StaticResource DetourLabel}" Text="{x:Static resx:AppText.PanelDirect}" />
                                 <TextBlock
                                     Margin="6,0,0,0"
@@ -172,8 +193,10 @@
                                     Style="{StaticResource DetourMono}"
                                     Text="{Binding DirectText}" />
                             </StackPanel>
-                        </Grid>
+                            <TextBlock Style="{StaticResource DetourLabel}" Text="{x:Static resx:AppText.PanelTraffic}" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
                         <Border
+                            x:Name="TrafficFrame"
                             Grid.Row="1"
                             Height="74"
                             Margin="0,6,0,0"
@@ -193,23 +216,17 @@
                         <TextBlock
                             Grid.Row="2"
                             Margin="0,6,0,0"
-                            FontSize="10.5"
-                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource DetourMono}"
+                            Style="{StaticResource TrafficDetail}"
                             Text="{Binding SavingsText}"
-                            TextTrimming="CharacterEllipsis"
                             ToolTip="{Binding SavingsDetail}" />
                         <!--  Provider's traffic / expiry for the current server's subscription  -->
                         <TextBlock
                             Grid.Row="3"
                             Margin="0,2,0,0"
-                            FontSize="10.5"
                             Text="{Binding SubInfoText}"
-                            ToolTip="{Binding SubInfoText}"
-                            TextTrimming="CharacterEllipsis">
+                            ToolTip="{Binding SubInfoText}">
                             <TextBlock.Style>
-                                <Style BasedOn="{StaticResource DetourMono}" TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Style BasedOn="{StaticResource TrafficDetail}" TargetType="TextBlock">
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding SubInfoWarning}" Value="True">
                                             <Setter Property="Foreground" Value="{DynamicResource DetourWarnBrush}" />
@@ -244,6 +261,38 @@
                         </StackPanel>
                     </Button>
                 </Grid>
+                <DockPanel
+                    Grid.Row="2"
+                    Margin="16,0,16,12"
+                    Visibility="{Binding IsConnected, Converter={StaticResource BoolToVis}}">
+                    <ui:Button
+                        Margin="12,0,0,0"
+                        Padding="12,6"
+                        VerticalAlignment="Center"
+                        Appearance="Secondary"
+                        Command="{Binding RetryServicesCmd}"
+                        Content="{x:Static resx:AppText.RetryServices}"
+                        DockPanel.Dock="Right"
+                        ToolTip="{x:Static resx:AppText.RetryServicesHint}"
+                        Visibility="{Binding CanRetryServices, Converter={StaticResource BoolToVis}}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        AutomationProperties.LiveSetting="Polite"
+                        FontSize="13"
+                        Text="{Binding ConnectionSteps}"
+                        TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ConnectionWarning}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
             </Grid>
         </Border>
 

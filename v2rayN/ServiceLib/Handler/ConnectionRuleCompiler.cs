@@ -48,7 +48,8 @@ public static class ConnectionRuleCompiler
     /// zapret is paused (an anti-cheat runs): plain "zapret" rules go through the VPN too, not direct.
     /// </param>
     public static CompiledConnectionRules Compile(IEnumerable<ConnectionRule>? rules, EConnectionMode? overrideMode = null,
-        bool zapretAvailable = true, string zapretOutbound = Global.DirectTag, bool zapretToVpn = false)
+        bool zapretAvailable = true, string zapretOutbound = Global.DirectTag, bool zapretToVpn = false,
+        Dictionary<string, ConnectionRule>? zapretRoutes = null)
     {
         var result = new CompiledConnectionRules();
         if (overrideMode == EConnectionMode.ZapretThenVpn)
@@ -74,7 +75,10 @@ public static class ConnectionRuleCompiler
             {
                 mode = EConnectionMode.Vpn;
             }
-            var outbound = mode switch
+            // Resolve the VPN leg (including named servers) even when winws is currently selected.
+            var live = zapretRoutes != null && overrideMode == null && zapretAvailable && !zapretToVpn
+                && zapretOutbound == Global.DirectTag && rule.Mode == EConnectionMode.ZapretThenVpn;
+            var outbound = (live ? EConnectionMode.Vpn : mode) switch
             {
                 // A rule with its own server: resolved by CoreConfigContextBuilder (ServiceServerResolver).
                 EConnectionMode.Vpn => rule.Server.IsNullOrEmpty() ? Global.ProxyTag : ServiceServerResolver.TagPrefix + rule.Server,
@@ -88,30 +92,37 @@ public static class ConnectionRuleCompiler
 
             // zapret targets must not be resolved by the ISP's DNS, which returns stub addresses for
             // blocked domains. Routing-only rules leave their DNS on the regular (remote) resolver.
-            var ruleType = mode == EConnectionMode.Zapret ? ERuleType.Routing : ERuleType.ALL;
+            var ruleType = mode == EConnectionMode.Zapret && !live ? ERuleType.Routing : ERuleType.ALL;
+
+            void AddRoute(RulesItem item)
+            {
+                if (live) zapretRoutes![item.Id] = rule;
+                result.RoutingRules.Add(item);
+            }
 
             // Separate core rules per kind: fields inside one rule are AND-ed by the cores.
             if (processes.Count > 0)
             {
-                result.RoutingRules.Add(NewRule(remarks, outbound, ruleType, process: processes));
+                AddRoute(NewRule(remarks, outbound, ruleType, process: processes));
             }
             if (domains.Count > 0)
             {
                 var coreDomains = domains.Select(ToCoreDomain).ToList();
-                if (mode == EConnectionMode.Zapret)
+                if (mode == EConnectionMode.Zapret || live)
                 {
                     // Block QUIC (UDP 443) for zapret domains: ISPs often drop it outright, and browsers
                     // then hang on it instead of using TCP, where zapret works reliably.
-                    var quic = NewRule(remarks + " (QUIC)", Global.BlockTag, ruleType, domain: coreDomains);
+                    // This guard stays in front of both selector legs and must never reject DNS.
+                    var quic = NewRule(remarks + " (QUIC)", Global.BlockTag, ERuleType.Routing, domain: coreDomains);
                     quic.Network = "udp";
                     quic.Port = "443";
                     result.RoutingRules.Add(quic);
                 }
-                result.RoutingRules.Add(NewRule(remarks, outbound, ruleType, domain: coreDomains));
+                AddRoute(NewRule(remarks, outbound, ruleType, domain: coreDomains));
             }
             if (ips.Count > 0)
             {
-                result.RoutingRules.Add(NewRule(remarks, outbound, ruleType, ip: ips));
+                AddRoute(NewRule(remarks, outbound, ruleType, ip: ips));
             }
 
             // "zapret then VPN" targets stay in zapret's lists even while they route through the VPN:

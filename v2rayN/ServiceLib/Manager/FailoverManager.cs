@@ -4,7 +4,8 @@ namespace ServiceLib.Manager;
 
 /// <summary>
 /// Auto failover: while a VPN server is active, a request goes through the local proxy every 30 s.
-/// After 3 failures in a row, and only if the internet itself works (a Russian site over the physical
+/// After 3 failures in a row, unless a second endpoint still transfers data, and only if
+/// the internet itself works (a Russian site over the physical
 /// card, bypassing TUN), the next server of the same group is picked: lowest last ping first, then
 /// list order. Servers tried in the last 10 minutes are skipped, and at most 5 switches happen in that
 /// window, so a dead network or a dead subscription doesn't cycle the list forever.
@@ -109,7 +110,9 @@ public sealed class FailoverManager
             return;
         }
 
+        var progress = CoreManager.Instance.Progress;
         var alive = await ProbeProxyAsync(token);
+        var evidence = alive ? ConnectionProgress.Evidence.Reply : ConnectionProgress.Evidence.NoReply;
         if (!IsCurrent(config, context)) return;
         // A server the ISP freezes still answers small requests: every few ticks pull 64 KB too.
         if (alive && (++_ticks % BulkEvery == 0 || _failures > 0))
@@ -124,6 +127,7 @@ public sealed class FailoverManager
             }
             if (outcome == TransportStats.Outcome.Frozen)
             {
+                evidence = ConnectionProgress.Evidence.Stalled;
                 alive = false;
                 _frozenEpisode = true;
                 Logging.SaveLog($"{_tag}: data stops after {received / 1024} KB through the VPN: frozen");
@@ -133,7 +137,23 @@ public sealed class FailoverManager
                     NoticeManager.Instance.Enqueue(string.Format(AppText.FailoverFrozen, received / 1024));
                 }
             }
+            else if (outcome == TransportStats.Outcome.Ok) evidence = ConnectionProgress.Evidence.Data;
         }
+        else if (!alive)
+        {
+            // Both attempts use gstatic. A failure there can be specific to that site or exit.
+            alive = await ConfirmTransferAsync(config, context, _failures + 1, ProbeBulkAsync, token);
+            if (!IsCurrent(config, context)) return;
+            if (alive)
+            {
+                evidence = ConnectionProgress.Evidence.Data;
+                Logging.SaveLog($"{_tag}: primary check failed but a second endpoint transferred 64 KiB, keeping server");
+            }
+        }
+        if (progress is { Phase: ConnectionProgress.Stage.Checking, Groups.Count: 0 }
+            && progress.Profile == context.ServerId
+            && !(evidence == ConnectionProgress.Evidence.Reply && progress.Result == ConnectionProgress.Evidence.Data))
+            progress.Result = evidence;
         if (alive)
         {
             _failures = 0;
@@ -149,7 +169,9 @@ public sealed class FailoverManager
             return;
         }
 
-        if (!await ZapretWatchdog.ProbeInternetAsync(InternetProbeUrl, token))
+        var online = await ZapretWatchdog.ProbeInternetAsync(InternetProbeUrl, token);
+        if (!IsCurrent(config, context)) return;
+        if (!online)
         {
             Logging.SaveLog($"{_tag}: the direct path is down too, no internet: not switching");
             _failures = 0;
@@ -282,6 +304,34 @@ public sealed class FailoverManager
         SwitchRequested?.Invoke(next, nextItem.Remarks, context);
     }
 
+    internal async Task<bool> ConfirmTransferAsync(Config config, ProbeContext context, int failures,
+        Func<CancellationToken, Task<(TransportStats.Outcome? Outcome, long Received)>> probe, CancellationToken token)
+    {
+        if (failures < FailuresToSwitch || !IsCurrent(config, context)) return false;
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            // An explicit direct route or a different server cannot confirm the main path.
+            var rule = SiteCheckManager.FindRule(config.ConnectionRules, new Uri(BulkProbeUrl).Host);
+            if (config.ConnectionRulesOverride is not (null or EConnectionMode.Vpn)
+                || rule != null && (rule.Mode == EConnectionMode.Block || !string.IsNullOrEmpty(rule.Server)
+                    || (config.ConnectionRulesOverride ?? ConnectionRuleCompiler.EffectiveMode(rule)) != EConnectionMode.Vpn))
+                return false;
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            var (outcome, received) = await probe(limit.Token);
+            return IsCurrent(config, context) && !limit.IsCancellationRequested
+                && outcome == TransportStats.Outcome.Ok && received >= BulkBytes;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested && limit.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     public record Candidate(string IndexId, int Delay, int Sort, string? Country = null, bool FrozenNetwork = false, bool RussianRelay = false,
         bool SameHost = false, bool SameNetwork = false, double? TransportScore = null, bool IsUdp = false);
 
@@ -383,6 +433,7 @@ public sealed class FailoverManager
             {
                 Proxy = LocalProxyGuard.LocalProxy(port),
                 UseProxy = true,
+                AllowAutoRedirect = false,
                 ConnectTimeout = TimeSpan.FromSeconds(8),
             };
             using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
@@ -406,7 +457,7 @@ public sealed class FailoverManager
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
-                    return (TransportStats.Outcome.Frozen, received);
+                    return (BulkOutcome(received, BulkBytes), received);
                 }
                 if (n == 0)
                 {

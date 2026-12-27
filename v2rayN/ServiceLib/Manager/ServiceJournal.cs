@@ -1,12 +1,16 @@
 namespace ServiceLib.Manager;
 
 public enum ServiceHealth { Unknown, Checking, Working, Unavailable, CoreOffline }
+public enum ServiceBatchHealth { Unknown, Working, Partial, CoreOffline, NoResponse, HttpErrors }
 
 public sealed record ServiceDecision(string ServiceId, DateTime At, EConnectionMode From, EConnectionMode To,
     ServiceHealth Result = ServiceHealth.Unknown, DateTime? CheckedAt = null);
 
 public sealed record ServiceStatus(ServiceHealth Health, DateTime? CheckedAt, EConnectionMode? Route,
-    DateTime? ConnectedAt, ServiceDecision? Decision, TimeSpan? CheckDuration);
+    DateTime? ConnectedAt, ServiceDecision? Decision, ServiceProbeResult? Probe)
+{
+    public TimeSpan? CheckDuration => Health == ServiceHealth.Working ? Probe?.Total : null;
+}
 
 /// <summary>Session only. Keep preset IDs and route categories, never connection metadata or server names.</summary>
 public sealed class ServiceJournal
@@ -17,7 +21,8 @@ public sealed class ServiceJournal
     private readonly object _gate = new();
     private readonly List<ServiceDecision> _decisions = [];
     private readonly Dictionary<string, (DateTime At, EConnectionMode? Route)> _connections = [];
-    private readonly Dictionary<string, (DateTime At, ServiceHealth Health, TimeSpan Duration)> _checks = [];
+    private sealed record Check(DateTime At, ServiceProbeResult Result, object Batch);
+    private readonly Dictionary<string, Check> _checks = [];
     private readonly Dictionary<string, object> _pending = [];
 
     public static List<ConnectionPreset> Pins(Config config)
@@ -86,6 +91,7 @@ public sealed class ServiceJournal
                 {
                     continue;
                 }
+                ServiceProbe.ObserveConnection(c);
                 foreach (var p in pins)
                 {
                     if (_connections.TryGetValue(p.Id, out var previous) && previous.At >= at)
@@ -108,6 +114,8 @@ public sealed class ServiceJournal
         if (tags.Contains(Global.BlockTag)) return EConnectionMode.Block;
         if (tags.Contains(Global.WarpOutboundRemarks)) return EConnectionMode.Warp;
         if (tags.Contains(Global.ZapretOutboundRemarks)) return EConnectionMode.Zapret;
+        if (tags.Any(t => t.StartsWith(ZapretWatchdog.SelectorPrefix, StringComparison.Ordinal)))
+            return tags.Contains(Global.DirectTag) ? EConnectionMode.Zapret : EConnectionMode.Vpn;
         if (tags.Any(t => t == Global.ProxyTag || t.StartsWith(Global.ProxyTag + "-", StringComparison.Ordinal)
             || t.StartsWith(ServiceServerResolver.TagPrefix, StringComparison.Ordinal))) return EConnectionMode.Vpn;
         if (tags.Contains(Global.DirectTag) || tags.Contains(Global.RecordsTag)) return EConnectionMode.Direct;
@@ -119,25 +127,49 @@ public sealed class ServiceJournal
         lock (_gate)
         {
             var fresh = _connections.TryGetValue(id, out var c) && now - c.At >= TimeSpan.Zero && now - c.At <= FreshFor;
-            var tested = _checks.TryGetValue(id, out var check);
-            var health = _pending.ContainsKey(id) ? ServiceHealth.Checking
-                : tested && now >= check.At && now - check.At <= FreshFor ? check.Health : ServiceHealth.Unknown;
-            return new(health, tested ? check.At : null, fresh ? c.Route : null, fresh ? c.At : null,
-                _decisions.FirstOrDefault(d => d.ServiceId == id), health == ServiceHealth.Working ? check.Duration : null);
+            var check = FreshCheck(id, now);
+            var health = _pending.ContainsKey(id) ? ServiceHealth.Checking : check?.Result.Health ?? ServiceHealth.Unknown;
+            return new(health, check?.At, fresh ? c.Route : null, fresh ? c.At : null,
+                _decisions.FirstOrDefault(d => d.ServiceId == id), check?.Result);
         }
     }
 
-    /// <summary>Manual check of the three pinned sites. Separate results, no rule or server changes.</summary>
-    public Task CheckPinnedAsync(Config config, Func<ConnectionPreset, CancellationToken, Task<bool?>> probe,
+    private Check? FreshCheck(string id, DateTime now)
+        => !_pending.ContainsKey(id) && _checks.TryGetValue(id, out var check)
+            && now >= check.At && now - check.At <= FreshFor ? check : null;
+
+    // Never combine independent checks, or call three failed sites a confirmed VPN outage.
+    public ServiceBatchHealth BatchHealth(Config config, DateTime now)
+    {
+        var pins = Pins(config);
+        lock (_gate)
+        {
+            var checks = pins.Select(p => FreshCheck(p.Id, now)).OfType<Check>().ToArray();
+            if (checks.Length != 3 || checks.Any(c => c.Batch != checks[0].Batch)) return ServiceBatchHealth.Unknown;
+            if (checks.All(c => c.Result.Health == ServiceHealth.CoreOffline)) return ServiceBatchHealth.CoreOffline;
+            if (checks.All(c => c.Result.Health == ServiceHealth.Working)) return ServiceBatchHealth.Working;
+            if (checks.Any(c => c.Result.Health == ServiceHealth.Working)) return ServiceBatchHealth.Partial;
+            return checks.Any(c => c.Result.StatusCode != null) ? ServiceBatchHealth.HttpErrors : ServiceBatchHealth.NoResponse;
+        }
+    }
+
+    public Task CheckPinnedAsync(Config config, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
         CancellationToken ct)
-        => Task.WhenAll(Pins(config).Select(p => CheckAsync(p, probe, ct, config)));
+    {
+        var batch = new object();
+        return Task.WhenAll(Pins(config).Select(p => RunAsync(p, probe, ct, config, batch)));
+    }
+
+    public Task CheckAsync(ConnectionPreset preset, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
+        CancellationToken ct, Config config) => RunAsync(preset, probe, ct, config, new object());
 
     // A check can finish after a reload or switch. Only the owner of the current attempt may commit it.
-    public async Task CheckAsync(ConnectionPreset preset, Func<ConnectionPreset, CancellationToken, Task<bool?>> probe,
-        CancellationToken ct, Config config)
+    private async Task RunAsync(ConnectionPreset preset, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
+        CancellationToken ct, Config config, object batch)
     {
         ct.ThrowIfCancellationRequested();
         var id = preset.Id;
+        var server = config.IndexId;
         var ticket = new object();
         List<ConnectionRule>? rules;
         EConnectionMode? forced;
@@ -149,28 +181,26 @@ public sealed class ServiceJournal
         lock (_gate)
         {
             if (!_pending.TryAdd(id, ticket)) return;
+            _checks.Remove(id);
         }
         try
         {
-            var start = Stopwatch.GetTimestamp();
             var result = await probe(preset, ct);
-            var elapsed = Stopwatch.GetElapsedTime(start);
             ct.ThrowIfCancellationRequested();
-            var health = result switch { true => ServiceHealth.Working, false => ServiceHealth.Unavailable, _ => ServiceHealth.CoreOffline };
             lock (ConnectionRulesManager.RulesLock)
             lock (_gate)
             {
                 if (_pending.GetValueOrDefault(id) != ticket || !ReferenceEquals(config.ConnectionRules, rules)
-                    || forced != config.ConnectionRulesOverride) return;
+                    || forced != config.ConnectionRulesOverride || server != config.IndexId) return;
                 var now = DateTime.Now;
-                _checks[id] = (now, health, elapsed);
+                _checks[id] = new(now, result, batch);
                 var index = _decisions.FindIndex(d => d.ServiceId == id);
-                var rule = SiteCheckManager.FindRule(rules, preset.Domains[0]);
+                var rule = SiteCheckManager.FindRule(rules, SiteCheckManager.ServiceProbeHost(preset));
                 if (index >= 0 && forced == null && rule?.Mode == EConnectionMode.ZapretThenVpn
                     && rule.Target.Equals(preset.Target, StringComparison.OrdinalIgnoreCase)
                     && ConnectionRuleCompiler.EffectiveMode(rule) == _decisions[index].To)
                 {
-                    _decisions[index] = _decisions[index] with { Result = health, CheckedAt = now };
+                    _decisions[index] = _decisions[index] with { Result = result.Health, CheckedAt = now };
                 }
             }
         }

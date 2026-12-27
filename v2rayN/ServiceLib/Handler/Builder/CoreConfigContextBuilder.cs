@@ -37,18 +37,26 @@ public class CoreConfigContextBuilder
     {
         var runCoreType = AppManager.Instance.GetCoreType(node, node.ConfigType);
         var coreType = runCoreType == ECoreType.sing_box ? ECoreType.sing_box : ECoreType.Xray;
+        // A generated Xray behind legacy protection also evaluates these rules and needs a reload.
+        var template = await AppManager.Instance.GetFullConfigTemplateItem(coreType);
+        var liveZapret = Utils.IsWindows() && runCoreType == ECoreType.sing_box && node.ConfigType != EConfigType.Custom
+            && template?.Enabled != true
+            && (customMain != null || !IsPreCoreNode(node)) && config.EmergencyItem?.Active != true;
+        var zapretRoutes = new Dictionary<string, ConnectionRule>();
         var context = new CoreConfigContext
         {
             Node = node,
             RunCoreType = runCoreType,
             AllProxiesMap = [],
             AppConfig = config,
-            FullConfigTemplate = await AppManager.Instance.GetFullConfigTemplateItem(coreType),
+            FullConfigTemplate = template,
             IsTunEnabled = config.TunModeItem.EnableTun,
             SimpleDnsItem = config.SimpleDNSItem,
             ProtectDomainList = [],
             RawDnsItem = await AppManager.Instance.GetDNSItem(coreType),
-            RoutingItem = ConnectionRulesManager.Instance.ApplyToRouting(config, await ConfigHandler.GetDefaultRouting(config)),
+            ZapretRoutes = zapretRoutes,
+            RoutingItem = ConnectionRulesManager.Instance.ApplyToRouting(config, await ConfigHandler.GetDefaultRouting(config),
+                liveZapret ? zapretRoutes : null),
             IsWindows = Utils.IsWindows(),
             IsMacOS = Utils.IsMacOS(),
             IsLinux = Utils.IsLinux(),
@@ -318,9 +326,9 @@ public class CoreConfigContextBuilder
             Username = IsPreCoreNode(context.Node) ? context.Node.Username ?? string.Empty : string.Empty,
             Password = IsPreCoreNode(context.Node) ? context.Node.Password ?? string.Empty : string.Empty,
         };
-
-        static bool IsPreCoreNode(ProfileItem n) => n.ConfigType == EConfigType.SOCKS && n.Address == Global.Loopback && n.IndexId.IsNullOrEmpty();
     }
+
+    private static bool IsPreCoreNode(ProfileItem n) => n.ConfigType == EConfigType.SOCKS && n.Address == Global.Loopback && n.IndexId.IsNullOrEmpty();
 
     /// <summary>
     ///     Builds the main <see cref="CoreConfigContext" /> for <paramref name="node" /> and, when

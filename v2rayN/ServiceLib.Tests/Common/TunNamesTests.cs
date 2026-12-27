@@ -3,6 +3,18 @@ namespace ServiceLib.Tests.Common;
 public class TunNamesTests
 {
     [Test]
+    [Arguments("wintunsingbox_tun", "{B738A021-9842-444C-10B0-A4E3F65AB5B6}")]
+    [Arguments("xray_tun", "{7d7d9015-6c82-d838-2430-f41b93b28148}")]
+    [Arguments("wintunLocal Area Connection 7", "{77877c1f-97ae-6653-163c-70feb8f1a913}")]
+    public async Task CleanupSkipsAbsentDevicesButKeepsBothCoreFormats(string seed, string key)
+    {
+        await Assert.That(TunNames.InstalledId(seed, [key])).IsEqualTo(Guid.Parse(key));
+        await Assert.That(TunNames.InstalledId(seed, null)).IsEqualTo(Guid.Parse(key));
+        await Assert.That(TunNames.InstalledId(seed, ["{51c2050a-ef1b-9012-b10b-cd4c56146ecb}"])).IsNull();
+        await Assert.That(TunNames.InstalledId(seed, [])).IsNull();
+    }
+
+    [Test]
     public async Task NeutralNames_NeverLookLikeAPhysicalCard()
     {
         // Detour finds the real network card by these words: a tunnel carrying one would be taken for it.

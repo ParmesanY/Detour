@@ -14,6 +14,16 @@ public class CoreManager
 
     private ProcessService? _processService;
     private ProcessService? _processPreService;
+    private volatile bool _startupComplete;
+    internal bool StartupComplete => _startupComplete;
+    internal volatile ConnectionProgress? Progress;
+    private readonly SemaphoreSlim _coreGate = new(1, 1);
+    private CancellationTokenSource? _recoveryStop;
+    private Task? _recoveryTask;
+    private CancellationTokenSource? _balanceStop;
+    private Task? _balanceTask;
+    private volatile ServiceBalancer? _activeBalance;
+    private readonly ServiceBalancer.History _recent = new();
     private readonly CoreRouteWatch _routeWatch = new();
     private volatile HashSet<int> _ownServiceServerPorts = [];
 
@@ -24,8 +34,14 @@ public class CoreManager
     /// A core was started and has exited without <see cref="CoreStop" /> being called
     /// (crash or kill). Used by the kill switch.
     /// </summary>
-    public bool HasCoreDied =>
-        _processService is { HasExited: true } || _processPreService is { HasExited: true };
+    public bool HasCoreDied => Exited(ref _processService) || Exited(ref _processPreService);
+
+    private static bool Exited(ref ProcessService? slot)
+    {
+        var owner = Volatile.Read(ref slot);
+        try { return owner is { HasExited: true } && owner == Volatile.Read(ref slot); }
+        catch (InvalidOperationException) when (owner != Volatile.Read(ref slot)) { return false; }
+    }
     private bool _linuxSudo = false;
     private Func<bool, string, Task>? _updateFunc;
     private const string _tag = "CoreHandler";
@@ -37,6 +53,8 @@ public class CoreManager
         _updateFunc = async (notify, msg) =>
         {
             CoreLog.Append(msg);
+            ServiceProbe.ObserveAccess(msg);
+            _activeBalance?.ObserveAccess(msg);
             if (_routeWatch.Observe(DateTime.UtcNow, msg))
             {
                 Logging.SaveLog($"{_tag}: core lost route/default interface, requesting recovery reconnect");
@@ -87,12 +105,12 @@ public class CoreManager
     public static bool NeedsDnsBeforeStart(CoreConfigContext main, CoreConfigContext? pre)
         => main.Node.ConfigType != EConfigType.Custom || main.IsTunEnabled || pre != null;
 
-    private static async Task ProbeDnsAsync(bool background)
+    private static async Task<bool> ProbeDnsAsync(bool background)
     {
         using var probe = new CancellationTokenSource(TimeSpan.FromSeconds(6));
         try
         {
-            await DirectDns.EnsureProbedAsync(ct: probe.Token);
+            return await DirectDns.ProbeCoreAsync(false, probe.Token);
         }
         catch (OperationCanceledException) when (probe.IsCancellationRequested)
         {
@@ -102,31 +120,62 @@ public class CoreManager
         {
             Logging.SaveLog("Core DNS probe", ex);
         }
+        return false;
     }
 
     /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
     /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
     public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
     {
+        await _coreGate.WaitAsync();
+        try
+        {
+            // A full reload can replace config.json before it stops the previous processes.
+            await StopRecoveryAsync();
+            await LoadCoreLocked(mainContext, preContext);
+        }
+        catch
+        {
+            if (Progress != null) Progress.Phase = ConnectionProgress.Stage.Failed;
+            throw;
+        }
+        finally
+        {
+            _coreGate.Release();
+        }
+    }
+
+    private async Task LoadCoreLocked(CoreConfigContext? mainContext, CoreConfigContext? preContext)
+    {
         if (mainContext == null)
         {
+            Progress = new(_config.IndexId) { Phase = ConnectionProgress.Stage.Failed };
             await UpdateFunc(false, ResUI.CheckServerSettings);
             return;
         }
 
         var node = mainContext.Node;
+        var profile = node.ConfigType == EConfigType.Custom ? node.IndexId : _config.IndexId;
+        var network = NetworkResumeManager.Instance.NetworkGeneration;
+        var progress = new ConnectionProgress(profile);
+        Progress = progress;
+        var loadTimer = Stopwatch.StartNew();
         var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
         if (NeedsDnsBeforeStart(mainContext, preContext))
         {
-            await ProbeDnsAsync(background: false);
+            progress.Phase = ConnectionProgress.Stage.Dns;
+            progress.CoreDns = await ProbeDnsAsync(background: false);
         }
         else
         {
             _ = ProbeDnsAsync(background: true);
         }
+        var dnsWait = loadTimer.ElapsedMilliseconds;
+        progress.Phase = ConnectionProgress.Stage.Preparing;
         var result = await CoreConfigHandler.GenerateClientConfig(mainContext, fileName);
         if (result.Success != true)
         {
+            progress.Phase = ConnectionProgress.Stage.Failed;
             await UpdateFunc(true, result.Msg);
             return;
         }
@@ -145,7 +194,9 @@ public class CoreManager
         await UpdateFunc(false, $"{node.GetSummary()}");
         await UpdateFunc(false, $"{Utils.GetRuntimeInfo()}");
         await UpdateFunc(false, string.Format(ResUI.StartService, DateTime.Now.ToString("yyyy/MM/dd HH:mm:ss")));
-        await CoreStop();
+        var stopStart = loadTimer.ElapsedMilliseconds;
+        progress.Phase = ConnectionProgress.Stage.Port;
+        await StopProcessesAsync();
         await Task.Delay(100);
 
         if (Utils.IsWindows() && (mainContext?.IsTunEnabled == true || preContext?.IsTunEnabled == true))
@@ -167,29 +218,86 @@ public class CoreManager
             }
             if (holder != null)
             {
+                progress.Phase = ConnectionProgress.Stage.Busy;
                 await UpdateFunc(true, string.Format(AppText.CorePortBusy, port, holder));
                 return;
             }
         }
 
+        ServiceBalancer? balance = null;
+        if (node.ConfigType == EConfigType.Custom && AppManager.Instance.GetCoreType(node, node.ConfigType) == ECoreType.Xray)
+        {
+            // Only augment the generated copy, after the normal TUN credentials have been applied.
+            var json = await File.ReadAllTextAsync(fileName);
+            JsonObject? root = null;
+            try
+            {
+                root = JsonNode.Parse(json, documentOptions: new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject;
+                if (root != null) balance = ServiceBalancer.Attach(root, out progress.EmptyBlockedPool);
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or SocketException or ArgumentException)
+            {
+                Logging.SaveLog($"{_tag}: service probes disabled ({ex.GetType().Name})");
+            }
+            if (balance != null)
+            {
+                // Hash before adding the random local control port and credentials to the generated file.
+                var revision = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+                _recent.Bind(balance.Groups, profile, network, revision);
+                progress.Groups = balance.Groups;
+                await File.WriteAllTextAsync(fileName, root!.ToJsonString());
+            }
+        }
+
         _ownServiceServerPorts = [.. mainContext.CustomRuleServers.Keys];
+        var launch = loadTimer.ElapsedMilliseconds;
         await CoreStart(mainContext);
         var mainReady = await WaitForProxyPort(mainContext, preContext);
         if (!mainReady && preContext?.IsTunEnabled == true && _processService is null or { HasExited: true })
         {
+            progress.Phase = ConnectionProgress.Stage.PortFailed;
             Logging.SaveLog("LoadCore: main core exited before proxy port became ready; skipping TUN pre-core");
             return;
         }
+        if (preContext?.IsTunEnabled == true && mainReady && port > 0)
+        {
+            progress.PortReady = true;
+            progress.Phase = ConnectionProgress.Stage.Tun;
+        }
+        var preLaunch = loadTimer.ElapsedMilliseconds;
         await CoreStartPreService(preContext);
+        _startupComplete = mainReady && _processService != null && (preContext == null || _processPreService != null);
+        progress.Phase = !mainReady ? ConnectionProgress.Stage.PortFailed
+            : _startupComplete ? ConnectionProgress.Stage.Checking : ConnectionProgress.Stage.Failed;
+        var preStarted = loadTimer.ElapsedMilliseconds;
+
+        if (mainReady && _processService is { HasExited: false } owner)
+        {
+            StartBalance(balance, owner);
+            if (Utils.IsWindows() && XrayRecovery.Supports(mainContext, preContext)
+                && _processPreService is { HasExited: false } tun)
+            {
+                var ports = mainContext.CustomRuleServers.Keys.Append(port).Append(balance?.Port ?? 0)
+                    .Where(p => p > 0).Distinct().ToArray();
+                var recovery = new XrayRecovery(profile, network, TunNames.Singbox(_config), port, ports);
+                _recoveryStop = new();
+                _recoveryTask = RecoverXrayAsync(recovery, owner, tun, balance, fileName,
+                    node.ConfigType != EConfigType.Custom || node.DisplayLog, _recoveryStop.Token);
+            }
+        }
 
         // Rules with a server list ("= A; B"): live switching through the sing-box selector.
         var listContext = preContext?.RunCoreType == ECoreType.sing_box ? preContext : mainContext;
         RuleServerFailover.Instance.Start(listContext.RuleServerSelectors, listContext.RuleServerNames);
+        ZapretWatchdog.Instance.Selectors = listContext.ZapretSelectors;
 
         AppManager.Instance.RunningCoreType = preContext?.RunCoreType ?? mainContext.RunCoreType;
 
         // Routing now matches the connection rules; bring zapret lists and winws in line.
         var zapretMsg = await ConnectionRulesManager.Instance.SyncZapretAsync(AppManager.Instance.Config);
+        Logging.SaveLog($"Core startup (ms): DNS wait {dnsWait}, config {stopStart - dnsWait}, " +
+            $"cleanup and ports {launch - stopStart}, main {preLaunch - launch}, pre-core {preStarted - preLaunch}, " +
+            $"rule sync {loadTimer.ElapsedMilliseconds - preStarted}");
         if (zapretMsg.IsNotEmpty())
         {
             await UpdateFunc(false, $"zapret: {zapretMsg}");
@@ -255,6 +363,127 @@ public class CoreManager
 
     public async Task CoreStop()
     {
+        await _coreGate.WaitAsync();
+        try
+        {
+            await StopRecoveryAsync();
+            Progress = null;
+            await StopProcessesAsync();
+        }
+        finally
+        {
+            _coreGate.Release();
+        }
+    }
+
+    private void StartBalance(ServiceBalancer? balance, ProcessService owner)
+    {
+        if (balance == null) return;
+        _activeBalance = balance;
+        _balanceStop = new();
+        _balanceTask = balance.MonitorAsync(
+            () => !owner.HasExited && (!Utils.IsWindows() || PortOwner.ListenerPid(balance.Port) == owner.Id),
+            message => Logging.SaveLog($"{_tag}: {message}"), _balanceStop.Token);
+    }
+
+    private async Task StopBalanceAsync()
+    {
+        _activeBalance = null;
+        if (_balanceStop != null)
+        {
+            _balanceStop.Cancel();
+            try
+            {
+                if (_balanceTask != null) await _balanceTask;
+            }
+            catch (Exception ex)
+            {
+                Logging.SaveLog($"{_tag}: stopping service probes ({ex.GetType().Name})");
+            }
+            _balanceStop.Dispose();
+            _balanceStop = null;
+            _balanceTask = null;
+        }
+    }
+
+    private async Task StopRecoveryAsync()
+    {
+        if (_recoveryStop == null) return;
+        _recoveryStop.Cancel();
+        if (_recoveryTask != null) await _recoveryTask;
+        _recoveryStop.Dispose();
+        _recoveryStop = null;
+        _recoveryTask = null;
+    }
+
+    private async Task RecoverXrayAsync(XrayRecovery recovery, ProcessService main, ProcessService tun,
+        ServiceBalancer? balance, string file, bool displayLog, CancellationToken token)
+    {
+        var previous = Progress!;
+        try
+        {
+            byte[] fingerprint;
+            using (var input = File.OpenRead(file)) fingerprint = SHA256.HashData(input);
+            async Task OnCrash()
+            {
+                // Keep the dead process visible to Kill Switch until the replacement owns the ports.
+                _startupComplete = false;
+                previous.Phase = ConnectionProgress.Stage.Recovering;
+                FailoverManager.Instance.NotifyReloaded();
+                ServiceJournal.Instance.CoreReloaded();
+                SiteAutoFixManager.Instance.NotifyCoreReloaded();
+                await StopBalanceAsync();
+            }
+            async Task<ProcessService?> Restart()
+            {
+                using var input = File.OpenRead(file);
+                if (!SHA256.HashData(input).SequenceEqual(fingerprint)) return null;
+                token.ThrowIfCancellationRequested();
+                var core = CoreInfoManager.Instance.GetCoreInfo(ECoreType.Xray);
+                return await RunProcess(core, Global.CoreConfigFileName, displayLog, true);
+            }
+
+            var next = await recovery.WatchAsync(_config, main, tun, OnCrash, Restart, token);
+            if (next == null)
+            {
+                previous.Phase = recovery.PortBusy ? ConnectionProgress.Stage.Busy : ConnectionProgress.Stage.RecoveryFailed;
+                Logging.SaveLog("Xray exited, no replacement started");
+                return;
+            }
+            Interlocked.Exchange(ref _processService, next);
+            main.Dispose();
+            _startupComplete = true;
+            balance?.ResetAfterRestart();
+            var progress = new ConnectionProgress(previous.Profile)
+            {
+                Phase = ConnectionProgress.Stage.Checking, PortReady = true, Restarted = true, CoreDns = previous.CoreDns,
+                EmptyBlockedPool = previous.EmptyBlockedPool, Groups = previous.Groups
+            };
+            Progress = progress;
+            StartBalance(balance, next);
+            if (balance == null && !progress.EmptyBlockedPool) _ = CheckRestartAsync(progress);
+            Logging.SaveLog("Xray restarted once, SOCKS ready, TUN process unchanged");
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (previous.Phase == ConnectionProgress.Stage.Recovering)
+                previous.Phase = ConnectionProgress.Stage.RecoveryFailed;
+            Logging.SaveLog($"Xray recovery failed ({ex.GetType().Name})");
+        }
+    }
+
+    private static async Task CheckRestartAsync(ConnectionProgress progress)
+    {
+        try { progress.Availability(await ConnectionHandler.RunAvailabilityCheck()); }
+        catch (Exception) { progress.Result = ConnectionProgress.Evidence.NoReply; }
+    }
+
+    private async Task StopProcessesAsync()
+    {
+        _startupComplete = false;
+        ZapretWatchdog.Instance.Selectors = null;
+        await StopBalanceAsync();
         RuleServerFailover.Instance.Stop();
         try
         {
@@ -268,18 +497,17 @@ public class CoreManager
 
             // Stop the TUN pre-core before the main proxy core so active connections do not flood
             // the stopped local SOCKS ports with "connection refused" during every reload or exit.
-            if (_processPreService != null)
+            // Detach before stopping so a deliberate stop is not reported as a crash.
+            if (Interlocked.Exchange(ref _processPreService, null) is { } pre)
             {
-                await _processPreService.StopAsync();
-                _processPreService.Dispose();
-                _processPreService = null;
+                await pre.StopAsync();
+                pre.Dispose();
             }
 
-            if (_processService != null)
+            if (Interlocked.Exchange(ref _processService, null) is { } main)
             {
-                await _processService.StopAsync();
-                _processService.Dispose();
-                _processService = null;
+                await main.StopAsync();
+                main.Dispose();
             }
 
             _ownServiceServerPorts = [];
@@ -380,10 +608,9 @@ public class CoreManager
 
                 await stream.WriteAsync(Socks5ProbeGreeting, linkedToken);
 
-                var read = await stream.ReadAsync(buf.AsMemory(0, 2), linkedToken);
-
-                // Server selection: VER=5 and an acceptable auth method (not 0xFF) - proxy is ready.
-                if (read == 2 && buf[0] == 0x05 && buf[1] != 0xFF)
+                await stream.ReadExactlyAsync(buf, linkedToken);
+                // A server can select only a method we actually offered.
+                if (buf[0] == 0x05 && buf[1] is 0x00 or 0x02)
                 {
                     return true;
                 }
@@ -397,22 +624,15 @@ public class CoreManager
                 Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
                 return false;
             }
-            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.ConnectionRefused)
+            catch (Exception ex) when (ex is SocketException or IOException)
             {
-                try
-                {
-                    await Task.Delay(50, rootToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    Logging.SaveLog($"WaitForProxyPort Timeout waiting for proxy port {port} to be ready.");
-                    return false;
-                }
+                // A starting core may refuse or close the first connection.
             }
-            catch
+            try
             {
-                // Ignore transient handshake errors and retry until rootToken expires
+                await Task.Delay(50, rootToken);
             }
+            catch (OperationCanceledException) when (rootToken.IsCancellationRequested) { return false; }
         }
         return false;
     }

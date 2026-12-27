@@ -1018,6 +1018,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             var profileItem = await ConfigHandler.GetDefaultServer(_config);
             if (profileItem == null)
             {
+                CoreManager.Instance.Progress = new(_config.IndexId) { Phase = ConnectionProgress.Stage.Failed };
                 NoticeManager.Instance.Enqueue(ResUI.CheckServerSettings);
                 return;
             }
@@ -1025,6 +1026,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             var allResult = await CoreConfigContextBuilder.BuildAll(_config, profileItem);
             if (NoticeManager.Instance.NotifyValidatorResult(allResult.CombinedValidatorResult) && !allResult.Success)
             {
+                CoreManager.Instance.Progress = new(profileItem.IndexId) { Phase = ConnectionProgress.Stage.Failed };
                 return;
             }
 

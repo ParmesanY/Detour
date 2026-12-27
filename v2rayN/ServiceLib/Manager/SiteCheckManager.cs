@@ -24,7 +24,8 @@ public sealed record SiteCheckResult(
 /// </summary>
 public static class SiteCheckManager
 {
-    private const int _probeBytes = 24 * 1024;
+    internal const int ProbeBytes = 24 * 1024;
+    internal const string ProbeUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36";
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(12);
 
     /// <summary>"https://www.Site.com/path" → "site.com"; null when it isn't a domain.</summary>
@@ -220,7 +221,7 @@ public static class SiteCheckManager
         try
         {
             using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0 Safari/537.36");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(ProbeUserAgent);
             using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (automatic && (int)response.StatusCode is >= 300 and < 400)
             {
@@ -229,7 +230,7 @@ public static class SiteCheckManager
             await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
             var buffer = new byte[8192];
             var total = 0;
-            while (total < _probeBytes)
+            while (total < ProbeBytes)
             {
                 var read = await stream.ReadAsync(buffer, cts.Token);
                 if (read == 0)
@@ -250,20 +251,22 @@ public static class SiteCheckManager
         }
     }
 
+    // The bare YouTube domain returns an empty redirect. Use the preset's canonical
+    // homepage for the request, displayed rule and journal, never a redirect target.
+    public static string ServiceProbeHost(ConnectionPreset preset)
+    {
+        var domain = preset.Domains[0];
+        return Uri.TryCreate(preset.ProbeUrls?.FirstOrDefault(), UriKind.Absolute, out var home)
+            && home.Scheme == Uri.UriSchemeHttps && home.IsDefaultPort && home.PathAndQuery == "/"
+            && home.Host.Equals("www." + domain, StringComparison.OrdinalIgnoreCase) ? home.Host : domain;
+    }
+
     /// <summary>Check just the service homepage through the existing core. No alternate paths or redirects.</summary>
-    public static async Task<bool?> CheckServiceAsync(ConnectionPreset service, CancellationToken ct)
+    public static Task<ServiceProbeResult> CheckServiceAsync(ConnectionPreset service, CancellationToken ct)
     {
         var preset = ConnectionPresets.Services.Single(p => p.Id == service.Id);
         var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
-        if (!await IsListeningAsync(port, ct))
-        {
-            return null;
-        }
-        var handler = SocksHandler(port);
-        handler.AllowAutoRedirect = false;
-        var status = await FetchAsync(handler, $"https://{preset.Domains[0]}/", ct, automatic: false);
-        ct.ThrowIfCancellationRequested();
-        return status is >= 200 and < 400;
+        return ServiceProbe.RunAsync(ServiceProbeHost(preset), port, _timeout, ct);
     }
 
     private static async Task<bool> IsListeningAsync(int port, CancellationToken ct)

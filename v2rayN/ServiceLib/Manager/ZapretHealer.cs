@@ -18,6 +18,9 @@ public static class ZapretHealer
 
     public static DateTime? LastHeal { get; private set; }
 
+    internal static bool RecentlyPicked(NetworkProfile saved, ZapretItem item, DateTime now)
+        => NetworkProfiles.SameStrategy(saved, item) && saved.Updated <= now && now - saved.Updated < Cooldown;
+
     public static bool ShouldHeal(IEnumerable<ConnectionRule> rules, DateTime now, DateTime watchStarted, DateTime? lastHeal)
     {
         if (lastHeal is { } last && now - last < Cooldown)
@@ -57,7 +60,17 @@ public static class ZapretHealer
         {
             return null;
         }
-        LastHeal = DateTime.Now;
+        // A restart must not immediately repeat a full winws sweep on the same network.
+        var now = DateTime.Now;
+        if (LastHeal == null && NetworkProfiles.Current() is { } network
+            && NetworkProfiles.Load().TryGetValue(network.Key, out var saved)
+            && RecentlyPicked(saved, config.ZapretItem, now))
+        {
+            LastHeal = saved.Updated;
+            Logging.SaveLog($"{_tag}: keeping recently selected strategy on this network");
+            return null;
+        }
+        LastHeal = now;
         var before = (config.ZapretItem.Strategy, config.ZapretItem.Desync);
         Logging.SaveLog($"{_tag}: zapret→VPN rules stuck on VPN, picking a new strategy (now {before})");
 

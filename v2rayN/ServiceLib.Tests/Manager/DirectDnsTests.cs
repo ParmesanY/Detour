@@ -3,6 +3,54 @@ namespace ServiceLib.Tests.Manager;
 public class DirectDnsTests
 {
     [Test]
+    public async Task ProbeDoesNotWaitForSlowerFallbacksOrPromoteFastTcp()
+    {
+        var first = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = DirectDns.Endpoints[1];
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var probe = DirectDns.ProbeAsync((endpoint, token) =>
+        {
+            if (endpoint == DirectDns.Endpoints[0]) return first.Task.WaitAsync(token);
+            if (endpoint.ForCore) return Task.FromResult(true);
+            token.Register(() => pending.TrySetCanceled(token));
+            return pending.Task;
+        }, limit.Token);
+        await Assert.That(probe.IsCompleted).IsFalse();
+        first.SetResult(false);
+        var result = await probe;
+        await Assert.That(result.Preferred).IsEqualTo(second);
+        await Assert.That(result.Core).IsEqualTo(second);
+        await Assert.That(pending.Task.IsCanceled).IsTrue();
+    }
+
+    [Test]
+    public async Task ProbePreservesBothChoicesForEveryReachableSubset()
+    {
+        var endpoints = DirectDns.Endpoints;
+        for (var mask = 0; mask < 1 << endpoints.Count; mask++)
+        {
+            var up = endpoints.Where((_, i) => (mask & (1 << i)) != 0).ToArray();
+            var result = await DirectDns.ProbeAsync((e, _) => Task.FromResult(up.Contains(e)), default);
+            await Assert.That(result.Preferred).IsEqualTo(DirectDns.Pick(up));
+            await Assert.That(result.Core).IsEqualTo(DirectDns.Pick(up.Where(e => e.ForCore).ToArray()));
+        }
+    }
+
+    [Test]
+    public async Task ProbePropagatesCancellation()
+    {
+        using var source = new CancellationTokenSource();
+        var probe = DirectDns.ProbeAsync(async (_, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return true;
+        }, source.Token);
+        source.Cancel();
+        await Assert.That(async () => await probe).Throws<OperationCanceledException>();
+    }
+
+    [Test]
     public async Task OnlyStandaloneCustomProfilesCanStartBeforeDnsProbeCompletes()
     {
         var custom = new CoreConfigContext

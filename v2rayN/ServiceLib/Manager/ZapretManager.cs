@@ -397,58 +397,74 @@ public partial class ZapretManager
         return hostSet;
     }
 
-    public static async Task<List<string>> GetVpnServerIpsAsync()
+    public static async Task<List<string>?> GetVpnServerIpsAsync()
     {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            var profiles = await AppManager.Instance.ProfileItems("") ?? [];
-            var hosts = CollectServerHosts(profiles, AppManager.Instance.Config).ToList();
+            var profiles = await AppManager.Instance.ProfileItems("");
+            if (profiles == null) return null;
+            var hosts = CollectServerHosts(profiles, AppManager.Instance.Config);
             var local = ZapretWatchdog.PhysicalIPv4Address();
-
+            var path = Path.Combine(ListsDir, UserIpsetExcludeFile);
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (host, _) =>
+            return await ResolveVpnServerIpsAsync(hosts, async host =>
             {
-                if (IPAddress.TryParse(host, out var ip))
-                {
-                    lock (result)
-                    {
-                        result.Add(ToCidr(ip));
-                    }
-                    return;
-                }
-                try
-                {
-                    // Prefer DirectDns over the physical NIC so TUN FakeIP (198.18.0.0/15) or ISP stubs
-                    // don't leave ipset-vpn-server.txt nearly empty.
-                    var addrs = await DirectDns.ResolveAsync(host, local, cts.Token);
-                    if (addrs.Length == 0)
-                    {
-                        addrs = await Dns.GetHostAddressesAsync(host, cts.Token);
-                    }
-                    lock (result)
-                    {
-                        foreach (var a in addrs.Where(a => !(a.AddressFamily == AddressFamily.InterNetwork
-                            && a.GetAddressBytes() is [198, 18 or 19, ..])))
-                        {
-                            result.Add(ToCidr(a));
-                        }
-                    }
-                }
-                catch
-                {
-                    // unresolvable now; skip
-                }
-            });
+                var addresses = await DirectDns.ResolveAsync(host, local, cts.Token);
+                return addresses.Length > 0 ? addresses : await Dns.GetHostAddressesAsync(host, cts.Token);
+            }, File.Exists(path) ? File.ReadAllLines(path) : []);
         }
         catch (Exception ex)
         {
-            Logging.SaveLog("ZapretManager", ex);
+            Logging.SaveLog(_tag, ex);
+            return null; // WriteUserLists leaves the existing exclusions intact.
+        }
+    }
+
+    internal static async Task<List<string>> ResolveVpnServerIpsAsync(IEnumerable<string> hosts,
+        Func<string, Task<IPAddress[]>> resolve, IEnumerable<string> previous)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var missing = 0;
+        await Parallel.ForEachAsync(hosts, new ParallelOptions { MaxDegreeOfParallelism = 8 }, async (host, _) =>
+        {
+            IPAddress[] addresses;
+            try
+            {
+                addresses = IPAddress.TryParse(host, out var literal) ? [literal] : await resolve(host);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException or IOException or HttpRequestException or ArgumentException)
+            {
+                addresses = [];
+            }
+            lock (result)
+            {
+                if (addresses.All(ZapretWatchdog.IsFakeIp)) missing++;
+                foreach (var address in addresses.Where(a => !ZapretWatchdog.IsFakeIp(a)))
+                {
+                    result.Add(ToCidr(address));
+                }
+            }
+        });
+
+        // A DNS outage must not suddenly expose VPN handshakes to winws. Prune on the next complete refresh.
+        if (missing > 0)
+        {
+            foreach (var line in previous)
+            {
+                var slash = line.IndexOf('/');
+                if (slash > 0 && line != PlaceholderIp && IPAddress.TryParse(line[..slash], out var ip)
+                    && !ZapretWatchdog.IsFakeIp(ip) && line == ToCidr(ip))
+                {
+                    result.Add(line);
+                }
+            }
+            Logging.SaveLog($"{_tag}: {missing} unresolved VPN hosts, retaining previous exclusions ({result.Count} addresses)");
         }
         return result.OrderBy(s => s).ToList();
 
         static string ToCidr(IPAddress ip) => ip.AddressFamily == AddressFamily.InterNetworkV6 ? $"{ip}/128" : $"{ip}/32";
     }
+
     private static bool WriteList(string name, IEnumerable<string> entries, string placeholder)
     {
         var lines = entries

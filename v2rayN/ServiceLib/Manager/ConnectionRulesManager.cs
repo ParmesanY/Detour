@@ -16,7 +16,7 @@ public class ConnectionRulesManager
     private string? _lastVpnDesyncKey;
     private string? _lastFinalmaskNoticeServer;
 
-    public CompiledConnectionRules Compile(Config config)
+    public CompiledConnectionRules Compile(Config config, Dictionary<string, ConnectionRule>? zapretRoutes = null)
     {
         // Paused for an anti-cheat: zapret sites go to ByeDPI (no driver) when it runs, else through the VPN.
         var paused = ZapretManager.Instance.PausedFor != null;
@@ -33,7 +33,7 @@ public class ConnectionRulesManager
             // Windows "TLS records" mode: the core cuts the handshake, winws keeps out (see SyncZapretAsync).
             : ZapretManager.SiteRecords(config.ZapretItem) != null ? Global.RecordsTag
             : Global.DirectTag,
-            zapretToVpn: paused && !byeDpi);
+            zapretToVpn: paused && !byeDpi, zapretRoutes: zapretRoutes);
         if (byeDpi)
         {
             compiled.RoutingRules.Insert(0, ByeDpiManager.DirectRule());
@@ -104,9 +104,9 @@ public class ConnectionRulesManager
     #endregion profiles
 
     /// <summary>Routing item with the connection rules placed in front of its own rules.</summary>
-    public RoutingItem? ApplyToRouting(Config config, RoutingItem? routing)
+    public RoutingItem? ApplyToRouting(Config config, RoutingItem? routing, Dictionary<string, ConnectionRule>? zapretRoutes = null)
     {
-        return ConnectionRuleCompiler.ApplyToRouting(routing, Compile(config));
+        return ConnectionRuleCompiler.ApplyToRouting(routing, Compile(config, zapretRoutes));
     }
 
     /// <summary>

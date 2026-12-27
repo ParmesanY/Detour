@@ -58,7 +58,7 @@ public static class CustomConfigFragment
         => ApplyPolicy(json, FinalmaskHelper.ModeAuto, FinalmaskHelper.PresetOff, strategy);
 
     /// <summary>
-    /// Auto-fixes provider <c>finalmask</c> mistakes (REALITY <c>tlshello</c> -> <c>1-3</c>, <c>interval</c> -> <c>delay</c>),
+    /// Applies health check timing to the generated Xray copy, fixes provider <c>finalmask</c> mistakes,
     /// applies Detour's standalone Finalmask mode/preset, and optionally layers a non-winws <paramref name="strategy"/>.
     /// </summary>
     public static string ApplyPolicy(string json, string? finalmaskMode, string? finalmaskPreset, VpnStrategy? strategy = null)
@@ -69,7 +69,7 @@ public static class CustomConfigFragment
             return json;
         }
         var normMode = FinalmaskHelper.NormalizeMode(finalmaskMode);
-        var changed = false;
+        var changed = CustomConfigObservatory.Adjust(root);
 
         foreach (var ob in ProxyOutbounds(root))
         {
@@ -180,6 +180,8 @@ public static class CustomConfigFragment
         {
             return null;
         }
+        // The baseline test skips ApplyPolicy. Use the same group health checks as the running profile.
+        if (strategy == null) CustomConfigObservatory.Adjust(root);
         var tag = (root["inbounds"] as JsonArray)?.OfType<JsonObject>()
             .FirstOrDefault(i => i["protocol"]?.GetValue<string>() is "socks" or "mixed" or "http")?["tag"]?.GetValue<string>() ?? "socks";
         root["inbounds"] = new JsonArray(new JsonObject

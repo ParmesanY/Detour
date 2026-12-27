@@ -49,7 +49,7 @@ public class Config
     /// <summary>Switch to another server of the group when the active one stops passing traffic.</summary>
     public bool AutoFailover { get; set; }
 
-    /// <summary>Reload the core after sleep or a network change (null = on).</summary>
+    /// <summary>Reconnect after sleep/network changes and recover Xray once under a live Windows TUN (null = on).</summary>
     public bool? ResumeReconnect { get; set; }
 
     /// <summary>A site that keeps failing on its path gets checked on the others and a rule (null = on).</summary>

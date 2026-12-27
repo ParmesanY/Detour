@@ -27,6 +27,10 @@ public record CoreConfigContext
     // Selector tag -> server names for the UI, in the same order as RuleServerSelectors.
     public Dictionary<string, List<string>> RuleServerNames { get; init; } = new();
 
+    // One hybrid rule can expand into several routing entries, all sharing a single selector.
+    public Dictionary<string, ConnectionRule> ZapretRoutes { get; init; } = new();
+    public Dictionary<string, (string Tag, string Vpn)> ZapretSelectors { get; init; } = new();
+
     // Test ServerTestItem Map
     public Dictionary<string, string> ServerTestItemMap { get; init; } = new();
 

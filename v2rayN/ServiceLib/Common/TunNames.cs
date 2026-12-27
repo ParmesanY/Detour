@@ -41,6 +41,13 @@ public static class TunNames
     /// <summary>Every name an adapter of ours may carry (the current one and the defaults of older runs).</summary>
     public static IReadOnlyList<string> AllOwn() => [SingboxDefault, XrayDefault, .. NeutralCandidates];
 
+    // Retain the old cleanup attempt if Windows couldn't enumerate the installed devices.
+    internal static Guid? InstalledId(string seed, string[]? installed)
+    {
+        var id = new Guid(MD5.HashData(Encoding.UTF8.GetBytes(seed)));
+        return installed == null || installed.Contains(id.ToString("B"), StringComparer.OrdinalIgnoreCase) ? id : null;
+    }
+
     /// <summary>The adapter is ours: one of our names with a TUN driver behind it (not a real card that happens to match).</summary>
     public static bool IsOwn(string name, string description) =>
         AllOwn().Any(n => n.Equals(name, StringComparison.OrdinalIgnoreCase))

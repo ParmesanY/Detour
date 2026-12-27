@@ -49,6 +49,7 @@ public partial class CoreConfigSingboxService(CoreConfigContext context)
 
             GenOutbounds();
 
+            context.ZapretSelectors.Clear();
             GenRouting();
 
             GenDns();

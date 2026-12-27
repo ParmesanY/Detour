@@ -204,71 +204,37 @@ public class Stability072Tests
     }
 
     [Test]
-    public async Task CoreManager_WaitForSocksPort_AcceptsPasswordProtectedSocks5WithoutRejecting()
+    [Arguments(0)]
+    [Arguments(2)]
+    public async Task SocksPortWaitRejectsUnofferedMethodAndReadsSplitReply(int selected)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var sawPasswordMethod = false;
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var token = deadline.Token;
+        var ready = CoreManager.WaitForSocksPortAsync(port, token);
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        using var serverCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
-
-        var serverTask = Task.Run(async () =>
+        foreach (var method in new byte[] { 1, (byte)selected })
         {
-            while (!serverCts.IsCancellationRequested)
+            var accept = listener.AcceptTcpClientAsync(token).AsTask();
+            if (await Task.WhenAny(ready, accept) == ready) Assert.Fail("Unadvertised SOCKS method accepted");
+            using var client = await accept;
+            client.NoDelay = true;
+            using var stream = client.GetStream();
+            var greeting = new byte[4];
+            await stream.ReadExactlyAsync(greeting, token);
+            await Assert.That(greeting.SequenceEqual(new byte[] { 5, 2, 0, 2 })).IsTrue();
+            if (method == 1)
             {
-                TcpClient client;
-                try
-                {
-                    client = await listener.AcceptTcpClientAsync(serverCts.Token);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
-                catch (SocketException)
-                {
-                    break;
-                }
-
-                try
-                {
-                    using (client)
-                    using (var stream = client.GetStream())
-                    {
-                        var header = new byte[2];
-                        await stream.ReadExactlyAsync(header, serverCts.Token);
-                        var methods = new byte[header[1]];
-                        await stream.ReadExactlyAsync(methods, serverCts.Token);
-                        var hasPassword = methods.Contains((byte)0x02);
-                        if (hasPassword)
-                        {
-                            sawPasswordMethod = true;
-                        }
-                        // Password-locked SOCKS5 server replies 0x02 when offered, else 0xFF
-                        byte chosen = hasPassword ? (byte)0x02 : (byte)0xFF;
-                        await stream.WriteAsync(new byte[] { 0x05, chosen }, serverCts.Token);
-                        await stream.FlushAsync(serverCts.Token);
-                    }
-                }
-                catch (IOException)
-                {
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
-                }
+                await stream.WriteAsync(new byte[] { 5, 1 }, token);
+                continue;
             }
-        });
-
-        var ready = await CoreManager.WaitForSocksPortAsync(port, cts.Token);
-        await serverCts.CancelAsync();
-        listener.Stop();
-        await serverTask;
-
-        await Assert.That(sawPasswordMethod).IsTrue();
-        await Assert.That(ready).IsTrue();
+            await stream.WriteAsync(new byte[] { 5 }, token);
+            await Task.Delay(15, token);
+            await stream.WriteAsync(new byte[] { method }, token);
+        }
+        await Assert.That(await ready).IsTrue();
     }
 
     [Test]
@@ -287,6 +253,39 @@ public class Stability072Tests
         await Assert.That(watch.Observe(T0.AddSeconds(30), "ERROR missing default interface")).IsFalse();
         // After cooldown missing default interface triggers immediately
         await Assert.That(watch.Observe(T0.AddSeconds(70), "ERROR missing default interface")).IsTrue();
+    }
+
+    [Test]
+    public async Task IncompleteVpnDnsRefreshKeepsIndividualAddressesUntilRecovery()
+    {
+        string[] old = ["# managed", "192.0.2.1/32", "2001:db8::1/128", "203.0.113.113/32", "0.0.0.0/0", "198.18.0.2/32", "bad"];
+        string[] hosts = ["node.test", "198.51.100.1"];
+        foreach (var response in new[]
+        {
+            Task.FromException<IPAddress[]>(new OperationCanceledException()),
+            Task.FromResult(Array.Empty<IPAddress>()),
+            Task.FromResult(new[] { IPAddress.Parse("198.19.1.1") })
+        })
+        {
+            var partial = await ZapretManager.ResolveVpnServerIpsAsync(hosts, _ => response, old);
+            await Assert.That(partial.SequenceEqual(["192.0.2.1/32", "198.51.100.1/32", "2001:db8::1/128"])).IsTrue();
+        }
+        var complete = await ZapretManager.ResolveVpnServerIpsAsync(hosts,
+            _ => Task.FromResult(new[] { IPAddress.Parse("192.0.2.2") }), old);
+        await Assert.That(complete.SequenceEqual(["192.0.2.2/32", "198.51.100.1/32"])).IsTrue();
+    }
+
+    [Test]
+    public async Task RestartRespectsCooldownOnlyForMatchingRecentStrategy()
+    {
+        var item = new ZapretItem { Strategy = "general.bat" };
+        var saved = NetworkProfiles.From(item, "test");
+        saved.Updated = T0;
+        await Assert.That(ZapretHealer.RecentlyPicked(saved, item, T0.AddMinutes(40))).IsTrue();
+        await Assert.That(ZapretHealer.RecentlyPicked(saved, item, T0 + ZapretHealer.Cooldown)).IsFalse();
+        await Assert.That(ZapretHealer.RecentlyPicked(saved, item, T0.AddMinutes(-1))).IsFalse();
+        item.Strategy = "other.bat";
+        await Assert.That(ZapretHealer.RecentlyPicked(saved, item, T0.AddMinutes(40))).IsFalse();
     }
 
     [Test]

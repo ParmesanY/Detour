@@ -34,6 +34,85 @@ public class ZapretWatchdogTests
         new() { Target = "@discord", Mode = EConnectionMode.ZapretThenVpn, FallbackActive = onVpn };
 
     [Test]
+    public async Task TemporaryWinwsDuringStrategySelectionCannotTriggerReload()
+    {
+        var config = new Config { ZapretItem = new() { Enabled = true } };
+        await Assert.That(ZapretWatchdog.CanWatch(config, selecting: false)).IsTrue();
+        await Assert.That(ZapretWatchdog.CanWatch(config, selecting: true)).IsFalse();
+        config.ZapretItem.Enabled = false;
+        await Assert.That(ZapretWatchdog.CanWatch(config, selecting: false)).IsFalse();
+        await Assert.That(ZapretWatchdog.CanWatch(config, selecting: true)).IsFalse();
+    }
+
+    [Test]
+    public async Task DisablingZapretDuringAProbeDiscardsTheResult()
+    {
+        var item = new ConnectionRule { Target = "example.org", Mode = EConnectionMode.ZapretThenVpn, FallbackActive = true };
+        var config = new Config { ConnectionRules = [item], ZapretItem = new() { Enabled = true } };
+        var probes = 0;
+        var watcher = new ZapretWatchdog((_, _) =>
+        {
+            if (++probes == 2) config.ZapretItem.Enabled = false;
+            return Task.FromResult(true);
+        }, () => DateTime.Now);
+        for (var i = 0; i < 3; i++)
+            await Assert.That(await watcher.CheckOnceAsync(config.ConnectionRules, activeConfig: config)).IsEmpty();
+        await Assert.That(probes).IsEqualTo(2);
+        await Assert.That(item.FallbackActive).IsTrue();
+    }
+
+    [Test]
+    public async Task SwitchesOnlyTheAffectedSelectorAndRetriesRejectedChange()
+    {
+        var item = Discord();
+        var other = new ConnectionRule { Target = "@telegram", Mode = EConnectionMode.Vpn };
+        var journal = new ServiceJournal();
+        var works = true;
+        var calls = new List<string>();
+        var watcher = new ZapretWatchdog((_, _) => Task.FromResult(works), () => DateTime.Now, journal,
+            (tag, member, _) =>
+            {
+                calls.Add($"{tag}/{member}");
+                return Task.FromResult(calls.Count != 1);
+            })
+        {
+            Selectors = new Dictionary<string, (string, string)> { [item.Id] = ("discord", "backup") }
+        };
+        Task<List<(string Message, bool Live)>> Round() => watcher.CheckOnceAsync([item, other]);
+        await Round();
+        await Assert.That(await Round()).IsEmpty();
+        await Assert.That(item.FallbackActive).IsTrue();
+        await Assert.That(journal.Decisions()).IsEmpty();
+        await Assert.That((await Round()).Single().Live).IsTrue();
+        await Assert.That(item.FallbackActive).IsFalse();
+        works = false;
+        await Round();
+        await Assert.That((await Round()).Single().Live).IsTrue();
+        await Assert.That(item.FallbackActive).IsTrue();
+        await Assert.That(item.FallbackCount).IsEqualTo(1);
+        await Assert.That(calls.SequenceEqual(["discord/direct", "discord/direct", "discord/backup"])).IsTrue();
+        await Assert.That(journal.Decisions().Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ReplacedCoreCannotReceiveOrCommitALateSwitch()
+    {
+        var item = Discord();
+        var pending = new TaskCompletionSource<bool>();
+        var watcher = new ZapretWatchdog((_, _) => Task.FromResult(true), () => DateTime.Now,
+            select: (_, _, _) => pending.Task)
+        {
+            Selectors = new Dictionary<string, (string, string)> { [item.Id] = ("old", "proxy") }
+        };
+        await watcher.CheckOnceAsync([item]);
+        var changing = watcher.CheckOnceAsync([item]);
+        watcher.Selectors = new Dictionary<string, (string, string)> { [item.Id] = ("new", "proxy") };
+        pending.SetResult(true);
+        await Assert.That(await changing).IsEmpty();
+        await Assert.That(item.FallbackActive).IsTrue();
+    }
+
+    [Test]
     public async Task ResetToVpn_StartsZapretThenVpnRulesOnVpn()
     {
         var rules = new List<ConnectionRule>
@@ -60,6 +139,7 @@ public class ZapretWatchdogTests
         var msgs = await f.Watchdog.CheckOnceAsync(rules);
 
         await msgs.Should().HaveCount(1);
+        await Assert.That(msgs[0].Live).IsFalse();
         await rules[0].FallbackActive.Should().BeFalse();
         await f.Probed.Should().Contain("https://discord.com/");
         await f.Probed.Should().Contain("https://gateway.discord.gg/");

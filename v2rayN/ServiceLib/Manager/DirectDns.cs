@@ -46,8 +46,9 @@ public static class DirectDns
     private const string ProbeName = "www.google.com";
 
     private static readonly StickySelector _selector = new(FailuresToSwitch);
-    private static DateTime _probedAt = DateTime.MinValue;
-    private static bool _lastProbeFoundAny = true;
+    private static long _retryAfter;
+    private static int _probedNetwork = -1;
+    private static bool _verifiedCore;
     private static readonly SemaphoreSlim _probeLock = new(1, 1);
 
     /// <summary>The endpoint the cores use for VPN server names (core-dns): the best one they can use.</summary>
@@ -56,49 +57,58 @@ public static class DirectDns
     private static volatile Endpoint? _bestCore;
 
     /// <summary>Re-checks the endpoints when the last check is older than 30 minutes (or forced, after a network change).</summary>
-    public static async Task EnsureProbedAsync(bool force = false, CancellationToken ct = default)
+    public static Task EnsureProbedAsync(bool force = false, CancellationToken ct = default)
+        => ProbeCoreAsync(force, ct);
+
+    // A cached endpoint can still be used after a failed probe. Only report an actual reply as verified.
+    internal static async Task<bool> ProbeCoreAsync(bool force, CancellationToken ct)
     {
-        var ttl = _lastProbeFoundAny ? ProbeEvery : EmptyProbeRetry;
-        if (!force && DateTime.Now - _probedAt < ttl)
-        {
-            return;
-        }
         await _probeLock.WaitAsync(ct);
         try
         {
-            ttl = _lastProbeFoundAny ? ProbeEvery : EmptyProbeRetry;
-            if (!force && DateTime.Now - _probedAt < ttl)
+            var network = NetworkResumeManager.Instance.NetworkGeneration;
+            if (!force && network == _probedNetwork && Environment.TickCount64 < _retryAfter)
             {
-                return;
+                return _verifiedCore;
             }
             var local = ZapretWatchdog.PhysicalIPv4Address();
-            var results = await Task.WhenAll(Endpoints.Select(async e =>
-            {
-                try
-                {
-                    return (e, Ok: (await QueryAsync(e, ProbeName, RecordType.A, local, ct)).Count > 0);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    return (e, Ok: false);
-                }
-            }));
-            _probedAt = DateTime.Now;
-            var working = results.Where(r => r.Ok).Select(r => r.e).ToList();
-            var best = Pick(working);
-            _lastProbeFoundAny = best != null;
+            var (best, core) = await ProbeAsync((e, token) => CheckAsync(e, local, token), ct);
+            ct.ThrowIfCancellationRequested();
+            if (network != NetworkResumeManager.Instance.NetworkGeneration) return false;
             if (best != null)
             {
                 _selector.SetPreferred(best);
-                _bestCore = Pick(working.Where(e => e.ForCore).ToList()) ?? _bestCore;
+                _bestCore = core ?? _bestCore;
             }
-            Logging.SaveLog($"{_tag}: {working.Count}/{Endpoints.Count} answer; using {best?.ToString() ?? "none (ISP resolver)"}; "
-                            + $"failed: {string.Join(", ", results.Where(r => !r.Ok).Select(r => r.e.ToString()))}");
+            _retryAfter = Environment.TickCount64 + (long)(core == null ? EmptyProbeRetry : ProbeEvery).TotalMilliseconds;
+            _probedNetwork = network;
+            _verifiedCore = core != null;
+            Logging.SaveLog($"{_tag}: using {best?.ToString() ?? "none (ISP resolver)"}, core {CoreEndpoint}");
+            return _verifiedCore;
         }
         finally
         {
             _probeLock.Release();
         }
+    }
+
+    // Probe concurrently, but keep the resolver priority. Once a core-compatible answer wins,
+    // slower fallbacks cannot change either choice and must not hold up the tunnel.
+    internal static async Task<(Endpoint? Preferred, Endpoint? Core)> ProbeAsync(
+        Func<Endpoint, CancellationToken, Task<bool>> check, CancellationToken ct)
+    {
+        using var pending = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var probes = Endpoints.Select(e => check(e, pending.Token)).ToArray();
+        Endpoint? best = null;
+        for (var i = 0; i < probes.Length; i++)
+        {
+            if (!await probes[i].ConfigureAwait(false)) continue;
+            best ??= Endpoints[i];
+            if (!Endpoints[i].ForCore) continue;
+            pending.Cancel();
+            return (best, Endpoints[i]);
+        }
+        return (best, null);
     }
 
     /// <summary>Whether one endpoint answers the probe name right now (diagnostics, tests).</summary>

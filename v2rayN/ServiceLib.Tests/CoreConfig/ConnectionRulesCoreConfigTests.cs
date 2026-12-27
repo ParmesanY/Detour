@@ -34,6 +34,56 @@ public class ConnectionRulesCoreConfigTests
     }
 
     [Test]
+    public async Task Singbox_HybridRuleSharesOneSelectorAcrossProcessDomainAndIp()
+    {
+        var context = Context(ECoreType.sing_box);
+        context.AppConfig.RoutingBasicItem.DomainStrategy = Global.IPIfNonMatch;
+        var hybrid = new ConnectionRule { Target = "@telegram", Mode = EConnectionMode.ZapretThenVpn, FallbackActive = true };
+        var named = new ConnectionRule { Target = "example.org", Mode = EConnectionMode.ZapretThenVpn, Server = "second" };
+        context.AllProxiesMap["remark:server:second"] = CoreConfigTestFactory.CreateSocksNode(ECoreType.sing_box, "n2", "second");
+        var compiled = ConnectionRuleCompiler.Compile([hybrid, named], zapretRoutes: context.ZapretRoutes);
+        context = context with { RoutingItem = ConnectionRuleCompiler.ApplyToRouting(context.RoutingItem, compiled) };
+
+        var result = new CoreConfigSingboxService(context).GenerateClientConfigContent();
+        await result.Success.Should().BeTrue().Because(result.Msg);
+        var cfg = JsonUtils.Deserialize<SingboxConfig>(result.Data!.ToString())!;
+        var tag = context.ZapretSelectors[hybrid.Id].Tag;
+        var group = cfg.outbounds.Single(o => o.tag == tag);
+        await Assert.That(group.type).IsEqualTo("selector");
+        await Assert.That(group.outbounds![0]).IsEqualTo(Global.ProxyTag);
+        await Assert.That(group.outbounds[1]).IsEqualTo(Global.DirectTag);
+        await Assert.That(context.RuleServerSelectors).IsEmpty();
+        var routes = cfg.route.rules.Where(r => r.outbound == tag).ToList();
+        await Assert.That(routes.Any(r => r.process_name?.Contains("AyuGram.exe") == true)).IsTrue();
+        await Assert.That(routes.Any(r => r.domain_suffix?.Contains("t.me") == true)).IsTrue();
+        await Assert.That(routes.Count(r => r.ip_cidr?.Contains("149.154.160.0/20") == true)).IsEqualTo(2);
+        await Assert.That(cfg.route.rules.Any(r => r.action == "reject" && r.network?.Contains("udp") == true
+            && r.port?.Contains(443) == true && r.domain_suffix?.Contains("t.me") == true)).IsTrue();
+        await Assert.That(cfg.dns.rules.Any(r => r.rcode == "NXDOMAIN" && r.domain_suffix?.Contains("t.me") == true)).IsFalse();
+        var (namedTag, vpn) = context.ZapretSelectors[named.Id];
+        await Assert.That(vpn).IsEqualTo("n2-proxy-second");
+        await Assert.That(cfg.outbounds.Single(o => o.tag == namedTag).outbounds![0]).IsEqualTo(Global.DirectTag);
+        await Assert.That(cfg.route.rules.Any(r => r.outbound == Global.ProxyTag && r.domain_suffix?.Contains("chatgpt.com") == true)).IsTrue();
+
+        var next = new CoreConfigSingboxService(context).GenerateClientConfigContent();
+        await next.Success.Should().BeTrue().Because(next.Msg);
+        await Assert.That(context.ZapretSelectors[hybrid.Id].Tag).IsNotEqualTo(tag);
+    }
+
+    [Test]
+    public async Task HybridSelectorsRespectOverridesAndOtherZapretTransports()
+    {
+        var item = new ConnectionRule { Target = "example.org", Mode = EConnectionMode.ZapretThenVpn };
+        var routes = new Dictionary<string, ConnectionRule>();
+        ConnectionRuleCompiler.Compile([item], EConnectionMode.Vpn, zapretRoutes: routes);
+        ConnectionRuleCompiler.Compile([item], zapretAvailable: false, zapretRoutes: routes);
+        ConnectionRuleCompiler.Compile([item], zapretToVpn: true, zapretRoutes: routes);
+        ConnectionRuleCompiler.Compile([item], zapretOutbound: Global.RecordsTag, zapretRoutes: routes);
+        ConnectionRuleCompiler.Compile([item], zapretOutbound: Global.ZapretOutboundRemarks, zapretRoutes: routes);
+        await Assert.That(routes).IsEmpty();
+    }
+
+    [Test]
     public async Task Singbox_ContainsConnectionRulesFirst()
     {
         var result = new CoreConfigSingboxService(Context(ECoreType.sing_box)).GenerateClientConfigContent();

@@ -16,8 +16,48 @@ public static class AppText
 
     public static string ServicesTitle => T("Сервисы", "Services");
     public static string ServicesHint => T(
-        "Выберите три сервиса. Время проверки включает HTTPS-запрос к главной странице через Detour. Маршрут виден пять минут, если ядро сообщило о соединении.",
-        "Pick three services. Check time includes an HTTPS request to the homepage through Detour. The route is shown for five minutes when reported by the core.");
+        "Проверка через Detour читает до 24 КиБ без перехода по ссылкам. Время до TLS включает подключение к прокси. Данные актуальны пять минут.",
+        "Detour reads up to 24 KiB without following redirects. Time to TLS includes the proxy connection. Results stay current for five minutes.");
+    public static string ServiceBatch(ServiceBatchHealth status) => status switch
+    {
+        ServiceBatchHealth.Working => T("Все три проверки прошли", "All three checks passed"),
+        ServiceBatchHealth.Partial => T("Часть сервисов недоступна. Другие проверки прошли.", "Some services failed while others passed."),
+        ServiceBatchHealth.CoreOffline => T("Все три проверки остановились на локальном прокси.", "All three checks stopped at the local proxy."),
+        ServiceBatchHealth.NoResponse => T("Ни один из трёх сервисов не прислал заголовки HTTP.", "None of the three services returned HTTP headers."),
+        ServiceBatchHealth.HttpErrors => T("Все три проверки завершились с ошибкой. Получен хотя бы один ответ HTTP.", "All checks failed. At least one HTTP response was received."),
+        _ => string.Empty,
+    };
+
+    public static string ServiceProbeDetails(ServiceProbeResult? probe)
+    {
+        if (probe == null) return string.Empty;
+        var parts = new List<string>();
+        string Ms(TimeSpan t) => $"{Math.Ceiling(t.TotalMilliseconds)} {T("мс", "ms")}";
+        var stage = probe.Stage switch
+        {
+            ProbeStage.LocalProxy => T("Подключение к прокси", "Connecting to proxy"),
+            ProbeStage.Tunnel => T("До завершения TLS", "Before TLS completed"),
+            ProbeStage.Headers => T("Ожидание заголовков", "Waiting for headers"),
+            ProbeStage.Body => T("Загрузка ответа", "Reading response"),
+            _ => null,
+        };
+        if (stage != null)
+            parts.Add($"{stage} — {(probe.TimedOut ? T("тайм-аут", "timed out") : T("сбой", "failed"))}");
+        if (probe.Stage != ProbeStage.Complete) parts.Add(Ms(probe.Total));
+        if (probe.ExitNumber is { } exit) parts.Add(T($"Выход №{exit}", $"Exit #{exit}"));
+        if (probe.ProxyReady is { } proxy) parts.Add($"{T("Прокси", "Proxy")} {Ms(proxy)}");
+        if (probe.TlsReady is { } tls) parts.Add($"{T("До TLS", "Time to TLS")} {Ms(tls)}");
+        if (probe.HeadersReady is { } ready) parts.Add($"{T("До заголовков", "Time to headers")} {Ms(ready)}");
+        if (probe.StatusCode is { } code)
+            parts.Add($"HTTP {code}" + (code is >= 300 and < 400 ? T(" (без перехода)", " (not followed)") : ""));
+        if (probe.Stage is ProbeStage.Body or ProbeStage.Complete)
+        {
+            var bytes = $"{probe.BytesRead} {T("Б", "B")}";
+            if (probe.HeadersReady is { } headers) bytes += $" {T("за", "in")} {Ms(probe.Total - headers)}";
+            parts.Add(bytes);
+        }
+        return string.Join("  ·  ", parts);
+    }
     public static string ServiceCheckTime => T("HTTPS · {0} мс", "HTTPS · {0} ms");
     public static string ServiceCheck => T("Проверить", "Check");
     public static string ServicesCheckAll => T("Проверить все три", "Check all three");
@@ -555,6 +595,44 @@ public static class AppText
     public static string PanelTraffic => T("ТРАФИК, 90 С", "TRAFFIC, 90 S");
     public static string PanelOnline => T("ПОДКЛЮЧЕНО", "ONLINE");
     public static string PanelOffline => T("ОТКЛЮЧЕНО", "OFFLINE");
+    public static string PanelConnecting => T("ПОДКЛЮЧЕНИЕ", "CONNECTING");
+    public static string PanelChecking => T("ПРОВЕРКА", "CHECKING");
+    public static string PanelResponse => T("ЕСТЬ ОТВЕТ", "RESPONSE RECEIVED");
+    public static string PanelPartial => T("ЧАСТИЧНО", "PARTIAL");
+    public static string PanelUnavailable => T("НЕТ ДАННЫХ", "NO DATA");
+    public static string PanelRecovering => T("ВОССТАНОВЛЕНИЕ", "RECOVERING");
+    public static string PanelBlocked => T("БЛОКИРОВКА", "BLOCKED");
+    public static string StepKillSwitch => T("Kill Switch удерживает блокировку трафика", "Kill Switch is blocking traffic");
+    public static string StepProfile => T("Подготовка профиля", "Preparing profile");
+    public static string StepDns => T("Проверка DNS для ядра", "Checking core DNS");
+    public static string StepDnsReady => T("DNS ядра отвечает", "Core DNS replied");
+    public static string StepDnsMissing => T("DNS ядра не ответил", "No core DNS reply");
+    public static string StepProfileDns => T("DNS из профиля", "Profile DNS");
+    public static string StepPort => T("Запуск локального прокси", "Starting local proxy");
+    public static string StepPortReady => T("Порт отвечает", "Port responded");
+    public static string StepProcess => T("Ядро запущено", "Core started");
+    public static string StepTun => T("Запуск TUN", "Starting TUN");
+    public static string StepLooking => T("Проверка узлов", "Checking nodes");
+    public static string StepLookingBlocked => T("Ищем рабочий узел. Прямой резерв заблокирован", "Checking nodes. Direct fallback is blocked");
+    public static string StepEmpty => T("В группе нет узлов. Прямой резерв заблокирован", "No nodes in this group. Direct fallback is blocked");
+    public static string StepBlocked => T("Прямой резерв заблокирован", "Direct fallback is blocked");
+    public static string StepCoverage => T("Узел выбран · Данные получены в {0} из {1} проверок", "Route selected · Payload received in {0} of {1} checks");
+    public static string StepMissing => T("Без данных — {0}", "No data from {0}");
+    public static string RetryServices => T("Проверить ещё раз", "Check again");
+    public static string RetryServicesHint => T("Повторить проверку проблемных групп без перезапуска VPN", "Recheck affected groups without restarting the VPN");
+    public static string StepData => T("Данные получены", "Payload received");
+    public static string StepCheck => T("Проверка передачи данных", "Checking data transfer");
+    public static string StepReply => T("Сервер ответил. Передача данных не подтверждена", "Server replied. Data transfer is unconfirmed");
+    public static string StepNoData => T("Проверка не получила данные", "No data received during the check");
+    public static string StepStalled => T("Сервер ответил, но загрузка прервалась", "Server replied but the transfer stalled");
+    public static string StepRouteNoData => T("Узел выбран, но данные не получены", "Route selected, no data received");
+    public static string StepMonitorLost => T("Проверка узлов остановилась. Переподключитесь", "Node checks stopped. Please reconnect");
+    public static string StepBusy => T("Локальный порт занят другим процессом", "Local port is in use by another process");
+    public static string StepPortFailed => T("Локальный прокси не ответил", "Local proxy did not respond");
+    public static string StepFailed => T("Не удалось запустить профиль. Проверьте журнал", "Profile startup failed. Check the log");
+    public static string StepRestart => T("Перезапускаем Xray с текущим профилем", "Restarting Xray with the current profile");
+    public static string StepRestarted => T("Xray перезапущен", "Xray restarted");
+    public static string StepStopped => T("Ядро остановилось. Подключитесь заново", "Core stopped. Reconnect to try again");
     public static string ConnModeOff => T("ВЫКЛ", "OFF");
     public static string NavSectionNetwork => T("СЕТЬ", "NETWORK");
     public static string NavSectionMonitor => T("НАБЛЮДЕНИЕ", "MONITOR");
@@ -640,8 +718,8 @@ public static class AppText
     public static string AutoPickCoreSwitched => T("«{0}» лучше работает на ядре {1}: переподключаюсь", "\"{0}\" works better on {1}: reconnecting");
     public static string AutoFailover => T("Авто-смена сервера", "Auto failover");
     public static string AutoFailoverHint => T(
-        "Если текущий сервер перестал пропускать трафик (3 проверки подряд, а обычный интернет есть), Detour переключится на другой сервер той же подписки: сначала той же страны (по флагу в названии), потом остальные, с лучшим последним пингом.",
-        "If the active server stops passing traffic (3 checks in a row while the plain internet works), Detour switches to another server of the same subscription: same country first (by the flag in the name), then the rest, best last ping first.");
+        "После трёх сбоев подряд при рабочем интернете Detour ищет другой сервер той же подписки, отдавая предпочтение той же стране. Если не отвечает основной адрес проверки, Detour по возможности загрузит 64 КиБ с другого адреса. При успехе текущий сервер останется выбранным.",
+        "After three consecutive failures with internet access, Detour looks for another server in the same subscription, preferring the same country. If the primary test site is unreachable, Detour tries a 64 KiB download from a second site when possible. A successful download keeps the current server.");
     public static string GameMode => T("Игровой режим", "Game mode");
     public static string GameModeHint => T(
         "Пока запущена игра, Detour не меняет сервер на ходу: новый IP посреди матча рвёт игру, а античиты и антифрод (Roblox, Riot) могут забанить аккаунт. Игра идёт по своему правилу: VPN, zapret или напрямую.",
@@ -725,10 +803,10 @@ public static class AppText
     public static string GameModeHeldServer => T(
         "Сервер не отвечает, но запущена {0}: не переключаю, чтобы не сменить IP посреди игры. Смените сервер вручную, если нужно.",
         "The server isn't answering, but {0} is running: not switching, so the IP doesn't change mid-game. Switch manually if needed.");
-    public static string ResumeReconnect => T("Переподключаться после сна", "Reconnect after sleep");
+    public static string ResumeReconnect => T("Автовосстановление", "Auto reconnect");
     public static string ResumeReconnectHint => T(
-        "После сна компьютера или смены сети (другой Wi‑Fi, кабель, раздача с телефона) Detour дождётся интернета и переподключится сам.",
-        "After the PC sleeps or the network changes (another Wi‑Fi, cable, phone hotspot), Detour waits for the internet and reconnects by itself.");
+        "После сна или смены сети Detour дождётся интернета и переподключится. В Windows при сбое Xray клиент один раз попробует запустить его заново, сохранив работающий TUN sing-box и текущий профиль.",
+        "After sleep or a network change, Detour waits for the internet and reconnects. On Windows, if Xray exits, Detour tries once to restart it while keeping the running sing-box TUN and the current profile.");
     public static string FailoverWhitelist => T(
         "Похоже на белые списки: российские сайты открываются, а зарубежные нет даже напрямую. Смена сервера тут не поможет — пробиться может только сервер через российский узел (в названии сначала флаг 🇷🇺). Автосмена на паузе 10 минут.",
         "Looks like a white list: Russian sites open, foreign ones don't even directly. Switching servers won't help; only a server through a Russian relay (🇷🇺 flag first in the name) can get through. Auto switching paused for 10 minutes.");

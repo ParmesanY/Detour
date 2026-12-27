@@ -1,0 +1,104 @@
+namespace ServiceLib.Manager;
+
+/// <summary>One instance per core launch. Late probes can only update the instance they captured.</summary>
+internal sealed class ConnectionProgress(string profile)
+{
+    internal enum Stage { Preparing, Dns, Port, Tun, Checking, Busy, PortFailed, Failed, Recovering, RecoveryFailed }
+    internal enum Evidence { Pending, NoReply, Reply, Stalled, Data }
+    internal readonly record struct Display(string Title, string Detail, bool Warning = false, bool CanRetry = false);
+
+    internal readonly string Profile = profile;
+    internal volatile Stage Phase;
+    internal volatile Evidence Result;
+    internal bool? CoreDns;
+    internal bool PortReady;
+    internal bool Restarted;
+    internal bool EmptyBlockedPool;
+    internal IReadOnlyList<ServiceBalancer.Group> Groups = [];
+
+    internal void Availability(AvailabilityCheckResult result)
+    {
+        if (Phase != Stage.Checking || Groups.Count != 0) return;
+        Result = result.Time <= 0 ? Evidence.NoReply
+            : string.IsNullOrWhiteSpace(result.GetValidIp()) ? Evidence.Reply : Evidence.Data;
+    }
+
+    internal static Display Read(ConnectionProgress? progress, string profile, bool connected, bool died, bool killSwitch = false)
+    {
+        if (!connected) return new(AppText.PanelOffline, "");
+        if (progress == null || profile != progress.Profile)
+            return new(AppText.PanelConnecting, AppText.StepProfile);
+        var stage = progress.Phase;
+        if (stage == Stage.Recovering) return new(AppText.PanelRecovering, AppText.StepRestart);
+        if (stage == Stage.RecoveryFailed || died && stage == Stage.Checking)
+            return new(AppText.PanelUnavailable, AppText.StepStopped, true);
+        if (stage == Stage.Busy) return new(AppText.PanelUnavailable, AppText.StepBusy, true);
+        if (stage == Stage.PortFailed) return new(AppText.PanelUnavailable, AppText.StepPortFailed, true);
+        if (stage == Stage.Failed) return new(AppText.PanelUnavailable, AppText.StepFailed, true);
+        if (stage == Stage.Dns) return new(AppText.PanelConnecting, AppText.StepDns);
+        if (stage == Stage.Preparing) return new(AppText.PanelConnecting, AppText.StepProfile);
+
+        var dns = progress.CoreDns switch
+        {
+            true => AppText.StepDnsReady, false => AppText.StepDnsMissing, null => AppText.StepProfileDns
+        };
+        if (stage == Stage.Port) return new(AppText.PanelConnecting, $"{dns} · {AppText.StepPort}");
+        if (stage == Stage.Tun) return new(AppText.PanelConnecting, $"{dns} · {AppText.StepPortReady} · {AppText.StepTun}");
+        if (killSwitch) return new(AppText.PanelBlocked, AppText.StepKillSwitch, true);
+
+        var groups = progress.Groups;
+        var result = progress.Result;
+        var port = progress.PortReady || result is Evidence.Reply or Evidence.Data or Evidence.Stalled
+            || groups.Any(g => g.LastScore > 0) ? AppText.StepPortReady : AppText.StepProcess;
+        var prefix = progress.Restarted ? AppText.StepRestarted + " · " : "";
+        Display Show(string title, string detail, bool warn = false, bool retry = false)
+            => new(title, $"{prefix}{dns} · {port} · {detail}", warn || progress.CoreDns == false,
+                retry && groups.Any(g => g.CanRetry));
+
+        if (progress.EmptyBlockedPool) return Show(AppText.PanelUnavailable, AppText.StepEmpty, true);
+        if (groups.Count != 0)
+        {
+            int passed = 0, total = 0;
+            List<string>? missing = null;
+            bool pending = false, blocked = false, selecting = false, interrupted = false, routed = false;
+            foreach (var group in groups)
+            {
+                var score = group.LastScore;
+                if (score == ServiceBalancer.Group.MonitorLost)
+                    return Show(AppText.PanelUnavailable, AppText.StepMonitorLost, true);
+                total += group.Targets.Length;
+                if (score < 0) pending = true;
+                else
+                {
+                    passed += System.Numerics.BitOperations.PopCount((uint)score);
+                    for (int i = 0; i < group.Targets.Length; i++)
+                        if ((score & (1 << i)) == 0 && group.Targets[i].Name is { Length: > 0 } name)
+                            (missing ??= []).Add(name);
+                }
+                blocked |= group.BlockedFallback && score == 0;
+                selecting |= group.Selecting;
+                interrupted |= group.Interrupted;
+                routed |= group.Pinned != null || group.Observed != null;
+            }
+            if (pending || selecting)
+                return Show(AppText.PanelChecking, blocked ? AppText.StepLookingBlocked : AppText.StepLooking);
+            if (passed == 0)
+            {
+                var detail = interrupted ? AppText.StepStalled : routed ? AppText.StepRouteNoData : AppText.StepNoData;
+                return Show(AppText.PanelUnavailable, blocked ? $"{detail}. {AppText.StepBlocked}" : detail, true, retry: true);
+            }
+            var coverage = string.Format(AppText.StepCoverage, passed, total);
+            if (passed == total) return Show(AppText.PanelOnline, coverage);
+            if (missing != null) coverage += Environment.NewLine + string.Format(AppText.StepMissing, string.Join(", ", missing));
+            return Show(AppText.PanelPartial, coverage, true, retry: true);
+        }
+        return result switch
+        {
+            Evidence.Data => Show(AppText.PanelOnline, AppText.StepData),
+            Evidence.Reply => Show(AppText.PanelResponse, AppText.StepReply),
+            Evidence.Stalled => Show(AppText.PanelUnavailable, AppText.StepStalled, true),
+            Evidence.NoReply => Show(AppText.PanelUnavailable, AppText.StepNoData, true),
+            _ => Show(AppText.PanelChecking, AppText.StepCheck)
+        };
+    }
+}

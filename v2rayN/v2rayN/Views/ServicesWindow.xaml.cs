@@ -26,7 +26,7 @@ public partial class ServicesWindow
         };
     }
 
-    private sealed record CardInfo(string Health, bool CanCheck, string Rule, string Route, string? Reason);
+    private sealed record CardInfo(string Health, bool CanCheck, string Rule, string Route, string? Reason, string Details);
 
     private sealed class Card(ConnectionPreset preset) : INotifyPropertyChanged
     {
@@ -74,7 +74,7 @@ public partial class ServicesWindow
 
     private string RuleText(ConnectionPreset preset)
     {
-        var host = preset.Domains[0];
+        var host = SiteCheckManager.ServiceProbeHost(preset);
         lock (ConnectionRulesManager.RulesLock)
         {
             var rule = SiteCheckManager.FindRule(_config.ConnectionRules, host);
@@ -101,8 +101,11 @@ public partial class ServicesWindow
             if (state.CheckedAt is { } at && state.Health != ServiceHealth.Checking) health += $"  ·  {at:HH:mm:ss}";
             var route = state.Route is { } mode ? $"{AppText.ModeName(mode)}  ·  {state.ConnectedAt:HH:mm:ss}" : AppText.ServiceUnknown;
             var reason = state.Decision is { } d ? $"{SwitchText(d)}  ·  {Reason(d)}" : null;
-            card.Update(new(health, state.Health != ServiceHealth.Checking, RuleText(card.Preset), route, reason));
+            card.Update(new(health, state.Health != ServiceHealth.Checking, RuleText(card.Preset), route, reason,
+                AppText.ServiceProbeDetails(state.Probe)));
         }
+        BatchSummary.Text = AppText.ServiceBatch(_journal.BatchHealth(_config, now));
+        BatchSummary.Visibility = BatchSummary.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         CheckAll.IsEnabled = _cards.All(card => card.Info?.CanCheck == true);
         var decisions = _journal.Decisions();
         if (!_history.SequenceEqual(decisions))

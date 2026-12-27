@@ -10,6 +10,10 @@ public class ProcessService : IDisposable
     public IntPtr Handle => _process.Handle;
     public bool HasExited => _process.HasExited;
 
+    internal Task WaitForExitAsync(CancellationToken token) => _process.WaitForExitAsync(token);
+
+    internal ProcessService(Process process) => _process = process;
+
     public ProcessService(
         string fileName,
         string arguments,
@@ -17,11 +21,7 @@ public class ProcessService : IDisposable
         bool displayLog,
         bool redirectInput,
         Dictionary<string, string>? environmentVars,
-        Func<bool, string, Task>? updateFunc)
-    {
-        _updateFunc = updateFunc;
-
-        _process = new Process
+        Func<bool, string, Task>? updateFunc) : this(new Process
         {
             StartInfo = new ProcessStartInfo
             {
@@ -37,7 +37,9 @@ public class ProcessService : IDisposable
                 StandardErrorEncoding = displayLog ? Encoding.UTF8 : null,
             },
             EnableRaisingEvents = true
-        };
+        })
+    {
+        _updateFunc = updateFunc;
 
         if (environmentVars != null)
         {

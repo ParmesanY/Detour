@@ -1,3 +1,5 @@
+using System.Net.NetworkInformation;
+
 namespace ServiceLib.Manager;
 
 /// <summary>
@@ -34,13 +36,7 @@ public class KillSwitchManager
 
         Task.Run(async () =>
         {
-            // A block left over from a crash of the client itself: release it, the watcher below
-            // engages again if the connection is still down.
-            if (IsEngaged)
-            {
-                await ReleaseAsync();
-            }
-
+            // A block left by a crashed client follows the same recovery checks as a live restart.
             using var timer = new PeriodicTimer(_pollInterval);
             while (await timer.WaitForNextTickAsync().ConfigureAwait(false))
             {
@@ -56,18 +52,29 @@ public class KillSwitchManager
         });
     }
 
-    private async Task TickAsync(Config config)
+    internal static bool ShouldBlock(Config config, bool engaged, bool coreDied, bool started, Func<bool> tunActive)
     {
         var connected = config.TunModeItem.EnableTun
                         || config.SystemProxyItem.SysProxyType is ESysProxyType.ForcedChange or ESysProxyType.Pac;
-        var coreDied = CoreManager.Instance.HasCoreDied;
+        if (!config.KillSwitchEnabled || !connected) return false;
+        // Between processes none has exited, but the replacement may not even have started.
+        return coreDied || (engaged && (!started || (config.TunModeItem.EnableTun && !tunActive())));
+    }
 
-        if (!IsEngaged && config.KillSwitchEnabled && connected && coreDied)
+    private async Task TickAsync(Config config)
+    {
+        var engaged = IsEngaged;
+        var core = CoreManager.Instance;
+        var block = ShouldBlock(config, engaged, core.HasCoreDied, core.StartupComplete,
+            () => NetworkInterface.GetAllNetworkInterfaces().Any(n => n.OperationalStatus == OperationalStatus.Up
+                && TunNames.IsOwn(n.Name, n.Description) && n.GetIPProperties().UnicastAddresses.Count > 0));
+        if (block == engaged) return;
+        if (block)
         {
             var error = await EngageAsync();
             NoticeManager.Instance.Enqueue(error ?? AppText.KillSwitchEngaged);
         }
-        else if (IsEngaged && (!coreDied || !connected || !config.KillSwitchEnabled))
+        else
         {
             await ReleaseAsync();
             NoticeManager.Instance.Enqueue(AppText.KillSwitchReleased);

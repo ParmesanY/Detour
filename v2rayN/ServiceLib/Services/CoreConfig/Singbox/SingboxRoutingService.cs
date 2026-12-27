@@ -366,12 +366,29 @@ public partial class CoreConfigSingboxService
             // zapret rules in "TLS records" mode: direct, with sing-box cutting the ClientHello into TLS records
             // (route option; sing-box picks the cut points itself, the strategy's lengths are Xray's).
             var records = item.OutboundTag == Global.RecordsTag;
-            item.OutboundTag = records ? Global.DirectTag : GenRoutingUserRuleOutbound(item.OutboundTag ?? Global.ProxyTag);
+            var outbound = records ? Global.DirectTag : GenRoutingUserRuleOutbound(item.OutboundTag ?? Global.ProxyTag);
+            if (item.Id != null && context.ZapretRoutes.TryGetValue(item.Id, out var hybrid))
+            {
+                if (!context.ZapretSelectors.TryGetValue(hybrid.Id, out var selector))
+                {
+                    // A fresh tag prevents a cached direct choice or a late API request crossing core restarts.
+                    selector = ($"{ZapretWatchdog.SelectorPrefix}{Guid.NewGuid():N}", outbound);
+                    _coreConfig.outbounds.Add(new Outbound4Sbox
+                    {
+                        type = "selector",
+                        tag = selector.Tag,
+                        outbounds = hybrid.FallbackActive ? [outbound, Global.DirectTag] : [Global.DirectTag, outbound],
+                        interrupt_exist_connections = true,
+                    });
+                    context.ZapretSelectors[hybrid.Id] = selector;
+                }
+                outbound = selector.Tag;
+            }
             var rules = _coreConfig.route.rules;
 
             if (item.ProcessAndIp == true)
             {
-                var both = new Rule4Sbox { outbound = item.OutboundTag, process_name = item.Process?.Select(p => Utils.GetExeName(p)).ToList() };
+                var both = new Rule4Sbox { outbound = outbound, process_name = item.Process?.Select(p => Utils.GetExeName(p)).ToList() };
                 foreach (var ip in item.Ip ?? [])
                 {
                     ParseV2Address(ip, both);
@@ -381,13 +398,13 @@ public partial class CoreConfigSingboxService
             }
 
             var rule = new Rule4Sbox();
-            if (item.OutboundTag == "block")
+            if (outbound == Global.BlockTag)
             {
                 rule.action = "reject";
             }
             else
             {
-                rule.outbound = item.OutboundTag;
+                rule.outbound = outbound;
                 rule.tls_record_fragment = records ? true : null;
             }
 

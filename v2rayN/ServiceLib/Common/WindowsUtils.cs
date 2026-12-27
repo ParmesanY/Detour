@@ -54,14 +54,25 @@ internal static class WindowsUtils
 
     public static async Task RemoveTunDevice()
     {
+        // A stopped adapter can be absent from NetworkInterface but still registered with PnP.
+        string[]? installed = null;
+        try
+        {
+            using var devices = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\SWD\Wintun");
+            installed = devices?.GetSubKeyNames() ?? [];
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            Logging.SaveLog(_tag, ex);
+        }
+
         // sing-box derives the adapter GUID from "wintun" + name, Xray from the name: every name we may have used.
         var tunNameList = TunNames.AllOwn().SelectMany(n => new[] { "wintun" + n, n }).Distinct().ToList();
         foreach (var tunName in tunNameList)
         {
             try
             {
-                var sum = MD5.HashData(Encoding.UTF8.GetBytes(tunName));
-                var guid = new Guid(sum);
+                if (TunNames.InstalledId(tunName, installed) is not { } guid) continue;
                 var pnpUtilPath = @"C:\Windows\System32\pnputil.exe";
                 var arg = $$""" /remove-device  "SWD\Wintun\{{{guid}}}" """;
 

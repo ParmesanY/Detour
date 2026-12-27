@@ -179,7 +179,7 @@ public partial class ClashProxiesViewModel : MyReactiveObject
             {
                 continue;
             }
-            if (kv.Key == globalName)
+            if (kv.Key == globalName || kv.Key.StartsWith(ZapretWatchdog.SelectorPrefix, StringComparison.Ordinal))
             {
                 continue;
             }

@@ -1,3 +1,5 @@
+using System.Windows.Controls;
+
 namespace v2rayN.Views;
 
 public partial class ConnectionPanelView
@@ -6,6 +8,18 @@ public partial class ConnectionPanelView
     {
         InitializeComponent();
         this.WhenAnyValue(v => v.ViewModel).Subscribe(vm => DataContext = vm);
+    }
+
+    private void PanelBodySizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!e.WidthChanged) return;
+        var narrow = e.NewSize.Width < 750;
+        if (narrow == (Grid.GetRow(TrafficPane) == 1)) return;
+        Grid.SetRow(TrafficPane, narrow ? 1 : 0);
+        Grid.SetColumn(TrafficPane, narrow ? 0 : 1);
+        Grid.SetColumnSpan(TrafficPane, narrow ? 3 : 1);
+        TrafficPane.Margin = narrow ? new Thickness(0, 12, 0, 0) : new Thickness(16, 0, 16, 0);
+        TrafficFrame.Height = narrow ? 42 : 74;
     }
 
     private void BtnServices_Click(object sender, RoutedEventArgs e)

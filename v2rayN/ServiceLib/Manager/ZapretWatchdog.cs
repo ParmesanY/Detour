@@ -14,6 +14,7 @@ public class ZapretWatchdog
     public static ZapretWatchdog Instance => _instance.Value;
 
     private const string _tag = "ZapretWatchdog";
+    internal const string SelectorPrefix = "detour-zapret-";
 
     /// <summary>Failed checks in a row before a rule leaves zapret for the VPN.</summary>
     public const int FailuresToFallback = 2;
@@ -40,6 +41,9 @@ public class ZapretWatchdog
     private static readonly TimeSpan _probeTimeout = TimeSpan.FromSeconds(12);
 
     private readonly Func<string, CancellationToken, Task<bool>> _probe;
+    private readonly Func<string, string, CancellationToken, Task<bool>> _select;
+    // Null while disconnected, empty for cores that still need a reload.
+    internal volatile IReadOnlyDictionary<string, (string Tag, string Vpn)>? Selectors;
     private readonly Func<DateTime> _now;
     private readonly ServiceJournal? _journal;
     private readonly Dictionary<string, int> _failures = [];
@@ -47,9 +51,11 @@ public class ZapretWatchdog
     private int _started;
     private DateTime _startedAt;
 
-    public ZapretWatchdog(Func<string, CancellationToken, Task<bool>> probe, Func<DateTime> now, ServiceJournal? journal = null)
+    public ZapretWatchdog(Func<string, CancellationToken, Task<bool>> probe, Func<DateTime> now, ServiceJournal? journal = null,
+        Func<string, string, CancellationToken, Task<bool>>? select = null)
     {
         _probe = probe;
+        _select = select ?? ClashApiManager.Instance.SetActiveProxy;
         _now = now;
         _journal = journal;
     }
@@ -70,6 +76,10 @@ public class ZapretWatchdog
         }
     }
 
+    // The strategy picker runs winws temporarily even when zapret is disabled in routing.
+    internal static bool CanWatch(Config config, bool selecting)
+        => config.ZapretItem?.Enabled == true && !selecting && config.ConnectionRulesOverride == null;
+
     public void Start(Config config)
     {
         if (Interlocked.Exchange(ref _started, 1) == 1)
@@ -77,6 +87,8 @@ public class ZapretWatchdog
             return;
         }
         _startedAt = _now();
+        var zapret = ZapretManager.Instance;
+        bool Ready() => zapret.IsRunning && CanWatch(config, zapret.IsSelecting);
         Task.Run(async () =>
         {
             // First check soon after start, then every CheckInterval.
@@ -85,8 +97,7 @@ public class ZapretWatchdog
             {
                 try
                 {
-                    // Without zapret or with a global override there is nothing to decide.
-                    if (ZapretManager.Instance.IsRunning && config.ConnectionRulesOverride == null)
+                    if (Selectors is { } session && Ready())
                     {
                         List<ConnectionRule> rulesSnapshot;
                         lock (ConnectionRulesManager.RulesLock)
@@ -94,15 +105,18 @@ public class ZapretWatchdog
                             rulesSnapshot = config.ConnectionRules?.ToList() ?? [];
                         }
                         var messages = await CheckOnceAsync(rulesSnapshot, activeConfig: config);
-                        if (messages.Count > 0)
+                        if (messages.Count > 0 && session == Selectors && Ready())
                         {
                             await ConfigHandler.SaveConfig(config);
-                            foreach (var m in messages)
+                            foreach (var (message, live) in messages)
                             {
-                                NoticeManager.Instance.Enqueue(m);
-                                Logging.SaveLog($"{_tag}: {m}");
+                                NoticeManager.Instance.Enqueue(message);
+                                Logging.SaveLog($"{_tag} ({(live ? "selector" : "reload")}): {message}");
                             }
-                            AppEvents.CoreReloadRequested.Publish();
+                            if (messages.Any(m => !m.Live) && session == Selectors && Ready())
+                            {
+                                AppEvents.CoreReloadRequested.Publish();
+                            }
                         }
 
                         // Rules stuck on the VPN: the strategy stopped working, look for a new one.
@@ -110,7 +124,7 @@ public class ZapretWatchdog
                         {
                             rulesSnapshot = config.ConnectionRules?.ToList() ?? [];
                         }
-                        if (config.ZapretItem.AutoHeal
+                        if (session == Selectors && Ready() && config.ZapretItem.AutoHeal
                             && ZapretHealer.ShouldHeal(rulesSnapshot, _now(), _startedAt, ZapretHealer.LastHeal))
                         {
                             var healed = await ZapretHealer.HealAsync(config);
@@ -132,13 +146,16 @@ public class ZapretWatchdog
     }
 
     /// <summary>
-    /// One check round. Changes rule state in place and returns a message per switched rule;
-    /// an empty list means routing does not need to be regenerated.
+    /// One check round. Only changes not applied live need a core reload.
     /// </summary>
-    public async Task<List<string>> CheckOnceAsync(IList<ConnectionRule> rules, CancellationToken cancellationToken = default,
+    public async Task<List<(string Message, bool Live)>> CheckOnceAsync(IList<ConnectionRule> rules, CancellationToken cancellationToken = default,
         Config? activeConfig = null)
     {
-        var messages = new List<string>();
+        var messages = new List<(string, bool)>();
+        var session = Selectors;
+        var profile = activeConfig?.IndexId;
+        bool CurrentSession() => session == Selectors && activeConfig?.IndexId == profile
+            && (activeConfig == null || CanWatch(activeConfig, ZapretManager.Instance.IsSelecting));
         List<ConnectionRule> snapshot;
         lock (ConnectionRulesManager.RulesLock)
         {
@@ -147,6 +164,7 @@ public class ZapretWatchdog
         var now = _now();
         foreach (var rule in snapshot)
         {
+            if (!CurrentSession()) break;
             var urls = ProbeUrls(rule);
             if (urls.Count == 0)
             {
@@ -161,47 +179,56 @@ public class ZapretWatchdog
             }
 
             // Every key host must work: a service is broken if e.g. its gateway or video host is blocked.
+            var onVpn = rule.FallbackActive;
+            var target = rule.Target;
+            var server = rule.Server;
+            bool Current() => CurrentSession() && rule.Enabled && rule.Mode == EConnectionMode.ZapretThenVpn
+                && rule.FallbackActive == onVpn && rule.Target == target && rule.Server == server
+                && (activeConfig == null || activeConfig.ConnectionRules?.Contains(rule) == true);
+
             var results = await Task.WhenAll(urls.Select(u => _probe(u, cancellationToken)));
             lock (ConnectionRulesManager.RulesLock)
             {
-                if (!rule.Enabled || rule.Mode != EConnectionMode.ZapretThenVpn
-                    || activeConfig != null && (activeConfig.ConnectionRulesOverride != null
-                        || activeConfig.ConnectionRules?.Contains(rule) != true))
+                if (!Current() || !ShouldSwitch(rule, results.All(ok => ok))) continue;
+            }
+
+            var live = false;
+            if (session != null && session.TryGetValue(rule.Id, out var selector))
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(3));
+                try
                 {
+                    live = await _select(selector.Tag, onVpn ? Global.DirectTag : selector.Vpn, timeout.Token);
+                }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+                if (!live)
+                {
+                    Logging.SaveLog($"{_tag}: selector update failed, keeping current route and retrying next round");
                     continue;
                 }
-                ApplyResult(rule, results.All(ok => ok), messages);
+            }
+            lock (ConnectionRulesManager.RulesLock)
+            {
+                if (!Current()) continue;
+                rule.FallbackActive = !onVpn;
+                rule.FallbackSince = onVpn ? null : _now();
+                if (!onVpn) rule.FallbackCount++;
+                _successes[rule.Id] = 0;
+                _failures[rule.Id] = 0;
+                _journal?.Switched(rule, _now());
+                messages.Add((string.Format(onVpn ? AppText.WatchdogToZapret : AppText.WatchdogToVpn, DisplayName(rule)), live));
             }
         }
         return messages;
     }
 
-    private void ApplyResult(ConnectionRule rule, bool works, List<string> messages)
+    private bool ShouldSwitch(ConnectionRule rule, bool works)
     {
-        var name = DisplayName(rule);
-
-        if (rule.FallbackActive)
-        {
-            var successes = works ? _successes.GetValueOrDefault(rule.Id) + 1 : 0;
-            _successes[rule.Id] = successes;
-            if (successes < SuccessesToUseZapret) return;
-            rule.FallbackActive = false;
-            rule.FallbackSince = null;
-            messages.Add(string.Format(AppText.WatchdogToZapret, name));
-        }
-        else
-        {
-            var failures = works ? 0 : _failures.GetValueOrDefault(rule.Id) + 1;
-            _failures[rule.Id] = failures;
-            if (failures < FailuresToFallback) return;
-            rule.FallbackActive = true;
-            rule.FallbackSince = _now();
-            rule.FallbackCount++;
-            messages.Add(string.Format(AppText.WatchdogToVpn, name));
-        }
-        _successes[rule.Id] = 0;
-        _failures[rule.Id] = 0;
-        _journal?.Switched(rule, _now());
+        var counts = rule.FallbackActive ? _successes : _failures;
+        var switchNeeded = rule.FallbackActive ? works : !works;
+        counts[rule.Id] = switchNeeded ? counts.GetValueOrDefault(rule.Id) + 1 : 0;
+        return counts[rule.Id] >= (rule.FallbackActive ? SuccessesToUseZapret : FailuresToFallback);
     }
 
     /// <summary>
@@ -383,7 +410,7 @@ public class ZapretWatchdog
     }
 
     /// <summary>sing-box/Xray fake-IP range 198.18.0.0/15.</summary>
-    private static bool IsFakeIp(IPAddress a)
+    internal static bool IsFakeIp(IPAddress a)
     {
         return a.AddressFamily == AddressFamily.InterNetwork && a.GetAddressBytes() is [198, 18 or 19, ..];
     }

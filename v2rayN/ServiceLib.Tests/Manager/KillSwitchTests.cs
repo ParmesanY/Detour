@@ -3,6 +3,35 @@ namespace ServiceLib.Tests.Manager;
 public class KillSwitchTests
 {
     [Test]
+    public async Task CrashBlockSurvivesMissingProcessesAndTunStartup()
+    {
+        var config = new Config { KillSwitchEnabled = true, TunModeItem = new() { EnableTun = true } };
+        bool Block(bool engaged, bool died, bool started, bool adapter)
+            => KillSwitchManager.ShouldBlock(config, engaged, died, started, () => adapter);
+
+        await Assert.That(Block(false, false, false, false)).IsFalse();
+        await Assert.That(Block(false, true, true, true)).IsTrue();
+        await Assert.That(Block(true, false, false, true)).IsTrue();
+        await Assert.That(Block(true, false, true, false)).IsTrue();
+        await Assert.That(Block(true, false, true, true)).IsFalse();
+        config.KillSwitchEnabled = false;
+        await Assert.That(Block(true, true, false, false)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(ESysProxyType.ForcedChange)]
+    [Arguments(ESysProxyType.Pac)]
+    public async Task ProxyRecoveryNeedsNoTunAndDisconnectStillUnblocks(ESysProxyType mode)
+    {
+        var config = new Config { KillSwitchEnabled = true, TunModeItem = new(), SystemProxyItem = new() { SysProxyType = mode } };
+        bool Block(bool started) => KillSwitchManager.ShouldBlock(config, true, false, started, () => throw new InvalidOperationException());
+        await Assert.That(Block(false)).IsTrue();
+        await Assert.That(Block(true)).IsFalse();
+        config.SystemProxyItem.SysProxyType = ESysProxyType.ForcedClear;
+        await Assert.That(Block(false)).IsFalse();
+    }
+
+    [Test]
     public async Task AllowedPrograms_WalksEveryCoreWithoutThrowing()
     {
         // The client's own entry has no CoreExes; iterating it threw and the kill switch never engaged.

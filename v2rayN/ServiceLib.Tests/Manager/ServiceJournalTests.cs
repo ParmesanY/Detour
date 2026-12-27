@@ -4,6 +4,45 @@ public class ServiceJournalTests
 {
     private static readonly ConnectionPreset Discord = ConnectionPresets.Services.Single(p => p.Id == "discord");
 
+    private static ServiceProbeResult Sample(bool? success) =>
+        new(success switch { true => ProbeStage.Complete, false => ProbeStage.Tunnel, _ => ProbeStage.LocalProxy },
+            TimeSpan.FromMilliseconds(50));
+
+    [Test]
+    [Arguments(false, true, "wifi|1|2")]
+    [Arguments(true, false, "wifi|1|2")]
+    [Arguments(false, false, "wifi|3|4")]
+    public async Task ReconnectInvalidatesDnsBeforeRebuildingConfig(bool slept, bool lost, string target)
+    {
+        var network = new NetworkResumeManager();
+        var config = new Config { IndexId = "active", ResumeReconnect = false };
+        Task Settle(CancellationToken _) => Task.CompletedTask;
+        await network.HandleChangeAsync(config, false, false, Settle, () => "wifi|1|2", _ => Task.FromResult(true));
+        var previous = network.NetworkGeneration;
+        config.ResumeReconnect = true;
+        int? generationAtReload = null;
+        network.ReconnectRequested += _ => generationAtReload = network.NetworkGeneration;
+        await network.HandleChangeAsync(config, slept, lost, Settle, () => target, _ => Task.FromResult(true));
+        await Assert.That(generationAtReload).IsEqualTo(previous + 1);
+        await network.HandleChangeAsync(config, false, false, Settle, () => target, _ => Task.FromResult(true));
+        await Assert.That(network.NetworkGeneration).IsEqualTo(previous + 1);
+    }
+
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task ManualReconnectNeedsFreshDnsEvenIfAutoRecoverySkippedOrTimedOut(bool enabled, bool online)
+    {
+        var network = new NetworkResumeManager();
+        var config = new Config { IndexId = "active", ResumeReconnect = enabled };
+        var before = network.NetworkGeneration;
+        network.ReconnectRequested += _ => Assert.Fail("Unexpected reconnect");
+        await network.HandleChangeAsync(config, true, false, _ => Task.CompletedTask, () => null,
+            _ => enabled ? Task.FromResult(online) : throw new InvalidOperationException());
+        await Assert.That(network.NetworkGeneration).IsEqualTo(before + 1);
+        await Assert.That(network.IsRecovering).IsFalse();
+    }
+
     [Test]
     public async Task ResumeOnAnotherNetworkDiscardsPendingFailoverEvenWithSameServer()
     {
@@ -76,8 +115,8 @@ public class ServiceJournalTests
         await watcher.CheckOnceAsync(rules);
         await watcher.CheckOnceAsync(rules);
         var config = new Config { ConnectionRules = rules };
-        await journal.CheckAsync(Discord, (_, _) => Task.FromResult<bool?>(false), default, config);
-        await journal.CheckAsync(Discord, (_, _) => Task.FromResult<bool?>(true), default, config);
+        await journal.CheckAsync(Discord, (_, _) => Task.FromResult(Sample(false)), default, config);
+        await journal.CheckAsync(Discord, (_, _) => Task.FromResult(Sample(true)), default, config);
         var entry = journal.Decisions().Single();
         await Assert.That(entry.ServiceId).IsEqualTo("discord");
         await Assert.That(entry.From).IsEqualTo(EConnectionMode.Zapret);
@@ -94,7 +133,7 @@ public class ServiceJournalTests
         await Assert.That(journal.Decisions()[0].Result).IsEqualTo(ServiceHealth.Unknown);
         await Assert.That(journal.Decisions()[1]).IsEqualTo(entry);
         ConnectionRulesManager.ReplaceFromText(config, "full:discord.com +block\n@discord +zapret+vpn");
-        await journal.CheckAsync(Discord, (_, _) => Task.FromResult<bool?>(false), default, config);
+        await journal.CheckAsync(Discord, (_, _) => Task.FromResult(Sample(false)), default, config);
         await Assert.That(journal.Decisions()[0].Result).IsEqualTo(ServiceHealth.Unknown);
         await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.Unavailable);
     }
@@ -103,7 +142,11 @@ public class ServiceJournalTests
     public async Task ManualEditDuringWatchdogProbePreventsStaleSwitch()
     {
         var journal = new ServiceJournal();
-        var config = new Config { ConnectionRules = [new() { Target = "@discord", Mode = EConnectionMode.ZapretThenVpn }] };
+        var config = new Config
+        {
+            ZapretItem = new() { Enabled = true },
+            ConnectionRules = [new() { Target = "@discord", Mode = EConnectionMode.ZapretThenVpn }]
+        };
         var before = config.ConnectionRules;
         var watcher = new ZapretWatchdog((_, _) => Task.FromResult(false), () => DateTime.Now, journal);
         await watcher.CheckOnceAsync(before, activeConfig: config);
@@ -117,14 +160,14 @@ public class ServiceJournalTests
     public async Task DuplicateChecksAndObsoleteAnswersCannotOverwriteNewerCheck()
     {
         var journal = new ServiceJournal();
-        var reply = new TaskCompletionSource<bool?>();
+        var reply = new TaskCompletionSource<ServiceProbeResult>();
         var config = new Config();
         var task = journal.CheckAsync(Discord, (_, _) => reply.Task, default, config);
         await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.Checking);
         await journal.CheckAsync(Discord, (_, _) => throw new InvalidOperationException(), default, config);
         journal.CoreReloaded();
-        await journal.CheckAsync(Discord, (_, _) => Task.FromResult<bool?>(null), default, config);
-        reply.SetResult(true);
+        await journal.CheckAsync(Discord, (_, _) => Task.FromResult(Sample(null)), default, config);
+        reply.SetResult(Sample(true));
         await task;
         await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.CoreOffline);
     }
@@ -134,23 +177,48 @@ public class ServiceJournalTests
     {
         var journal = new ServiceJournal();
         var config = new Config { IndexId = "active", PinnedServiceIds = ["discord", "youtube", "steam"] };
-        var pending = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new TaskCompletionSource<ServiceProbeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var probeCount = 0;
         var check = journal.CheckPinnedAsync(config, (preset, _) =>
         {
             probeCount++;
-            return preset.Id == "discord" ? pending.Task : Task.FromResult<bool?>(preset.Id == "steam");
+            return preset.Id == "discord" ? pending.Task : Task.FromResult(Sample(preset.Id == "steam"));
         }, default);
         await Assert.That(probeCount).IsEqualTo(3);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.Unknown);
         await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.Checking);
         await Assert.That(journal.Read("youtube", DateTime.Now).Health).IsEqualTo(ServiceHealth.Unavailable);
         await Assert.That(journal.Read("steam", DateTime.Now).Health).IsEqualTo(ServiceHealth.Working);
         await Assert.That(journal.Read("telegram", DateTime.Now).Health).IsEqualTo(ServiceHealth.Unknown);
-        pending.SetResult(false);
+        pending.SetResult(Sample(false));
         await check;
-        await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.Unavailable);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.Partial);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now.AddMinutes(6))).IsEqualTo(ServiceBatchHealth.Unknown);
+        await journal.CheckAsync(Discord, (_, _) => Task.FromResult(Sample(true)), default, config);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.Unknown);
+        await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.Working);
         await Assert.That(config.IndexId).IsEqualTo("active");
         await Assert.That(journal.Decisions().Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AllOfflineAndHttpFailuresAreDifferentAndAProfileChangeInvalidatesTheBatch()
+    {
+        var journal = new ServiceJournal();
+        var config = new Config { IndexId = "active" };
+        await journal.CheckPinnedAsync(config, (_, _) => Task.FromResult(Sample(null)), default);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.CoreOffline);
+        var http = new ServiceProbeResult(ProbeStage.HttpError, TimeSpan.FromSeconds(1), StatusCode: 503);
+        await journal.CheckPinnedAsync(config, (p, _) => Task.FromResult(p.Id == "discord" ? http : Sample(false)), default);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.HttpErrors);
+        var pending = new TaskCompletionSource<ServiceProbeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = journal.CheckPinnedAsync(config, (_, _) => pending.Task, default);
+        config.IndexId = "manual";
+        pending.SetResult(Sample(true));
+        await check;
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.Unknown);
+        await Assert.That(journal.Read("discord", DateTime.Now).Probe).IsNull();
+        await Assert.That(config.IndexId).IsEqualTo("manual");
     }
 
     [Test]
@@ -158,14 +226,14 @@ public class ServiceJournalTests
     {
         var journal = new ServiceJournal();
         var config = new Config();
-        await journal.CheckAsync(Discord, (_, _) => Task.FromResult<bool?>(true), default, config);
+        await journal.CheckAsync(Discord, (_, _) => Task.FromResult(Sample(true)), default, config);
         var now = DateTime.Now;
         await Assert.That(journal.Read("discord", now).CheckDuration).IsNotNull();
         await Assert.That(journal.Read("discord", now + ServiceJournal.FreshFor + TimeSpan.FromSeconds(1)).CheckDuration).IsNull();
-        var pending = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pending = new TaskCompletionSource<ServiceProbeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var check = journal.CheckAsync(Discord, (_, _) => pending.Task, default, config);
         await Assert.That(journal.Read("discord", now).CheckDuration).IsNull();
-        pending.SetResult(false);
+        pending.SetResult(Sample(false));
         await check;
         await Assert.That(journal.Read("discord", DateTime.Now).CheckDuration).IsNull();
     }
@@ -191,6 +259,24 @@ public class ServiceJournalTests
         await Assert.That(journal.Read("discord", now.AddMinutes(6)).Route).IsNull();
         journal.Observe(config, now, [Item("discord.com", "unknown", 0)]);
         await Assert.That(journal.Read("discord", now).Route).IsNull();
+    }
+
+    [Test]
+    public async Task SelectorReportsZapretOnlyForTheDirectLeg()
+    {
+        var journal = new ServiceJournal();
+        var now = DateTime.Now;
+        var config = new Config();
+        var hybrid = new ConnectionItem
+        {
+            start = now, metadata = new() { host = "discord.com" },
+            chains = [Global.DirectTag, ZapretWatchdog.SelectorPrefix + "test"]
+        };
+        journal.Observe(config, now, [hybrid]);
+        await Assert.That(journal.Read("discord", now).Route).IsEqualTo(EConnectionMode.Zapret);
+        now = now.AddSeconds(1);
+        journal.Observe(config, now, [hybrid with { start = now, chains = ["n2-proxy-second", hybrid.chains[1]] }]);
+        await Assert.That(journal.Read("discord", now).Route).IsEqualTo(EConnectionMode.Vpn);
     }
 
     [Test]

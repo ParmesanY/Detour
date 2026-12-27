@@ -12,6 +12,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     public ReactiveCommand<RxVoid, RxVoid> ToggleCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> UnblockCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> CheckIpCmd { get; }
+    public ReactiveCommand<RxVoid, RxVoid> RetryServicesCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> NewBridgeCodeCmd { get; }
 
     [Reactive] public partial bool BrowserBridge { get; set; }
@@ -110,6 +111,9 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     [Reactive] public partial bool UseTun { get; set; }
 
     [Reactive] public partial string StatusTitle { get; set; } = string.Empty;
+    [Reactive] public partial string ConnectionSteps { get; set; } = string.Empty;
+    [Reactive] public partial bool ConnectionWarning { get; set; }
+    [Reactive] public partial bool CanRetryServices { get; set; }
     [Reactive] public partial string StatusDetail { get; set; } = string.Empty;
     [Reactive] public partial string ButtonText { get; set; } = string.Empty;
 
@@ -213,6 +217,17 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         });
 
         CheckIpCmd = ReactiveCommand.CreateFromTask(CheckIpAsync);
+        RetryServicesCmd = ReactiveCommand.Create(() =>
+        {
+            var core = CoreManager.Instance;
+            var progress = core.Progress;
+            if (progress != null && !NetworkResumeManager.Instance.IsRecovering &&
+                ConnectionProgress.Read(progress, _config.IndexId, IsConnected, core.HasCoreDied, KillSwitchManager.Instance.IsEngaged).CanRetry)
+            {
+                foreach (var group in progress.Groups) group.RequestRetry();
+            }
+            RefreshProgress();
+        });
         NewBridgeCodeCmd = ReactiveCommand.CreateFromTask(async () =>
         {
             // A leaked code is useless once replaced: the extension has to be paired again.
@@ -280,6 +295,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         _engagedPoll = new Timer(_ =>
         {
             KillSwitchEngaged = KillSwitchManager.Instance.IsEngaged;
+            RxSchedulers.MainThreadScheduler.Schedule(RefreshProgress);
             UptimeText = _connectedSince is { } since ? FormatUptime(DateTime.Now - since) : "--:--:--";
             // The selected server can change without any status bar event reaching us.
             if (_config.IndexId != _shownIndexId)
@@ -349,6 +365,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     {
         var id = _config.IndexId;
         var profile = id.IsNullOrEmpty() ? null : await AppManager.Instance.GetProfileItem(id);
+        if (id != _config.IndexId) return;
         _serverName = profile == null ? null : ServerNameFormatter.Split(profile.Remarks).Name;
     }
 
@@ -381,13 +398,23 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         ServerName = noServer ? "—" : server!;
         ModeText = !IsConnected ? AppText.ConnModeOff : _statusBar.EnableTun ? "TUN" : "PROXY";
 
-        StatusTitle = IsConnected ? AppText.ConnConnected : AppText.ConnDisconnected;
+        RefreshProgress();
         StatusDetail = noServer
             ? AppText.ConnNoServer
             : IsConnected
                 ? string.Format(_statusBar.EnableTun ? AppText.ConnViaTun : AppText.ConnViaProxy, server)
                 : string.Format(AppText.ConnSelected, server);
         ButtonText = (IsConnected ? AppText.ConnDisconnect : AppText.ConnConnect).ToUpperInvariant();
+    }
+
+    private void RefreshProgress()
+    {
+        var core = CoreManager.Instance;
+        var state = ConnectionProgress.Read(core.Progress, _config.IndexId, IsConnected, IsConnected && core.HasCoreDied, KillSwitchEngaged);
+        StatusTitle = state.Title;
+        ConnectionSteps = state.Detail;
+        ConnectionWarning = state.Warning;
+        CanRetryServices = state.CanRetry && !NetworkResumeManager.Instance.IsRecovering;
     }
 
     /// <summary>

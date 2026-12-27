@@ -77,10 +77,16 @@ public static class ConnectionHandler
         return responseTime;
     }
 
-    public static async Task<int> GetRealPingTime(HttpClient client, CancellationToken cancellationToken = default)
+    public static Task<int> GetRealPingTime(HttpClient client, CancellationToken cancellationToken = default)
+        => MeasureRealPingAsync(client, AppManager.Instance.Config.SpeedTestItem.SpeedPingTestUrl, cancellationToken);
+
+    internal static async Task<int> MeasureRealPingAsync(HttpClient client, string? url,
+        CancellationToken cancellationToken = default, Func<int, CancellationToken, Task>? delay = null)
     {
-        var url = AppManager.Instance.Config.SpeedTestItem.SpeedPingTestUrl;
-        var responseTime = -1;
+        cancellationToken.ThrowIfCancellationRequested();
+        var expect204 = url != null && url.EndsWith("/generate_204", StringComparison.Ordinal)
+            && Global.SpeedPingTestUrls.Contains(url, StringComparer.OrdinalIgnoreCase);
+        delay ??= Task.Delay;
         try
         {
             using var timeoutCts = new CancellationTokenSource();
@@ -88,26 +94,33 @@ public static class ConnectionHandler
             using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
             var linkedToken = linkedCts.Token;
 
-            List<int> oneTime = [];
+            var best = int.MaxValue;
             for (var i = 0; i < 2; i++)
             {
+                if (i > 0)
+                {
+                    await delay(100, linkedToken).ConfigureAwait(false);
+                }
                 var timer = Stopwatch.StartNew();
-                await client.GetAsync(url, linkedToken).ConfigureAwait(false);
+                using var response = await client.GetAsync(url, linkedToken).ConfigureAwait(false);
                 timer.Stop();
-                oneTime.Add((int)timer.Elapsed.TotalMilliseconds);
-                await Task.Delay(100, linkedToken);
+                linkedToken.ThrowIfCancellationRequested();
+                if (!response.IsSuccessStatusCode || (expect204 && response.StatusCode != HttpStatusCode.NoContent))
+                {
+                    return -1;
+                }
+                best = Math.Min(best, Math.Max(1, (int)timer.ElapsedMilliseconds));
             }
-            responseTime = oneTime.Where(x => x > 0).OrderBy(x => x).FirstOrDefault();
+            return best;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
         }
-        catch
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidOperationException or UriFormatException or IOException)
         {
-            // Ignore
+            return -1;
         }
-        return responseTime;
     }
 
     public static async Task<IpInfoResult?> GetIPInfo(DownloadService downloadHandle, CancellationToken cancellationToken = default)

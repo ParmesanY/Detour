@@ -29,8 +29,10 @@ public sealed class NetworkResumeManager
     private volatile bool _addressChanged;
     private volatile bool _routeLost;
     private volatile bool _recovering;
+    private int _networkGeneration;
 
     public bool IsRecovering => _recovering;
+    internal int NetworkGeneration => Volatile.Read(ref _networkGeneration);
 
     /// <summary>Called when the core reports a broken default interface or sustained route loss.</summary>
     public void NotifyRouteLost() => _routeLost = true;
@@ -138,10 +140,12 @@ public sealed class NetworkResumeManager
 
             var reconnect = config.ResumeReconnect != false && originalServer.IsNotEmpty()
                             && DateTime.Now - _lastReconnect >= MinBetweenReconnects;
-            var networkChanged = observed != null && oldFingerprint != observed;
-            if (!reconnect && !networkChanged) return;
-            if (!slept) BeginRecovery();
-            if (!await waitForInternet(token)) return;
+            var wait = reconnect || (observed != null && oldFingerprint != observed);
+            if (wait && !slept) BeginRecovery();
+            var online = wait && await waitForInternet(token);
+            // A manual retry also needs fresh DNS if automatic recovery was disabled or timed out.
+            Interlocked.Increment(ref _networkGeneration);
+            if (!online) return;
             token.ThrowIfCancellationRequested();
 
             _fingerprint = fingerprint();
