@@ -89,6 +89,8 @@ internal sealed class BalanceChannel
             Proxy = new WebProxy(_proxy) { Credentials = new NetworkCredential(user, _password) },
             AllowAutoRedirect = false,
             UseCookies = false,
+            // The fifth probe must not reuse a proxy connection that is already closing.
+            PooledConnectionLifetime = candidate != null && group.AllDown ? TimeSpan.Zero : Timeout.InfiniteTimeSpan,
             MaxResponseDrainSize = 0
         });
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0");
@@ -120,12 +122,15 @@ internal sealed class BalanceChannel
         bool candidate, CancellationToken token)
     {
         var first = candidate ? group.ProbeFirst : -1;
-        Task<(CheckFailure Failure, bool Interrupted)> Probe(int index)
+        var timing = candidate || group.Selecting ? null : group.Timing;
+        async Task<(CheckFailure Failure, bool Interrupted)> Probe(int index)
         {
             if (group.Deferred(index, DateTimeOffset.UtcNow) is { } wait)
-                return Task.FromResult((wait.Reason, false));
-            return ReadAsync(client, group.Targets[index], token, group.Session,
-                (failure, until) => group.Defer(index, failure, until));
+                return (wait.Reason, false);
+            var result = await ReadAsync(client, group.Targets[index], token, group.Session,
+                (failure, until) => group.Defer(index, failure, until)).ConfigureAwait(false);
+            if (result.Failure == CheckFailure.None && !token.IsCancellationRequested) timing?.Route();
+            return result;
         }
 
         // A reserve that misses the same sole target cannot improve the live route.
@@ -138,8 +143,27 @@ internal sealed class BalanceChannel
             token.ThrowIfCancellationRequested();
             if (result.Failure != CheckFailure.None) return 0;
         }
-        for (int i = 0; i < checks.Length; i++)
+        // From 0/5 a reserve needs at least two successes. Start the last request as soon as one passes.
+        var staged = candidate && group.AllDown && group.DeferredMask == 0;
+        for (int i = 0; i < checks.Length - (staged ? 1 : 0); i++)
             if (i != first) checks[i] = Probe(i);
+        if (staged)
+        {
+            var initial = checks[..^1];
+            await foreach (var done in Task.WhenEach(initial).ConfigureAwait(false))
+            {
+                if (token.IsCancellationRequested || !done.IsCompletedSuccessfully || done.Result.Failure != CheckFailure.None) continue;
+                checks[^1] = Probe(checks.Length - 1);
+                break;
+            }
+            if (checks[^1] == null)
+            {
+                await Task.WhenAll(initial).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                group.Session?.SkippedLastTarget();
+                return 0;
+            }
+        }
         var results = await Task.WhenAll(checks).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (!candidate)
@@ -229,24 +253,28 @@ internal sealed class BalanceChannel
             var auth = Convert.ToBase64String(Encoding.ASCII.GetBytes("check0:" + _password));
             var request = $"CONNECT 127.0.0.1:1 HTTP/1.1\r\nHost: 127.0.0.1:1\r\nProxy-Authorization: Basic {auth}\r\n\r\n";
             await stream.WriteAsync(Encoding.ASCII.GetBytes(request), token).ConfigureAwait(false);
-            var head = new byte[2048];
-            int count = 0;
-            while (count < head.Length)
-            {
-                var read = await stream.ReadAsync(head.AsMemory(count), token).ConfigureAwait(false);
-                if (read == 0) break;
-                count += read;
-                if (!head.AsSpan(0, count).EndsWith("\r\n\r\n"u8)) continue;
-                if (head.AsSpan(0, count).StartsWith("HTTP/1.1 200 "u8)) return stream;
-                break;
-            }
-            throw new IOException("Routing channel unavailable");
+            await ReadConnectResponseAsync(stream, token).ConfigureAwait(false);
+            return stream;
         }
         catch
         {
             socket.Dispose();
             throw;
         }
+    }
+
+    internal static async ValueTask ReadConnectResponseAsync(Stream stream, CancellationToken token)
+    {
+        // Xray's first HTTP/2 SETTINGS frame can arrive in the same read as the CONNECT response.
+        var head = new byte[2048];
+        for (int i = 0; i < head.Length; i++)
+        {
+            if (await stream.ReadAsync(head.AsMemory(i, 1), token).ConfigureAwait(false) == 0) break;
+            if (!head.AsSpan(0, i + 1).EndsWith("\r\n\r\n"u8)) continue;
+            if (head.AsSpan(0, i + 1).StartsWith("HTTP/1.1 200 "u8)) return;
+            break;
+        }
+        throw new IOException("Routing channel unavailable");
     }
 
     internal async Task SelectAsync(ServiceBalancer.Group group, string? candidate, CancellationToken token)

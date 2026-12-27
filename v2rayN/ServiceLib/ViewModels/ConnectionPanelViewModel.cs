@@ -15,6 +15,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     public ReactiveCommand<RxVoid, RxVoid> RetryServicesCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> PauseSwitchesCmd { get; }
     [Reactive] public partial string PauseCaption { get; set; } = "";
+    [Reactive] public partial string SessionsCaption { get; set; } = AppText.SessionsTitle;
     public ReactiveCommand<RxVoid, RxVoid> NewBridgeCodeCmd { get; }
 
     [Reactive] public partial bool BrowserBridge { get; set; }
@@ -116,6 +117,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     [Reactive] public partial string ConnectionSteps { get; set; } = string.Empty;
     [Reactive] public partial bool ConnectionWarning { get; set; }
     [Reactive] public partial bool CanRetryServices { get; set; }
+    private string _retryImpact = "";
     [Reactive] public partial string StatusDetail { get; set; } = string.Empty;
     [Reactive] public partial string ButtonText { get; set; } = string.Empty;
 
@@ -226,7 +228,7 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         });
         RetryServicesCmd = ReactiveCommand.Create(() =>
         {
-            if (IsConnected) CoreManager.Instance.RequestCheck();
+            if (IsConnected && _retryImpact == RetryImpact(CoreManager.Instance)) CoreManager.Instance.RequestCheck();
             RefreshProgress();
         });
         NewBridgeCodeCmd = ReactiveCommand.CreateFromTask(async () =>
@@ -419,15 +421,27 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
         ButtonText = (IsConnected ? AppText.ConnDisconnect : AppText.ConnConnect).ToUpperInvariant();
     }
 
+    private static string RetryImpact(CoreManager core)
+    {
+        if (core.Progress is not { Tun: true } progress || !core.CanCheck(progress)) return "";
+        var scopes = progress.Groups.Where(g => g.CanRetry).Select(g => g.Scope).ToArray();
+        return scopes.Length == 0 ? "" : CheckGroupViewModel.Affected(core.Apps.Read(), SwitchPause.Instance.Current, scopes);
+    }
+
     private void RefreshProgress()
     {
         PauseCaption = SwitchPause.Instance.Caption;
+        SessionsCaption = SwitchPause.Instance.Current.App is { } app
+            ? $"{AppText.SessionsTitle} · #{app.Number} {AppText.Protected}" : AppText.SessionsTitle;
         var core = CoreManager.Instance;
         var state = ConnectionProgress.Read(core.Progress, _config.IndexId, IsConnected, IsConnected && core.HasCoreDied, KillSwitchEngaged);
+        if (IsConnected && NetworkResumeManager.Instance.IsRecovering && !KillSwitchEngaged)
+            state = new(AppText.PanelRecovering, AppText.NetworkWaiting);
         StatusTitle = state.Title;
-        ConnectionSteps = state.Detail;
         ConnectionWarning = state.Warning;
         CanRetryServices = state.CanRetry && !NetworkResumeManager.Instance.IsRecovering;
+        _retryImpact = CanRetryServices ? RetryImpact(core) : "";
+        ConnectionSteps = _retryImpact.Length == 0 ? state.Detail : state.Detail + Environment.NewLine + _retryImpact;
     }
 
     /// <summary>

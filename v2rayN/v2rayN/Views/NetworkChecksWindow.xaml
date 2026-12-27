@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="{x:Static resx:AppText.ChecksTitle}"
+    Title="{x:Static resx:AppText.NetworkTitle}"
     Width="740" Height="700" MinWidth="490" MinHeight="410"
     ExtendsContentIntoTitleBar="True" WindowBackdropType="None" WindowStartupLocation="CenterOwner">
     <DockPanel Background="{DynamicResource ApplicationBackgroundBrush}">
@@ -18,28 +18,91 @@
                 </Style.Triggers>
             </Style>
         </DockPanel.Resources>
-        <ui:TitleBar Title="{x:Static resx:AppText.ChecksTitle}" DockPanel.Dock="Top" ShowMinimize="False" />
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <ui:TitleBar Title="{x:Static resx:AppText.NetworkTitle}" DockPanel.Dock="Top" ShowMinimize="False" />
+        <ScrollViewer x:Name="body" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="20,8,20,20">
-                <Border Padding="16" Style="{StaticResource DetourPanel}">
-                    <StackPanel>
-                        <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Static resx:AppText.ChecksUsage}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                <TextBlock Text="{Binding Usage}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Right" />
-                            </StackPanel>
-                            <StackPanel>
-                                <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.ChecksMode}" />
-                                <ComboBox Margin="0,6,0,0" Width="182" HorizontalAlignment="Left"
-                                          AutomationProperties.Name="{x:Static resx:AppText.ChecksMode}"
-                                          ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" />
-                            </StackPanel>
-                        </DockPanel>
-                        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="{Binding ModeHint}" />
-                        <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{x:Static resx:AppText.ChecksScope}"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <Grid Margin="0,0,0,12" ToolTip="{x:Static resx:AppText.TimingHint}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                        <TextBlock Text="{x:Static resx:AppText.TimingPort}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding PortTime}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
                     </StackPanel>
-                </Border>
+                    <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                        <TextBlock Text="{x:Static resx:AppText.TimingRoute}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding RouteTime}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Margin="0,0,6,0">
+                        <TextBlock Text="{x:Static resx:AppText.TimingApp}" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding AppTime}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+                <DockPanel Margin="0,0,0,8">
+                    <DockPanel.Style>
+                        <Style TargetType="DockPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Protection}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DockPanel.Style>
+                    <ui:Button DockPanel.Dock="Right" Command="{Binding ReleaseCmd}" Content="{x:Static resx:AppText.ReleaseApp}" Margin="12,0,0,0" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Protection}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <TextBlock Text="{Binding ProtectionHint}" Margin="0,2,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </DockPanel>
+                <TabControl x:Name="pages" SelectedIndex="0">
+                    <TabItem Header="{x:Static resx:AppText.ChecksMode}">
+                        <Border Padding="16" Style="{StaticResource DetourPanel}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Static resx:AppText.ChecksUsage}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{Binding Usage}" FontSize="20" FontWeight="SemiBold" HorizontalAlignment="Right" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.ChecksMode}" />
+                                        <ComboBox Margin="0,6,0,0" Width="182" HorizontalAlignment="Left"
+                                                  AutomationProperties.Name="{x:Static resx:AppText.ChecksMode}"
+                                                  ItemsSource="{Binding Modes}" SelectedIndex="{Binding ModeIndex, Mode=TwoWay}" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <TextBlock Margin="0,12,0,0" TextWrapping="Wrap" Text="{Binding ModeHint}" />
+                                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding UsageHint}"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </TabItem>
+                    <TabItem Header="{x:Static resx:AppText.SessionsTitle}">
+                        <StackPanel>
+                            <TextBlock Margin="2,6,2,10" TextWrapping="Wrap" Text="{Binding AppHint}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                            <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding Sessions}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="14" Margin="0,0,0,6" Style="{StaticResource DetourPanel}">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <ui:Button DockPanel.Dock="Right" Margin="12,0,0,0" Command="{Binding ProtectCmd}"
+                                                                   Content="{Binding ButtonText}" ToolTip="{x:Static resx:AppText.ProtectHint}" />
+                                                        <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding Traffic}" TextWrapping="Wrap" Margin="0,4,0,0" />
+                                                    <TextBlock Text="{Binding Route}" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </TabItem>
+                </TabControl>
                 <WrapPanel Margin="0,14,0,10">
                     <TextBlock Margin="0,0,14,0" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="16" Text="{x:Static resx:AppText.ChecksGroups}" />
                     <ui:Button Command="{Binding PauseSwitchesCmd}" Content="{Binding PauseCaption}" ToolTip="{x:Static resx:AppText.PauseSwitchHint}" />
@@ -62,6 +125,7 @@
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock Text="{Binding Impact}" Margin="0,6,0,0" TextWrapping="Wrap" />
                                     <TextBlock Text="{Binding Problems}" Margin="0,6,0,0" Style="{StaticResource OptionalText}" />
                                     <TextBlock Text="{Binding ActionText}" Margin="0,6,0,0" FontWeight="SemiBold" Style="{StaticResource OptionalText}" />
                                 </StackPanel>

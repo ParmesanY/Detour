@@ -4,6 +4,15 @@ namespace ServiceLib.Manager;
 
 internal static class CheckReport
 {
+    internal static (string Port, string Route, string App) Timing(ConnectionProgress? current)
+    {
+        if (current == null) return ("—", "—", "—");
+        var times = current.Times;
+        static string Show(long ms, bool available = true) => ms >= 0 ? string.Format(AppText.TimingMs, ms)
+            : available ? AppText.TimingPending : "—";
+        return (Show(times.PortMs, current.SocksPort > 0), Show(times.RouteMs), Show(times.AppMs, current.Tun));
+    }
+
     internal static string Summary(ServiceBalancer.Group group)
     {
         var score = group.LastScore;
@@ -83,11 +92,12 @@ internal static class CheckReport
         {
             if (e.Episode != null && !shown.Add((e.Scope, e.Episode.Started))) continue;
             text.Append($"{e.At:HH:mm:ss}   ");
+            if (e.App != 0) text.Append($"#{e.App} · ");
             if (e.Scope != CheckScope.None) text.Append(AppText.CheckName(e.Scope)).Append(" · ");
             if (e.Episode != null)
             {
                 text.Append(Outcome(e.Episode, e.Scope));
-                if (e.Event == CheckEvent.Checked) text.Append($" · {e.Passed}/{e.Total}");
+                if (e.Event == CheckEvent.Checked) text.Append($" · {AppText.CheckAction(e.Event)} {e.Passed}/{e.Total}");
                 if (e.Event == CheckEvent.CheckFailed) text.Append(" · ").Append(AppText.CheckAction(e.Event));
                 text.AppendLine();
                 continue;
@@ -108,8 +118,12 @@ internal static class CheckReport
     {
         var text = new StringBuilder($"Detour · {AppText.ChecksTitle} · {AppText.CheckMode(mode)}").AppendLine()
             .AppendLine($"{AppText.ChecksUsage} · {session.Bytes} B");
+        if (session.Skipped > 0) text.AppendLine(string.Format(AppText.ChecksSkipped, session.Skipped));
         if (current?.EmptyBlockedPool == true) text.AppendLine(AppText.StepEmpty);
         if (current != null)
+        {
+            var (port, route, app) = Timing(current);
+            text.AppendLine($"{AppText.TimingPort} {port} · {AppText.TimingRoute} {route} · {AppText.TimingApp} {app}");
             foreach (var group in current.Groups)
             {
                 text.AppendLine().AppendLine($"{AppText.CheckName(group.Scope)} · {Summary(group)}")
@@ -117,6 +131,7 @@ internal static class CheckReport
                 var issues = Problems(group);
                 if (issues.Length > 0) text.AppendLine(issues);
             }
+        }
         return text.AppendLine().AppendLine(AppText.ChecksHistory).Append(History(session)).ToString();
     }
 }

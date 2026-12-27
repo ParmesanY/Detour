@@ -318,6 +318,7 @@ public partial class StatusBarViewModel : MyReactiveObject
     public async Task<AvailabilityCheckResult?> TestServerAvailability()
     {
         var progress = CoreManager.Instance.Progress;
+        var timing = progress?.Times;
         var item = await ConfigHandler.GetDefaultServer(_config);
         if (item == null)
         {
@@ -327,8 +328,9 @@ public partial class StatusBarViewModel : MyReactiveObject
         await TestServerAvailabilitySub(ResUI.Speedtesting);
 
         var result = await Task.Run(ConnectionHandler.RunAvailabilityCheck);
-        if (item.IndexId != _config.IndexId || progress != CoreManager.Instance.Progress) return null;
-        if (progress?.Profile == item.IndexId) progress?.Availability(result);
+        if (item.IndexId != _config.IndexId || progress != CoreManager.Instance.Progress || timing != progress?.Times
+            || NetworkResumeManager.Instance.IsRecovering) return null;
+        if (progress?.Profile == item.IndexId) progress?.Availability(result, timing);
         var msg = string.Format(ResUI.TestMeOutput, result.Time, result.Ip);
 
         var ip = result.GetValidIp();

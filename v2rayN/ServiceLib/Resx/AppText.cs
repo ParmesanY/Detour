@@ -628,6 +628,53 @@ public static class AppText
     public static string StepRouteNoData => T("Узел выбран, но данные не получены", "Route selected, no data received");
     public static string StepMonitorLost => T("Проверка узлов остановилась. Переподключитесь", "Node checks stopped. Please reconnect");
     public static string ChecksTitle => T("Проверки групп", "Group checks");
+    public static string NetworkTitle => T("Сеть и приложения", "Network and apps");
+    public static string SessionsTitle => T("Сеансы приложений", "App sessions");
+    public static string SessionsTun => T("Для наблюдения за приложениями нужен TUN. Можно включить общую паузу ниже.",
+        "App monitoring requires TUN. You can pause all switching below.");
+    public static string SessionsWaiting => T("Ждём активные соединения TUN. Список обновляется примерно раз в 5 секунд.",
+        "Waiting for TUN connections. The list refreshes about every 5 seconds.");
+    public static string SessionsUnknown => T("Потоки с неизвестным приложением · {0}. Доступна общая пауза.",
+        "Unidentified flows · {0}. You can pause all switching.");
+    public static string SessionsPathOnly => T("Ядро передало только путь к программе. Используйте общую паузу.",
+        "The core only supplied an executable path. Use the general pause.");
+    public static string SessionsHint => T("Показано движение данных с прошлого замера. По счётчикам нельзя оценить потери пакетов или качество звонка.",
+        "Traffic since the last sample. Counters alone cannot measure packet loss or call quality.");
+    public static string Protect => T("Не прерывать", "Keep connected");
+    public static string Protected => T("Под защитой", "Protected");
+    public static string ReleaseApp => T("Снять защиту", "End protection");
+    public static string ProtectHint => T("Detour удержит профиль и затронутые маршруты до выхода из программы или отключения VPN. Сеть и внешний IP могут измениться.",
+        "Detour holds the profile and affected routes until the app exits or VPN disconnects. The network and public IP may still change.");
+    public static string ProtectUnknown => T("Маршрут не подтверждён. Удерживаем все группы и правила.",
+        "Route unconfirmed. All groups and rules are held.");
+    public static string SessionRule => T("Правило", "Rule");
+    public static string RuleUnavailable => T("нет данных о правиле", "rule unavailable");
+    public static string RouteUnavailable => T("маршрут неизвестен", "route unknown");
+    public static string SharedRoute => T("общий путь или группа не определена", "shared path or group unknown");
+    public static string RouteImpact => T("Смена узла может затронуть", "A node change may affect");
+    public static string ImpactUnclear => T("Часть приложений не определена", "Some apps are unidentified");
+    public static string NoObservedApps => T("Связанных приложений пока не видно", "No affected apps observed yet");
+    public static string ChecksVideo => T("Восстановить видео", "Restore video");
+    public static string RouteProtected => T("Сеанс #{0} защищён. Доступна только проверка текущего узла.",
+        "Session #{0} is protected. Only the current node can be checked.");
+    public static string TimingPort => T("Локальный порт", "Local port");
+    public static string TimingRoute => T("Контрольный ответ", "Probe reply");
+    public static string TimingApp => T("Обмен приложения", "App exchange");
+    public static string TimingPending => T("ожидание", "waiting");
+    public static string NetworkWaiting => T("Ждём сеть и проверяем маршрут заново", "Waiting for the network and rechecking the route");
+    public static string PossibleGroup => T("Возможная группа", "Possible group");
+    public static string TimingMs => T("{0} мс", "{0} ms");
+    public static string TimingHint => T("Время от запуска или смены сети. Обмен приложения фиксируется при опросе TUN.",
+        "Time from startup or a network change. App exchange is detected when TUN is sampled.");
+
+    internal static string TrafficDirection(AppSessions.Direction direction) => direction switch
+    {
+        AppSessions.Direction.Both => T("в обе стороны", "both ways"),
+        AppSessions.Direction.Out => T("только отправка", "sending only"),
+        AppSessions.Direction.In => T("только приём", "receiving only"),
+        AppSessions.Direction.Idle => T("простой", "idle"),
+        _ => T("первый замер", "first sample")
+    };
     public static string ChecksMode => T("Режим проверок", "Check mode");
     public static string ChecksManual => T("ВРУЧНУЮ", "MANUAL");
     public static string ChecksPending => T("ПРОВЕРЕНО {0}/{1}", "CHECKED {0}/{1}");
@@ -661,6 +708,7 @@ public static class AppText
     public static string ChecksOffline => T("Подключитесь, чтобы увидеть группы маршрутов.", "Connect to see route groups.");
     public static string ChecksPaused => T("Проверки приостановлены до восстановления подключения.", "Checks are paused until the connection recovers.");
     public static string ChecksUsage => T("Прочитано за сеанс", "Read this session");
+    public static string ChecksSkipped => T("Пропущено запросов к пятой цели резерва после четырёх отказов · {0}", "Final reserve requests skipped after four failures · {0}");
     public static string ChecksScope => T("Счётчик учитывает содержимое ответов, включая пробы запасных узлов. У ядра свои проверки.",
         "The counter includes response bodies from group checks and candidate probes. The core runs its own checks separately.");
     public static string ChecksHistory => T("События за сеанс", "Session events");
@@ -722,6 +770,10 @@ public static class AppText
         CheckEvent.RestartFailed => T("Не удалось перезапустить Xray", "Xray restart failed"),
         CheckEvent.Checked => T("Проверка", "Check"),
         CheckEvent.Held => ChecksHeld,
+        CheckEvent.Protected => T("Включено «Не прерывать»", "Protection enabled"),
+        CheckEvent.Released => T("Защита снята", "Protection off"),
+        CheckEvent.AppExited => T("Приложение завершено, защита снята", "Application exited, protection off"),
+        CheckEvent.AppReceived => T("Новые входящие данные приложения", "New incoming app data"),
         CheckEvent.CheckFailed => T("Сбой проверки", "Check failed"),
         CheckEvent.Switched => T("Выбран другой узел", "Switched node"),
         CheckEvent.Native => T("Выбор узла возвращён ядру", "Node selection returned to core"),

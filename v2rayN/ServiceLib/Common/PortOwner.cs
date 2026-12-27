@@ -11,6 +11,37 @@ public static class PortOwner
     [DllImport("iphlpapi.dll", SetLastError = true)]
     private static extern uint GetExtendedTcpTable(IntPtr pTcpTable, ref int dwOutBufLen, bool sort, int ipVersion, int tblClass, uint reserved);
 
+    [DllImport("iphlpapi.dll")]
+    private static extern uint GetExtendedUdpTable(IntPtr buffer, ref int size, bool sort, int family, int table, uint reserved);
+
+    // IP Helper returns a byte count first. A socket opened between calls can grow the table.
+    internal static byte[]? Connections(bool udp, bool ipv6)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        const uint insufficientBuffer = 122;
+        int size = 0, family = ipv6 ? 23 : AF_INET;
+        uint Read(IntPtr buffer) => udp
+            ? GetExtendedUdpTable(buffer, ref size, false, family, 1, 0)  // UDP_TABLE_OWNER_PID
+            : GetExtendedTcpTable(buffer, ref size, false, family, 4, 0); // TCP_TABLE_OWNER_PID_CONNECTIONS
+        if (Read(IntPtr.Zero) != insufficientBuffer) return null;
+        for (int attempt = 0; attempt < 2 && size is >= 4 and <= 16 * 1024 * 1024; attempt++)
+        {
+            var capacity = size;
+            var buffer = Marshal.AllocHGlobal(capacity);
+            try
+            {
+                var result = Read(buffer);
+                if (result == insufficientBuffer) continue;
+                if (result != 0 || size < 4 || size > capacity) break;
+                var bytes = new byte[size];
+                Marshal.Copy(buffer, bytes, 0, size);
+                return bytes;
+            }
+            finally { Marshal.FreeHGlobal(buffer); }
+        }
+        return null;
+    }
+
     /// <summary>PID of the process listening on <paramref name="port" />, or null if nobody (or not Windows).</summary>
     public static int? ListenerPid(int port)
     {

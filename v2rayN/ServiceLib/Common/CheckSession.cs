@@ -9,7 +9,8 @@ internal enum CheckFailure { None, Timeout, Dns, Http, Content, Incomplete, Tran
 internal enum CheckEvent
 {
     Started, Disconnected, Sleep, NetworkChanged, RouteLost, Restarting, Restarted, RestartFailed,
-    Checked, CheckFailed, Switched, Native, Reverted, Empty, Standard, Economy, Manual, Held
+    Checked, CheckFailed, Switched, Native, Reverted, Empty, Standard, Economy, Manual, Held,
+    Protected, Released, AppExited, AppReceived
 }
 
 internal sealed record CheckEpisode(DateTimeOffset Started, int Missing, CheckFailure Cause, bool Early,
@@ -19,15 +20,19 @@ internal sealed record CheckEpisode(DateTimeOffset Started, int Missing, CheckFa
 internal sealed class CheckSession
 {
     internal readonly record struct Entry(DateTimeOffset At, CheckEvent Event, CheckScope Scope,
-        int Passed, int Total, int Tested, int Members, CheckFailure Failure, CheckEpisode? Episode, bool Early);
+        int Passed, int Total, int Tested, int Members, CheckFailure Failure, CheckEpisode? Episode, bool Early, int App, long Sequence);
 
     internal const int Limit = 50;
     private readonly Queue<Entry> _events = new();
+    private long _sequence;
     private long _bytes;
+    private int _skipped;
+    internal int Skipped => Volatile.Read(ref _skipped);
+    internal void SkippedLastTarget() => Interlocked.Increment(ref _skipped);
     internal long Bytes => Interlocked.Read(ref _bytes);
     internal void Received(int count) => Interlocked.Add(ref _bytes, count);
 
-    internal void Record(CheckEvent action, ServiceBalancer.Group? group = null)
+    internal void Record(CheckEvent action, ServiceBalancer.Group? group = null, int app = 0)
     {
         lock (_events)
         {
@@ -36,7 +41,7 @@ internal sealed class CheckSession
                 BitOperations.PopCount((uint)Math.Max(group?.LastScore ?? 0, 0)), group?.Targets.Length ?? 0,
                 group?.Tested ?? 0, group?.Candidates.Length ?? 0,
                 group?.Errors.FirstOrDefault(e => e != CheckFailure.None) ?? CheckFailure.None,
-                group?.Episode, group?.Early == true));
+                group?.Episode, group?.Early == true, app, ++_sequence));
         }
     }
 

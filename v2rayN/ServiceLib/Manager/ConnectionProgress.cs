@@ -9,17 +9,47 @@ internal sealed class ConnectionProgress(string profile)
 
     internal readonly string Profile = profile;
     internal volatile Stage Phase;
-    internal volatile Evidence Result;
+    internal sealed class Timing
+    {
+        private readonly long _start = Environment.TickCount64;
+        internal readonly DateTime Started = DateTime.UtcNow;
+        private long _port = -1, _route = -1, _app = -1;
+        internal long PortMs => Interlocked.Read(ref _port);
+        internal long RouteMs => Interlocked.Read(ref _route);
+        internal long AppMs => Interlocked.Read(ref _app);
+        internal void Port() => Interlocked.CompareExchange(ref _port, Environment.TickCount64 - _start, -1);
+        internal void Route() => Interlocked.CompareExchange(ref _route, Environment.TickCount64 - _start, -1);
+        internal void App() => Interlocked.CompareExchange(ref _app, Environment.TickCount64 - _start, -1);
+        private volatile Evidence _result;
+        internal Evidence Result
+        {
+            get => _result;
+            set
+            {
+                if (value is Evidence.Data or Evidence.Reply) Route();
+                _result = value;
+            }
+        }
+    }
+
+    internal volatile Timing Times = new();
+    internal Evidence Result { get => Times.Result; set => Times.Result = value; }
     internal bool? CoreDns;
-    internal bool PortReady;
+    internal int SocksPort;
+    internal bool Tun;
+    internal bool PortReady
+    {
+        get => Times.PortMs >= 0;
+        set { if (value) Times.Port(); }
+    }
     internal bool Restarted;
     internal bool EmptyBlockedPool;
     internal IReadOnlyList<ServiceBalancer.Group> Groups = [];
 
-    internal void Availability(AvailabilityCheckResult result)
+    internal void Availability(AvailabilityCheckResult result, Timing? timing = null)
     {
         if (Phase != Stage.Checking || Groups.Count != 0) return;
-        Result = result.Time <= 0 ? Evidence.NoReply
+        (timing ?? Times).Result = result.Time <= 0 ? Evidence.NoReply
             : string.IsNullOrWhiteSpace(result.GetValidIp()) ? Evidence.Reply : Evidence.Data;
     }
 

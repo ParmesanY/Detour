@@ -25,9 +25,10 @@ public partial class ConnectionPanelView
     private void BtnChecks_Click(object sender, RoutedEventArgs e)
     {
         var owner = Window.GetWindow(this);
-        if (owner?.OwnedWindows.OfType<NetworkChecksWindow>().FirstOrDefault() is { } existing)
-            existing.Activate();
-        else new NetworkChecksWindow { Owner = owner }.Show();
+        var window = owner?.OwnedWindows.OfType<NetworkChecksWindow>().FirstOrDefault() ?? new NetworkChecksWindow { Owner = owner };
+        window.SelectPage(sender == btnSessions);
+        if (window.IsVisible) window.Activate();
+        else window.Show();
     }
 
     private void BtnServices_Click(object sender, RoutedEventArgs e)

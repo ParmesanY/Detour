@@ -4,6 +4,12 @@ public partial class NetworkChecksWindow : Window
 {
     private readonly NetworkChecksViewModel _model = new();
 
+    internal void SelectPage(bool sessions)
+    {
+        pages.SelectedIndex = sessions ? 1 : 0;
+        body.ScrollToHome();
+    }
+
     public NetworkChecksWindow()
     {
         InitializeComponent();

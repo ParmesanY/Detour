@@ -25,6 +25,8 @@ public class CoreManager
     private volatile ServiceBalancer? _activeBalance;
     private readonly ServiceBalancer.History _recent = new();
     internal CheckSession Checks { get; } = new();
+    internal AppSessions Apps { get; }
+    public CoreManager() => Apps = new(SwitchPause.Instance, Checks);
     private volatile bool _connected = true;
     internal bool ChecksConnected => _connected;
     private readonly CoreRouteWatch _routeWatch = new();
@@ -151,6 +153,7 @@ public class CoreManager
 
     private async Task LoadCoreLocked(CoreConfigContext? mainContext, CoreConfigContext? preContext)
     {
+        Apps.Reset(disconnect: !_config.TunModeItem.EnableTun);
         if (mainContext == null)
         {
             Progress = new(_config.IndexId) { Phase = ConnectionProgress.Stage.Failed };
@@ -161,7 +164,7 @@ public class CoreManager
         var node = mainContext.Node;
         var profile = node.ConfigType == EConfigType.Custom ? node.IndexId : _config.IndexId;
         var network = NetworkResumeManager.Instance.NetworkGeneration;
-        var progress = new ConnectionProgress(profile);
+        var progress = new ConnectionProgress(profile) { Tun = mainContext.IsTunEnabled || preContext?.IsTunEnabled == true };
         Progress = progress;
         var loadTimer = Stopwatch.StartNew();
         var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
@@ -256,7 +259,7 @@ public class CoreManager
         _ownServiceServerPorts = [.. mainContext.CustomRuleServers.Keys];
         var launch = loadTimer.ElapsedMilliseconds;
         await CoreStart(mainContext);
-        var mainReady = await WaitForProxyPort(mainContext, preContext);
+        var mainReady = await WaitForProxyPort(mainContext, preContext, progress);
         if (!mainReady && preContext?.IsTunEnabled == true && _processService is null or { HasExited: true })
         {
             progress.Phase = ConnectionProgress.Stage.PortFailed;
@@ -265,7 +268,6 @@ public class CoreManager
         }
         if (preContext?.IsTunEnabled == true && mainReady && port > 0)
         {
-            progress.PortReady = true;
             progress.Phase = ConnectionProgress.Stage.Tun;
         }
         var preLaunch = loadTimer.ElapsedMilliseconds;
@@ -374,6 +376,7 @@ public class CoreManager
         {
             await StopRecoveryAsync();
             Progress = null;
+            Apps.Reset();
             await StopProcessesAsync();
         }
         finally
@@ -386,14 +389,32 @@ public class CoreManager
     {
         if (_connected == connected) return;
         _connected = connected;
+        if (!connected) Apps.Reset(disconnect: true);
         if (!connected && Progress != null) Checks.Record(CheckEvent.Disconnected);
         RefreshCheckPolicy();
     }
 
     internal void OnCheckNetworkChange(CheckEvent? reason)
     {
-        if (reason.HasValue) Checks.Record(reason.Value);
+        if (reason.HasValue)
+        {
+            Checks.Record(reason.Value);
+            Apps.Reset();
+        }
+        if (Progress is { Phase: ConnectionProgress.Stage.Checking } progress)
+        {
+            progress.CoreDns = null;
+            progress.Times = new();
+            if (!reason.HasValue && _connected && progress.SocksPort > 0 && !HasCoreDied)
+                _ = CheckLocalPortAsync(progress.SocksPort, progress.Times);
+        }
         RefreshCheckPolicy();
+    }
+
+    private static async Task CheckLocalPortAsync(int port, ConnectionProgress.Timing timing)
+    {
+        using var limit = new CancellationTokenSource(Global.LocalFetch);
+        if (await WaitForSocksPortAsync(port, limit.Token)) timing.Port();
     }
 
     internal void RefreshCheckPolicy()
@@ -402,8 +423,12 @@ public class CoreManager
         {
             if (_activeBalance is not { } balance) return;
             var paused = !_connected || NetworkResumeManager.Instance.IsRecovering || KillSwitchManager.Instance.IsEngaged;
-            var held = SwitchPause.Instance.Current.Held;
-            foreach (var group in balance.Groups) group.Configure(_config.ServiceChecks, paused, held);
+            var pause = SwitchPause.Instance.Current;
+            foreach (var group in balance.Groups)
+            {
+                group.Timing = Progress?.Times;
+                group.Configure(_config.ServiceChecks, paused, pause.Holds(group.Scope));
+            }
         }
     }
 
@@ -475,6 +500,7 @@ public class CoreManager
                 // Keep the dead process visible to Kill Switch until the replacement owns the ports.
                 _startupComplete = false;
                 previous.Phase = ConnectionProgress.Stage.Recovering;
+                Apps.Reset();
                 Checks.Record(CheckEvent.Restarting);
                 FailoverManager.Instance.NotifyReloaded();
                 ServiceJournal.Instance.CoreReloaded();
@@ -505,7 +531,7 @@ public class CoreManager
             var progress = new ConnectionProgress(previous.Profile)
             {
                 Phase = ConnectionProgress.Stage.Checking, PortReady = true, Restarted = true, CoreDns = previous.CoreDns,
-                EmptyBlockedPool = previous.EmptyBlockedPool, Groups = previous.Groups
+                EmptyBlockedPool = previous.EmptyBlockedPool, Groups = previous.Groups, SocksPort = previous.SocksPort, Tun = previous.Tun
             };
             Progress = progress;
             Checks.Record(CheckEvent.Restarted);
@@ -527,8 +553,9 @@ public class CoreManager
 
     private static async Task CheckRestartAsync(ConnectionProgress progress)
     {
-        try { progress.Availability(await ConnectionHandler.RunAvailabilityCheck()); }
-        catch (Exception) { progress.Result = ConnectionProgress.Evidence.NoReply; }
+        var timing = progress.Times;
+        try { progress.Availability(await ConnectionHandler.RunAvailabilityCheck(), timing); }
+        catch (Exception) { timing.Result = ConnectionProgress.Evidence.NoReply; }
     }
 
     private async Task StopProcessesAsync()
@@ -615,7 +642,7 @@ public class CoreManager
     /// <summary>SOCKS5 greeting offering both no-auth (0x00) and username/password (0x02) so password-locked inbounds accept the probe cleanly.</summary>
     public static ReadOnlyMemory<byte> Socks5ProbeGreeting { get; } = new byte[] { 0x05, 0x02, 0x00, 0x02 };
 
-    private static async Task<bool> WaitForProxyPort(CoreConfigContext mainContext, CoreConfigContext? preContext)
+    private static async Task<bool> WaitForProxyPort(CoreConfigContext mainContext, CoreConfigContext? preContext, ConnectionProgress progress)
     {
         if (preContext is null || !preContext.IsTunEnabled)
         {
@@ -626,12 +653,15 @@ public class CoreManager
         var rootToken = rootCts.Token;
 
         var mainPort = preContext.Node.Port;
+        progress.SocksPort = mainPort;
+        var timing = progress.Times;
         var extraPorts = mainContext.CustomRuleServers.Keys
             .Where(p => p > 0 && p != mainPort)
             .Distinct()
             .ToList();
 
         var mainReady = await WaitForSocksPortAsync(mainPort, rootToken);
+        if (mainReady && mainPort > 0) timing.Port();
         if (extraPorts.Count > 0 && !rootToken.IsCancellationRequested)
         {
             await Task.WhenAll(extraPorts.Select(p => WaitForSocksPortAsync(p, rootToken)));

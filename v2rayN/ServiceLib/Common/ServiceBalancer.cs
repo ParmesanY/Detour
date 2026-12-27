@@ -41,8 +41,12 @@ internal sealed class ServiceBalancer
         internal DateTimeOffset? NextCheck => Interlocked.Read(ref _nextCheck) is > 0 and var ticks
             ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
         internal int ProbeFirst = -1;
+        internal bool AllDown;
         private readonly Deferral?[] _deferred = new Deferral?[targets.Length];
         internal CheckSession? Session;
+        internal volatile ConnectionProgress.Timing? Timing;
+        internal SwitchPause Pause { get; set; } = SwitchPause.Instance;
+        internal string? OnlyNetwork { get; init; }
         internal CheckScope Scope => Targets.Length == Video.Length ? CheckScope.Video
             : Targets.Length == General.Length ? CheckScope.Web : CheckScope.Combined;
         internal int FullScore => (1 << Targets.Length) - 1;
@@ -145,6 +149,8 @@ internal sealed class ServiceBalancer
         private CancellationTokenSource? _round;
         private volatile bool _paused;
         internal volatile bool Held;
+        internal volatile bool CheckOnly;
+        internal long WarmupUntil;
         internal volatile int HoldRevision;
         internal int PassRevision { get; private set; }
         private string? _firstStall;
@@ -160,7 +166,11 @@ internal sealed class ServiceBalancer
         internal bool RequestRetry(bool individual = false)
         {
             lock (_gate)
-                return (individual ? CanCheck : CanRetry) && _retry?.TrySetResult() == true;
+            {
+                if (!(individual ? CanCheck : CanRetry)) return false;
+                CheckOnly = Held;
+                return _retry!.TrySetResult();
+            }
         }
 
         internal bool SignalStall(string connection, DateTime now)
@@ -229,7 +239,8 @@ internal sealed class ServiceBalancer
             }
         }
 
-        private bool NeedsRecheck => !FirstCheck && LastScore != FullScore && PassRevision != HoldRevision;
+        // A short-lived unknown flow can widen and narrow the same guard on every TUN poll.
+        private bool NeedsRecheck => !FirstCheck && PassRevision != HoldRevision && (LastScore != FullScore || !Pause.HasApp);
 
         internal TimeSpan? RecoveryDelay => LastScore == 0 && Episode is { Early: true } outage && DeferredMask == 0
             && !Errors.Any(e => e is CheckFailure.Http or CheckFailure.Content)
@@ -269,10 +280,18 @@ internal sealed class ServiceBalancer
             var retry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Early = false;
             _firstStall = null;
+            CheckOnly = false;
             _retry = retry;
             try
             {
                 var delay = Delay(first, initial);
+                // A verified SOCKS listener lets us measure sooner, but native selection still gets its full grace.
+                WarmupUntil = 0;
+                if (initial.HasValue && delay > TimeSpan.FromSeconds(3) && Timing?.PortMs >= 0)
+                {
+                    WarmupUntil = Environment.TickCount64 + (long)delay.TotalMilliseconds;
+                    delay = TimeSpan.FromSeconds(3);
+                }
                 if (delay != Timeout.InfiniteTimeSpan)
                     Interlocked.Exchange(ref _nextCheck, DateTime.UtcNow.Add(delay).Ticks);
                 await retry.Task.WaitAsync(delay, token).ConfigureAwait(false);
@@ -425,7 +444,13 @@ internal sealed class ServiceBalancer
             Target[] targets = singlePool ? [.. General, .. Video] : (tag == defaultTag ? General : Video).ToArray();
             // Concurrent access records can identify a group only when its targets are unique.
             if (groups.Any(g => g.Targets.Intersect(targets).Any())) return null;
-            groups.Add(new Group(tag, targets, candidates, blocked));
+            // Only a restriction on every rule for a group can exclude a protocol. A host isn't proof.
+            var networks = rules.OfType<JsonObject>().Where(r => r["balancerTag"]?.ToString() == tag)
+                .Select(r => r["network"]?.ToString()).Distinct().ToArray();
+            groups.Add(new Group(tag, targets, candidates, blocked)
+            {
+                OnlyNetwork = networks is ["tcp"] or ["udp"] ? networks[0] : null
+            });
         }
         if (groups.Count is 0 or > 2) return null;
         var channel = new BalanceChannel();
@@ -475,6 +500,7 @@ internal sealed class ServiceBalancer
         finally
         {
             group.ProbeFirst = -1;
+            group.AllDown = false;
             group.Selecting = false;
             group.CompleteCheck(completed);
         }
@@ -486,7 +512,8 @@ internal sealed class ServiceBalancer
         CancellationToken lifetime)
     {
         var all = group.FullScore;
-        bool Held() => group.Held || group.HoldRevision != group.PassRevision;
+        var timing = group.Timing;
+        bool Held() => group.Held || group.CheckOnly || group.HoldRevision != group.PassRevision;
         var recent = group.FirstCheck ? group.Recent.Read(Environment.TickCount64) : null;
         group.FirstCheck = false;
         if (recent == group.Pinned || !group.Candidates.Contains(recent)) recent = null;
@@ -496,12 +523,19 @@ internal sealed class ServiceBalancer
             var score = await measure(group, null, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             group.Measured(score);
+            if (score > 0 && !group.Selecting) timing?.Route();
             group.Recent.Remember(score == all ? group.Pinned ?? group.Observed : null, Environment.TickCount64);
             return score;
         }
         var recovering = group.RecoveryDelay.HasValue;
         var first = await Current().ConfigureAwait(false);
         if (Held() || (first | group.DeferredMask) == all) return;
+        var warmup = group.WarmupUntil - Environment.TickCount64;
+        if (warmup > 0 && !group.Manual)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(warmup), token).ConfigureAwait(false);
+            if (Held()) return;
+        }
         // A total loss was already confirmed on the previous pass. Recheck live before any switch below.
         var repeat = recovering && first == 0 ? 0 : await Current().ConfigureAwait(false);
         // Protect everything seen on either pass. Only one measurement can establish availability.
@@ -510,6 +544,7 @@ internal sealed class ServiceBalancer
 
         if (group.Scope == CheckScope.Combined && first == repeat && BitOperations.PopCount((uint)current) == 4)
             group.ProbeFirst = BitOperations.TrailingZeroCount((uint)(all ^ current));
+        group.AllDown = !group.Manual && current == 0 && group.Targets.Length == 5 && group.DeferredMask == 0;
 
         group.Selecting = true;
         // A one-shot hint races the usual search. A stale hint cannot cost one of its three slots.
@@ -590,6 +625,8 @@ internal sealed class ServiceBalancer
         try
         {
             token.ThrowIfCancellationRequested();
+            if (!await group.Pause.ConfirmAsync(token).ConfigureAwait(false) || Held() || group.Pause.Current.Holds(group.Scope)) return;
+            token.ThrowIfCancellationRequested();
             await Switch(next).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             // A successful routing RPC doesn't guarantee a working path through the group.
@@ -617,6 +654,7 @@ internal sealed class ServiceBalancer
             log("Auto: group check did not confirm an improvement, reverted switch");
             return;
         }
+        if (verified > 0) timing?.Route();
         group.Decision(next == null ? CheckEvent.Native : CheckEvent.Switched);
         log(next == null ? "Auto: no verified replacement, restored native selection"
             : $"Auto: verified service coverage {BitOperations.PopCount((uint)current)} -> {BitOperations.PopCount((uint)verified)}/{group.Targets.Length}");

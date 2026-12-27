@@ -78,6 +78,7 @@ public sealed class StallWatchManager
 
     private CancellationTokenSource? _cts;
     private readonly Detector _detector = new();
+    private readonly SemaphoreSlim _poll = new(1, 1);
     private ConnectionProgress? _owner;
     private int _network;
 
@@ -102,6 +103,40 @@ public sealed class StallWatchManager
         _cts = null;
     }
 
+    private static bool Current(ConnectionProgress? progress, int network)
+    {
+        var core = CoreManager.Instance;
+        return progress == core.Progress && core.ChecksConnected && progress?.Phase == ConnectionProgress.Stage.Checking
+            && progress.Profile == AppManager.Instance.Config.IndexId && !core.HasCoreDied && !KillSwitchManager.Instance.IsEngaged
+            && !NetworkResumeManager.Instance.IsRecovering && network == NetworkResumeManager.Instance.NetworkGeneration;
+    }
+
+    internal async Task<bool> RecheckAsync(CancellationToken token)
+    {
+        var progress = CoreManager.Instance.Progress;
+        var network = NetworkResumeManager.Instance.NetworkGeneration;
+        return progress?.Tun == true && await PollAsync(progress, network, token) != null;
+    }
+
+    private async Task<List<ConnectionItem>?> PollAsync(ConnectionProgress progress, int network, CancellationToken token)
+    {
+        await _poll.WaitAsync(token);
+        try
+        {
+            if (!Current(progress, network)) return null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(Interval);
+            var connections = (await ClashApiManager.Instance.GetConnections(timeout.Token))?.connections;
+            token.ThrowIfCancellationRequested();
+            if (!Current(progress, network)) return null;
+            var apps = CoreManager.Instance.Apps;
+            if (connections == null || !progress.Tun) apps.Reset(disconnect: !progress.Tun);
+            else apps.Observe(connections, progress, new SocketOwners().Resolve, () => Current(progress, network));
+            return Current(progress, network) ? connections : null;
+        }
+        finally { _poll.Release(); }
+    }
+
     private async Task LoopAsync(CancellationToken token)
     {
         while (!token.IsCancellationRequested)
@@ -109,23 +144,25 @@ public sealed class StallWatchManager
             try
             {
                 await Task.Delay(Interval, token);
-                if (!AppManager.Instance.IsRunningCore(ECoreType.sing_box))
-                {
-                    _detector.Reset();
-                    continue;
-                }
                 var core = CoreManager.Instance;
                 var progress = core.Progress;
                 var network = NetworkResumeManager.Instance.NetworkGeneration;
+                if (!AppManager.Instance.IsRunningCore(ECoreType.sing_box) || !Current(progress, network))
+                {
+                    _detector.Reset();
+                    core.Apps.Reset();
+                    continue;
+                }
                 if (_owner != progress || _network != network)
                 {
                     _detector.Reset();
                     _owner = progress;
                     _network = network;
                 }
-                var connections = (await ClashApiManager.Instance.GetConnections())?.connections;
+                var connections = await PollAsync(progress!, network, token);
                 if (connections == null)
                 {
+                    _detector.Reset();
                     continue;
                 }
                 var now = DateTime.Now;
@@ -143,8 +180,12 @@ public sealed class StallWatchManager
                         && core.CanCheck(progress) && AppManager.Instance.Config.TunModeItem.EnableTun)
                         SignalGroup(progress.Groups, s, now);
                 }
-                foreach (var c in _detector.Observe(now, connections.Select(ToSample), Signal))
+                var pause = SwitchPause.Instance.Current;
+                var samples = connections.Where(c => !pause.Held && core.Apps.CanClose(c.id ?? "")).Select(ToSample);
+                foreach (var c in _detector.Observe(now, samples, Signal))
                 {
+                    if (token.IsCancellationRequested || !Current(progress, network) || SwitchPause.Instance.Current != pause
+                        || !core.Apps.CanClose(c.Id)) break;
                     var what = c.Host.IsNullOrEmpty() ? c.Id : c.Host;
                     var waited = IsLongWaitTarget(c.Host, c.Process) ? LongWaitStallAfter : StallAfter;
                     Logging.SaveLog($"{_tag}: no response for {waited.TotalSeconds:0} s, closing connection");
@@ -162,6 +203,8 @@ public sealed class StallWatchManager
             }
             catch (Exception ex)
             {
+                CoreManager.Instance.Apps.Reset();
+                _detector.Reset();
                 Logging.SaveLog(_tag, ex);
             }
         }
@@ -177,6 +220,7 @@ public sealed class StallWatchManager
             chains.Count > 0 && !chains.Any(NotThroughVpn.Contains),
             host, Path.GetFileName(c.metadata?.processPath ?? c.metadata?.process ?? ""))
         {
+            Start = c.start,
             MainHttps = c.metadata is { network: "tcp", destinationPort: "443" }
                 && (string.IsNullOrEmpty(sniff) || sniff.Equals(host, StringComparison.OrdinalIgnoreCase))
                 && chains.Contains(Global.ProxyTag)
@@ -186,6 +230,7 @@ public sealed class StallWatchManager
 
     public record Sample(string Id, long Upload, long Download, bool ThroughVpn, string? Host = null, string? Process = null)
     {
+        internal DateTime Start { get; init; }
         internal bool MainHttps { get; init; }
     }
 
@@ -215,6 +260,7 @@ public sealed class StallWatchManager
     {
         private sealed class Track
         {
+            public DateTime Start;
             public long Up, Down, UpAtDownChange;
             public DateTime DownChangedAt, UpChangedAt;
             public DateTime? FirstUploadSinceDown;
@@ -242,9 +288,9 @@ public sealed class StallWatchManager
                     continue;
                 }
                 seen.Add(s.Id);
-                if (!_tracks.TryGetValue(s.Id, out var t))
+                if (!_tracks.TryGetValue(s.Id, out var t) || s.Start != t.Start || s.Upload < t.Up || s.Download < t.Down)
                 {
-                    _tracks[s.Id] = new Track { Up = s.Upload, Down = s.Download, UpAtDownChange = s.Upload, DownChangedAt = now, UpChangedAt = now };
+                    _tracks[s.Id] = new Track { Start = s.Start, Up = s.Upload, Down = s.Download, UpAtDownChange = s.Upload, DownChangedAt = now, UpChangedAt = now };
                     continue;
                 }
                 if (s.Download != t.Down)

@@ -593,6 +593,13 @@
                         Click="BtnChecks_Click"
                         Content="{x:Static resx:AppText.ChecksTitle}" />
                     <ui:Button
+                        x:Name="btnSessions"
+                        Margin="0,0,8,0"
+                        Padding="10,4"
+                        Appearance="Secondary"
+                        Click="BtnChecks_Click"
+                        Content="{Binding SessionsCaption}" />
+                    <ui:Button
                         Margin="0,0,8,0"
                         Padding="10,4"
                         Appearance="Secondary"

@@ -58,7 +58,7 @@ public sealed class FailoverManager
     private bool ProbeStillValid(Config config, ProbeContext context) => context == Capture(config)
         && config.AutoFailover && config.EmergencyItem?.Active != true;
 
-    public bool IsCurrent(Config config, ProbeContext context) => !context.Pause.Held && ProbeStillValid(config, context);
+    public bool IsCurrent(Config config, ProbeContext context) => !context.Pause.ProfileHeld && ProbeStillValid(config, context);
 
     /// <summary>Raised (any thread) with the server to switch to; the UI applies it like a manual pick.</summary>
     public event Action<string, string, ProbeContext>? SwitchRequested;
@@ -128,6 +128,7 @@ public sealed class FailoverManager
         }
 
         var progress = CoreManager.Instance.Progress;
+        var timing = progress?.Times;
         var alive = await ProbeProxyAsync(token);
         var evidence = alive ? ConnectionProgress.Evidence.Reply : ConnectionProgress.Evidence.NoReply;
         if (!ProbeStillValid(config, context)) return;
@@ -169,8 +170,8 @@ public sealed class FailoverManager
         }
         if (progress is { Phase: ConnectionProgress.Stage.Checking, Groups.Count: 0 }
             && progress.Profile == context.ServerId
-            && !(evidence == ConnectionProgress.Evidence.Reply && progress.Result == ConnectionProgress.Evidence.Data))
-            progress.Result = evidence;
+            && timing != null && !(evidence == ConnectionProgress.Evidence.Reply && timing.Result == ConnectionProgress.Evidence.Data))
+            timing.Result = evidence;
         if (alive)
         {
             _failures = 0;
@@ -186,7 +187,7 @@ public sealed class FailoverManager
             return;
         }
 
-        if (context.Pause.Held)
+        if (context.Pause.ProfileHeld)
         {
             if (!_heldNotified)
             {

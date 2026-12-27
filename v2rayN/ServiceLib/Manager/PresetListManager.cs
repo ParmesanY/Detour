@@ -134,7 +134,8 @@ public sealed class PresetListManager
         {
             // Let the core come up first: the download prefers the proxy.
             await Task.Delay(TimeSpan.FromSeconds(20));
-            if (await UpdateAsync() is null)
+            // Refreshed lists can wait for the next normal reload while an app is protected.
+            if (await UpdateAsync() is null && !SwitchPause.Instance.Current.ProfileHeld)
             {
                 AppEvents.CoreReloadRequested.Publish();
             }

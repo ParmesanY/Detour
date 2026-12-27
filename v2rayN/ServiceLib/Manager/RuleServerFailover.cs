@@ -47,6 +47,9 @@ public sealed class RuleServerFailover
     public IReadOnlyList<Status> Snapshot()
         => _lists.Select(l => new Status(l.ListText, l.Names[l.Current], l.LastDown)).ToList();
 
+    internal bool IsMember(string tag, IReadOnlyList<string> chain)
+        => _lists.Any(list => list.Members.Contains(tag) && chain.Contains(list.Selector));
+
     public void Start(IReadOnlyDictionary<string, List<string>> selectors, IReadOnlyDictionary<string, List<string>>? names = null)
     {
         Stop();
@@ -128,7 +131,7 @@ public sealed class RuleServerFailover
             list.Revision = (state.Revision, network);
             list.Failures = 0;
         }
-        if (state.Held || list.Network.IsRecovering) return null;
+        if (state.HoldsSelector(list.Selector) || list.Network.IsRecovering) return null;
         var healthy = await probe(list.Members[list.Current]);
         ct.ThrowIfCancellationRequested();
         if (healthy || Stale())
@@ -151,7 +154,8 @@ public sealed class RuleServerFailover
             }
             // A probe may outlive its core. Never send that result to the replacement selector.
             ct.ThrowIfCancellationRequested();
-            if (Stale()) return null;
+            if (Stale() || !await list.Pause.ConfirmAsync(ct) || Stale()) return null;
+            ct.ThrowIfCancellationRequested();
             if (!await select(list.Selector, list.Members[i], ct))
             {
                 return null;

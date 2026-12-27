@@ -101,7 +101,8 @@ public sealed class SiteAutoFixManager
     private void ObserveConnections(DateTime now, IReadOnlyList<ConnectionItem> connections)
     {
         var config = AppManager.Instance.Config;
-        if (config.AutoFixSites == false || now < _ignoreUntil)
+        var pause = SwitchPause.Instance.Current;
+        if (config.AutoFixSites == false || now < _ignoreUntil || pause.ProfileHeld)
         {
             _detector.Reset();
             return;
@@ -121,7 +122,7 @@ public sealed class SiteAutoFixManager
             {
                 try
                 {
-                    await FixAsync(config, host, failures);
+                    await FixAsync(config, host, failures, pause);
                 }
                 catch (Exception ex)
                 {
@@ -135,8 +136,9 @@ public sealed class SiteAutoFixManager
         }
     }
 
-    private async Task FixAsync(Config config, string host, IReadOnlyList<MetadataItem> failures)
+    private async Task FixAsync(Config config, string host, IReadOnlyList<MetadataItem> failures, SwitchPause.State pause)
     {
+        if (pause != SwitchPause.Instance.Current) return;
         List<ConnectionRule>? originalRules;
         lock (ConnectionRulesManager.RulesLock)
         {
@@ -184,7 +186,7 @@ public sealed class SiteAutoFixManager
             NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixSuggest, host, AppText.ModeName(current), AppText.ModeName(mode)));
             return;
         }
-        if (!ReferenceEquals(config, AppManager.Instance.Config)
+        if (pause != SwitchPause.Instance.Current || !ReferenceEquals(config, AppManager.Instance.Config)
             || !SiteAutoFixPolicy.TryAppend(config, originalRules, host, failures, mode))
         {
             return;
@@ -193,7 +195,7 @@ public sealed class SiteAutoFixManager
         Logging.SaveLog($"{_tag}: rule added: {host} {mode}");
         NoticeManager.Instance.Enqueue(string.Format(AppText.AutoFixApplied, host, AppText.ModeName(mode)));
         RulesChanged?.Invoke();
-        AppEvents.CoreReloadRequested.Publish();
+        if (pause == SwitchPause.Instance.Current) AppEvents.CoreReloadRequested.Publish();
     }
 
     private static Detector.Sample ToSample(ConnectionItem c)

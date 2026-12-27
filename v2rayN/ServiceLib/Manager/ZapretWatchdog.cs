@@ -48,6 +48,8 @@ public class ZapretWatchdog
     private readonly ServiceJournal? _journal;
     private readonly Dictionary<string, int> _failures = [];
     private readonly Dictionary<string, int> _successes = [];
+    internal SwitchPause Pause { get; init; } = SwitchPause.Instance;
+    private long _pauseRevision;
     private int _started;
     private DateTime _startedAt;
 
@@ -113,7 +115,7 @@ public class ZapretWatchdog
                                 NoticeManager.Instance.Enqueue(message);
                                 Logging.SaveLog($"{_tag} ({(live ? "selector" : "reload")}): {message}");
                             }
-                            if (messages.Any(m => !m.Live) && session == Selectors && Ready())
+                            if (messages.Any(m => !m.Live) && session == Selectors && Ready() && !Pause.Current.ProfileHeld)
                             {
                                 AppEvents.CoreReloadRequested.Publish();
                             }
@@ -124,7 +126,7 @@ public class ZapretWatchdog
                         {
                             rulesSnapshot = config.ConnectionRules?.ToList() ?? [];
                         }
-                        if (session == Selectors && Ready() && config.ZapretItem.AutoHeal
+                        if (session == Selectors && Ready() && !Pause.Current.ProfileHeld && config.ZapretItem.AutoHeal
                             && ZapretHealer.ShouldHeal(rulesSnapshot, _now(), _startedAt, ZapretHealer.LastHeal))
                         {
                             var healed = await ZapretHealer.HealAsync(config);
@@ -154,7 +156,14 @@ public class ZapretWatchdog
         var messages = new List<(string, bool)>();
         var session = Selectors;
         var profile = activeConfig?.IndexId;
-        bool CurrentSession() => session == Selectors && activeConfig?.IndexId == profile
+        var pause = Pause.Current;
+        if (_pauseRevision != pause.Revision)
+        {
+            _pauseRevision = pause.Revision;
+            _successes.Clear();
+            _failures.Clear();
+        }
+        bool CurrentSession() => session == Selectors && activeConfig?.IndexId == profile && Pause.Current == pause
             && (activeConfig == null || CanWatch(activeConfig, ZapretManager.Instance.IsSelecting));
         List<ConnectionRule> snapshot;
         lock (ConnectionRulesManager.RulesLock)
@@ -165,6 +174,7 @@ public class ZapretWatchdog
         foreach (var rule in snapshot)
         {
             if (!CurrentSession()) break;
+            if (pause.HoldsSelector(session?.GetValueOrDefault(rule.Id).Tag)) continue;
             var urls = ProbeUrls(rule);
             if (urls.Count == 0)
             {
@@ -199,7 +209,13 @@ public class ZapretWatchdog
                 timeout.CancelAfter(TimeSpan.FromSeconds(3));
                 try
                 {
+                    if (!await Pause.ConfirmAsync(timeout.Token) || !Current()) continue;
                     live = await _select(selector.Tag, onVpn ? Global.DirectTag : selector.Vpn, timeout.Token);
+                    if (live && session == Selectors && Pause.Current != pause)
+                    {
+                        await _select(selector.Tag, onVpn ? selector.Vpn : Global.DirectTag, cancellationToken);
+                        continue;
+                    }
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
                 if (!live)

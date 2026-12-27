@@ -7,12 +7,15 @@ public partial class ConnectionPanelView : UserControl
         InitializeComponent();
         // The kill switch is built on the Windows firewall.
         tglKillSwitch.IsVisible = Utils.IsWindows();
-        btnChecks.Click += (_, _) =>
+        btnChecks.Click += (_, _) => ShowChecks(false);
+        btnSessions.Click += (_, _) => ShowChecks(true);
+        void ShowChecks(bool sessions)
         {
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            if (owner.OwnedWindows.OfType<NetworkChecksWindow>().FirstOrDefault() is { } existing)
-                existing.Activate();
-            else new NetworkChecksWindow().Show(owner);
-        };
+            var window = owner.OwnedWindows.OfType<NetworkChecksWindow>().FirstOrDefault() ?? new NetworkChecksWindow();
+            window.SelectPage(sessions);
+            if (window.IsVisible) window.Activate();
+            else window.Show(owner);
+        }
     }
 }

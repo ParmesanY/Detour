@@ -239,17 +239,18 @@ public sealed class ClashApiManager
         return new JsonObject();
     }
 
-    public async Task<ClashConnections?> GetConnections()
+    public async Task<ClashConnections?> GetConnections(CancellationToken token = default)
     {
         try
         {
             var url = $"{ApiUrl}/connections";
             using var httpClient = NewClient();
-            var result = await httpClient.GetStringAsync(url);
+            var result = await httpClient.GetStringAsync(url, token);
             var clashConnections = JsonUtils.Deserialize<ClashConnections>(result);
 
             return clashConnections;
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
