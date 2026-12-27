@@ -4,7 +4,18 @@ public class Config
 {
     #region property
 
-    public string IndexId { get; set; }
+    // A round trip A → B → A is still a new user decision for queued reconnects.
+    private long _recoveryRevision;
+    internal long RecoveryRevision => Interlocked.Read(ref _recoveryRevision);
+    public string IndexId
+    {
+        get;
+        set
+        {
+            if (value != field) Interlocked.Increment(ref _recoveryRevision);
+            field = value;
+        }
+    }
     public string SubIndexId { get; set; }
 
     #endregion property
@@ -41,6 +52,16 @@ public class Config
     public BrowserBridgeItem BrowserBridge { get; set; }
     public BlockMapItem BlockMapItem { get; set; }
     public List<ConnectionRule> ConnectionRules { get; set; }
+
+    internal Config RuleDraft()
+    {
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            var draft = (Config)MemberwiseClone();
+            draft.ConnectionRules = JsonUtils.DeepCopy(ConnectionRules ?? []) ?? throw new InvalidDataException();
+            return draft;
+        }
+    }
     public List<ConnectionRuleProfile> ConnectionRuleProfiles { get; set; }
 
     /// <summary>Block internet if the VPN core dies while connected.</summary>
@@ -53,11 +74,24 @@ public class Config
     public ServiceCheckMode ServiceChecks
     {
         get;
-        set => field = Enum.IsDefined(value) ? value : ServiceCheckMode.Standard;
+        set
+        {
+            var mode = Enum.IsDefined(value) ? value : ServiceCheckMode.Standard;
+            if (field != mode) Interlocked.Increment(ref _recoveryRevision);
+            field = mode;
+        }
     }
 
     /// <summary>Reconnect after sleep/network changes and recover Xray once under a live Windows TUN (null = on).</summary>
-    public bool? ResumeReconnect { get; set; }
+    public bool? ResumeReconnect
+    {
+        get;
+        set
+        {
+            if (field != value) Interlocked.Increment(ref _recoveryRevision);
+            field = value;
+        }
+    }
 
     /// <summary>A site that keeps failing on its path gets checked on the others and a rule (null = on).</summary>
     public bool? AutoFixSites { get; set; }

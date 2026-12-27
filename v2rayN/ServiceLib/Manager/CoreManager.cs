@@ -133,7 +133,7 @@ public class CoreManager
     public Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
         => TryLoadCore(mainContext, preContext, null);
 
-    internal async Task<bool> TryLoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, Func<bool>? canApply)
+    internal async Task<bool> TryLoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, Func<bool>? canApply, bool networkRecovery = false)
     {
         await _coreGate.WaitAsync();
         try
@@ -141,8 +141,10 @@ public class CoreManager
             if (canApply?.Invoke() == false) return false;
             // A full reload can replace config.json before it stops the previous processes.
             await StopRecoveryAsync();
+            if (canApply?.Invoke() == false) return false;
+            if (!networkRecovery) NetworkResumeManager.Instance.CancelPending();
             await StopBalanceAsync();
-            await LoadCoreLocked(mainContext, preContext);
+            await LoadCoreLocked(mainContext, preContext, networkRecovery);
             return true;
         }
         catch
@@ -156,7 +158,7 @@ public class CoreManager
         }
     }
 
-    private async Task LoadCoreLocked(CoreConfigContext? mainContext, CoreConfigContext? preContext)
+    private async Task LoadCoreLocked(CoreConfigContext? mainContext, CoreConfigContext? preContext, bool networkRecovery)
     {
         Apps.Reset(disconnect: !_config.TunModeItem.EnableTun);
         if (mainContext == null)
@@ -173,12 +175,13 @@ public class CoreManager
         Progress = progress;
         var loadTimer = Stopwatch.StartNew();
         var fileName = Utils.GetBinConfigPath(Global.CoreConfigFileName);
-        if (NeedsDnsBeforeStart(mainContext, preContext))
+        var probeDns = !networkRecovery || NetworkResumeManager.MayProbe(_config);
+        if (probeDns && NeedsDnsBeforeStart(mainContext, preContext))
         {
             progress.Phase = ConnectionProgress.Stage.Dns;
             progress.CoreDns = await ProbeDnsAsync(background: false);
         }
-        else
+        else if (probeDns)
         {
             _ = ProbeDnsAsync(background: true);
         }
@@ -394,6 +397,7 @@ public class CoreManager
     {
         if (_connected == connected) return;
         _connected = connected;
+        NetworkResumeManager.Instance.CancelPending();
         if (!connected) Apps.Reset(disconnect: true);
         if (!connected && Progress != null) Checks.Record(CheckEvent.Disconnected);
         RefreshCheckPolicy();

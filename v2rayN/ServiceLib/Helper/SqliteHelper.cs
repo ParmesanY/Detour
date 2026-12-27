@@ -89,9 +89,20 @@ public sealed class SQLiteHelper
         return await _dbAsync.DeleteAllAsync<T>();
     }
 
-    public async Task<int> ExecuteAsync(string sql)
+    internal Task RunInTransactionAsync(Action<SQLiteConnection> action) => _dbAsync.RunInTransactionAsync(action);
+
+    internal void RecoverSubscriptionSelection(Config config)
     {
-        return await _dbAsync.ExecuteAsync(sql);
+        if (string.IsNullOrEmpty(config.IndexId) || _db.Find<ProfileItem>(config.IndexId) != null ||
+            _db.GetTableInfo("SubscriptionSelection").Count == 0) return;
+        var choice = _db.ExecuteScalar<string>("SELECT Chosen FROM SubscriptionSelection WHERE Previous = ?", config.IndexId);
+        if (choice.IsNotEmpty() && _db.Find<ProfileItem>(choice) != null)
+            config.IndexId = choice;
+    }
+
+    public async Task<int> ExecuteAsync(string sql, params object[] args)
+    {
+        return await _dbAsync.ExecuteAsync(sql, args);
     }
 
     public async Task<List<T>> QueryAsync<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] T>(string sql) where T : new()

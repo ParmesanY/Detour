@@ -73,6 +73,8 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
         }
         Status = !_core.ChecksConnected ? AppText.ChecksOffline : current == null ? AppText.ChecksPaused
             : current.EmptyBlockedPool ? AppText.StepEmpty : Groups.Count == 0 ? AppText.ChecksNone : "";
+        if (_core.ChecksConnected && !KillSwitchManager.Instance.IsEngaged && NetworkResumeManager.Instance.Detail is { Length: > 0 } detail)
+            Status = detail;
         var hint = AppText.CheckModeHint(_config.ServiceChecks);
         var pause = SwitchPause.Instance.Current;
         var apps = _core.Apps.Read();

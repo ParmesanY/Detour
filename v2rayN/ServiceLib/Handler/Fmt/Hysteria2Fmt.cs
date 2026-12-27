@@ -56,11 +56,11 @@ public class Hysteria2Fmt : BaseFmt
         return ToUri(EConfigType.Hysteria2, item.Address, item.Port, item.Password, dicQuery, remark);
     }
 
-    public static ProfileItem? ResolveFull2(string strData, string? subRemarks)
+    public static ProfileItem? ResolveFull2(string strData, string? subRemarks, Dictionary<string, string>? files = null)
     {
         if (Contains(strData, "server", "auth", "up", "down", "listen"))
         {
-            var fileName = WriteAllText(strData);
+            var fileName = WriteAllText(strData, files: files);
 
             var profileItem = new ProfileItem
             {

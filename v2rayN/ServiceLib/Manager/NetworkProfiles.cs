@@ -197,21 +197,21 @@ public static class NetworkProfiles
             all[net.Key] = From(item, net.Name);
             Save(all);
         }
-        Logging.SaveLog($"{_tag}: \"{net.Name}\" -> {ZapretManager.DisplayStrategy(item)}");
+        Logging.SaveLog($"{_tag}: current strategy saved");
     }
 
     /// <summary>
     /// After a network change: a known network gets its strategy back (winws restarted, lists synced, the cores
-    /// reloaded when the record split changes); an unknown one keeps the current strategy and gets a hint once.
+    /// reloaded by the caller); an unknown one keeps the current strategy and gets a hint once.
     /// </summary>
-    public static async Task ApplyForCurrentAsync(Config config)
+    public static async Task ApplyForCurrentAsync(Config config, Func<bool> canApply)
     {
         var item = config.ZapretItem;
         if (!item.Enabled || !ZapretManager.Instance.IsInstalled || ZapretManager.UsesTpws || ZapretManager.Instance.IsSelecting)
         {
             return;
         }
-        if (Current() is not { } net)
+        if (Current() is not { } net || !canApply())
         {
             return;
         }
@@ -232,19 +232,18 @@ public static class NetworkProfiles
         {
             return;
         }
-        var recordsChanged = saved.SiteRecords != item.SiteRecords;
+        if (!canApply()) return;
         (item.Strategy, item.Desync, item.DesyncNote, item.SiteRecords) = (saved.Strategy, saved.Desync, saved.DesyncNote, saved.SiteRecords);
         await ConfigHandler.SaveConfig(config);
+        if (!canApply()) return;
         if (ZapretManager.Instance.IsRunning)
         {
             await ZapretManager.Instance.StartAsync();
         }
+        if (!canApply()) return;
         await ConnectionRulesManager.Instance.SyncZapretAsync(config);
-        if (recordsChanged)
-        {
-            AppEvents.CoreReloadRequested.Publish();
-        }
-        Logging.SaveLog($"{_tag}: \"{net.Name}\": back to {ZapretManager.DisplayStrategy(item)}");
+        // The guarded network recovery performs the single core reload, including TLS record changes.
+        Logging.SaveLog($"{_tag}: network strategy restored");
         NoticeManager.Instance.Enqueue(string.Format(AppText.NetworkProfileApplied, net.Name, ZapretManager.DisplayStrategy(item)));
     }
 

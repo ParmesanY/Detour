@@ -63,7 +63,7 @@ public static class SiteAutoFixPolicy
         };
     }
 
-    private static bool? MatchesProcess(MetadataItem meta, string target)
+    internal static bool? MatchesProcess(MetadataItem meta, string target)
     {
         if (string.IsNullOrWhiteSpace(meta.processPath)
             && (string.IsNullOrWhiteSpace(meta.process) || target.Contains('/') || target.Contains('\\')))
@@ -73,7 +73,7 @@ public static class SiteAutoFixPolicy
         return ConnectionLearningManager.IsSameProcess(meta, target);
     }
 
-    private static bool? MatchesIp(IPAddress? address, string target)
+    internal static bool? MatchesIp(IPAddress? address, string target)
     {
         if (address is null)
         {

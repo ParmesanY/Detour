@@ -38,6 +38,8 @@
             </Border>
 
             <StackPanel DockPanel.Dock="Bottom">
+                <TextBlock Classes="body" FontWeight="SemiBold" Text="{Binding EditorWarning}"
+                           IsVisible="{Binding EditorWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock
                     Margin="0,8,0,0"
                     Classes="body"
@@ -56,8 +58,9 @@
                         Command="{Binding SaveCmd}"
                         Content="{x:Static resx:AppText.RulesSave}"
                         Theme="{DynamicResource SolidButton}" />
-                    <Button Command="{Binding RevertCmd}" Content="{x:Static resx:AppText.RulesRevert}" IsEnabled="{Binding IsDirty}" />
+                    <Button Command="{Binding RevertCmd}" Content="{x:Static resx:AppText.RulesRevert}" />
                 </StackPanel>
+                <Button Margin="0,8,0,0" Command="{Binding UndoCmd}" Content="{x:Static resx:AppText.RulesUndo}" IsVisible="{Binding CanUndo}" />
             </StackPanel>
 
             <TextBox
@@ -67,6 +70,7 @@
                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
                 Text="{Binding RulesText}"
                 TextWrapping="NoWrap"
+                VerticalAlignment="Stretch"
                 VerticalContentAlignment="Top" />
         </DockPanel>
 
@@ -76,10 +80,29 @@
             Padding="0,0,12,0"
             HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
+                <TextBlock Classes="head" Text="{x:Static resx:AppText.PreviewTitle}" />
+                <TextBlock Classes="hint" Text="{x:Static resx:AppText.PreviewHint}" />
+                <TextBox Text="{Binding PreviewAddress}" PlaceholderText="{x:Static resx:AppText.PreviewAddress}"
+                         AutomationProperties.Name="{x:Static resx:AppText.PreviewAddress}">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Command="{Binding PreviewCmd}" Gesture="Enter" />
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <TextBox Margin="0,6,0,0" Text="{Binding PreviewApp}" PlaceholderText="{x:Static resx:AppText.PreviewApp}"
+                         AutomationProperties.Name="{x:Static resx:AppText.PreviewApp}">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Command="{Binding PreviewCmd}" Gesture="Enter" />
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <DockPanel Margin="0,8,0,0">
+                    <Button DockPanel.Dock="Right" Command="{Binding PreviewCmd}" Content="{x:Static resx:AppText.PreviewRun}" />
+                    <CheckBox VerticalAlignment="Center" IsChecked="{Binding PreviewUdp}" Content="UDP" />
+                </DockPanel>
+                <TextBlock Margin="0,8,0,12" Text="{Binding PreviewText}" TextWrapping="Wrap" />
                 <TextBlock Classes="head" Text="{x:Static resx:AppText.SiteTitle}" />
                 <TextBlock Classes="hint" Text="{x:Static resx:AppText.SiteHint}" />
                 <Grid ColumnDefinitions="*,Auto">
-                    <TextBox Text="{Binding SiteInput}" Watermark="rutracker.org">
+                    <TextBox Text="{Binding SiteInput}" PlaceholderText="rutracker.org">
                         <TextBox.KeyBindings>
                             <KeyBinding Command="{Binding SiteCheckCmd}" Gesture="Enter" />
                         </TextBox.KeyBindings>

@@ -64,26 +64,13 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         AddPresetCmd = ReactiveCommand.Create<string>(AddPreset);
         LearnCmd = ReactiveCommand.CreateFromTask(LearnAsync, this.WhenAnyValue(x => x.IsLearning).Select(l => !l));
 
-        this.WhenAnyValue(x => x.RulesText).Subscribe(t => IsDirty = t != _savedText);
+        InitPreview();
 
         var hasSelected = this.WhenAnyValue(x => x.SelectedProfile).Select(p => p.IsNotEmpty());
         SaveProfileCmd = ReactiveCommand.CreateFromTask(SaveProfileAsync,
             this.WhenAnyValue(x => x.NewProfileName).Select(n => n.Trim().Length > 0));
         LoadProfileCmd = ReactiveCommand.CreateFromTask(LoadProfileAsync, hasSelected);
         DeleteProfileCmd = ReactiveCommand.CreateFromTask(DeleteProfileAsync, hasSelected);
-
-        OverrideMode = _config.ConnectionRulesOverride?.ToString() ?? string.Empty;
-        this.WhenAnyValue(x => x.OverrideMode).Skip(1).SubscribeAsync(async m =>
-        {
-            EConnectionMode? mode = Enum.TryParse<EConnectionMode>(m, out var parsed) ? parsed : null;
-            if (mode == _config.ConnectionRulesOverride)
-            {
-                return;
-            }
-            _config.ConnectionRulesOverride = mode;
-            await ConfigHandler.SaveConfig(_config);
-            AppEvents.CoreReloadRequested.Publish();
-        });
 
         InitCheck();
         RefreshProfiles();
@@ -117,7 +104,7 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         if (IsDirty)
         {
             await SaveAsync();
-            if (HasErrors)
+            if (HasErrors || IsDirty)
             {
                 return;
             }
@@ -134,12 +121,11 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
     private async Task LoadProfileAsync()
     {
         var name = SelectedProfile!;
-        if (!ConnectionRulesManager.LoadProfile(_config, name))
-        {
-            return;
-        }
-        await ConfigHandler.SaveConfig(_config);
-        Load();
+        var editor = (RulesText, OverrideMode);
+        var before = _config.RuleDraft();
+        var draft = before.RuleDraft();
+        if (!ConnectionRulesManager.LoadProfile(draft, name) || !await CommitAsync(before, draft)) return;
+        RefreshAfterWrite(editor);
         StatusText = string.Format(AppText.RulesProfileLoaded, name);
         AppEvents.CoreReloadRequested.Publish();
     }
@@ -152,12 +138,24 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         SelectedProfile = null;
     }
 
-    private void Load()
+    private void Load() => RefreshAfterWrite((RulesText, OverrideMode));
+
+    private void RefreshAfterWrite((string Text, string Mode) previous)
     {
-        _savedText = ConnectionRulesManager.ToText(_config);
-        RulesText = _savedText;
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            _savedText = ConnectionRulesManager.ToText(_config);
+            _savedMode = _config.ConnectionRulesOverride?.ToString() ?? "";
+        }
+        // Keep typing that arrived while save, restore or profile loading was in progress.
+        if (previous == (RulesText, OverrideMode))
+        {
+            RulesText = _savedText;
+            OverrideMode = _savedMode;
+        }
         HasErrors = false;
-        StatusText = string.Empty;
+        StatusText = PreviewText = string.Empty;
+        UpdateDirty();
         RefreshFallback();
     }
 
@@ -179,18 +177,22 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
 
     private async Task SaveAsync()
     {
-        var errors = ConnectionRulesManager.ReplaceFromText(_config, RulesText);
+        var before = _config.RuleDraft();
+        if (ConnectionRulesManager.ToText(before) != _savedText || (before.ConnectionRulesOverride?.ToString() ?? "") != _savedMode)
+        {
+            FailSave();
+            return;
+        }
+        var draft = Draft(before, out var errors);
         if (errors.Count > 0)
         {
             HasErrors = true;
             StatusText = AppText.RulesErrors + Environment.NewLine + string.Join(Environment.NewLine, errors);
             return;
         }
-
-        await ConfigHandler.SaveConfig(_config);
-        _savedText = ConnectionRulesManager.ToText(_config);
-        RulesText = _savedText;
-        HasErrors = false;
+        var editor = (RulesText, OverrideMode);
+        if (!await CommitAsync(before, draft)) return;
+        RefreshAfterWrite(editor);
 
         var warnings = ConnectionRuleCompiler.Compile(_config.ConnectionRules).Warnings;
         StatusText = warnings.Count == 0

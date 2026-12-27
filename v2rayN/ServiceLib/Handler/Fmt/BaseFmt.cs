@@ -300,8 +300,15 @@ public class BaseFmt
         return s.All(item => str.Contains(item, StringComparison.OrdinalIgnoreCase));
     }
 
-    protected static string WriteAllText(string strData, string ext = "json")
+    protected static string WriteAllText(string strData, string ext = "json", Dictionary<string, string>? files = null)
     {
+        // A subscription preview must never materialize credentials on disk.
+        if (files != null)
+        {
+            var name = $"{Guid.NewGuid():D}.{ext}";
+            files.Add(name, strData);
+            return name;
+        }
         var fileName = Utils.GetTempPath($"{Utils.GetGuid(false)}.{ext}");
         File.WriteAllText(fileName, strData);
         return fileName;

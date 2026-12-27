@@ -1,5 +1,7 @@
 namespace ServiceLib.Handler;
 
+internal readonly record struct SubscriptionDecision(bool Apply = false, bool Retry = false, string? Replacement = null);
+
 public class SubscriptionHandler(
     Config config,
     bool blProxy,
@@ -8,68 +10,121 @@ public class SubscriptionHandler(
     private readonly Config _config = config;
     private readonly bool _blProxy = blProxy;
     internal Func<bool>? CanApply { get; init; }
+    internal string? PendingReloadProfile { get; init; }
+
+    internal Func<SubscriptionUpdate, Task<SubscriptionDecision>>? Review { get; init; }
 
     public async Task UpdateProcess(string subId)
     {
-        await updateFunc?.Invoke(false, ResUI.MsgUpdateSubscriptionStart);
-        var subItem = await AppManager.Instance.SubItems();
-
-        if (subItem is not { Count: > 0 })
+        await updateFunc(false, ResUI.MsgUpdateSubscriptionStart);
+        var subscriptions = await AppManager.Instance.SubItems();
+        if (subscriptions is not { Count: > 0 })
         {
-            await updateFunc?.Invoke(false, ResUI.MsgNoValidSubscription);
+            await updateFunc(false, ResUI.MsgNoValidSubscription);
             return;
         }
 
-        var successCount = 0;
-        foreach (var item in subItem)
+        var changed = false;
+        foreach (var item in subscriptions.Where(s => IsValidSubscription(s, subId)))
         {
+            if (CanApply?.Invoke() == false) return;
             try
             {
-                if (!IsValidSubscription(item, subId))
-                {
-                    continue;
-                }
-
-                var hashCode = $"{item.Remarks}->";
                 if (!item.Enabled)
                 {
-                    await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgSkipSubscriptionUpdate}");
+                    await updateFunc(false, ResUI.MsgSkipSubscriptionUpdate);
                     continue;
                 }
-
-                using var processor = new SubscriptionHandlerProcessor(this, item);
-                await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartGettingSubscriptions}");
-
-                // Get all subscription content (main subscription + additional subscriptions)
-                var result = await processor.DownloadAllSubscriptions();
-                if (CanApply?.Invoke() == false) return;
-                if (processor.UserInfo is { } info)
-                {
-                    item.InfoUsed = info.Used;
-                    item.InfoTotal = info.Total;
-                    item.InfoExpire = info.Expire;
-                    await SQLiteHelper.Instance.UpdateAsync(item);
-                }
-
-                // Process download result
-                if (await ProcessDownloadResult(item.Id, result, hashCode))
-                {
-                    successCount++;
-                }
-
-                await updateFunc?.Invoke(false, "-------------------------------------------------------");
+                changed |= await RefreshAsync(item.Id);
             }
             catch (Exception ex)
             {
-                var hashCode = $"{item.Remarks}->";
                 // Provider and parser exceptions may contain credentials, URLs or response fragments.
                 Logging.SaveLog($"UpdateSubscription: {ex.GetType().Name}");
-                await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgFailedImportSubscription}");
-                await updateFunc?.Invoke(false, "-------------------------------------------------------");
+                await updateFunc(false, ResUI.MsgFailedImportSubscription);
             }
         }
+        await updateFunc(changed, ResUI.MsgUpdateSubscriptionEnd);
+    }
 
-        await updateFunc?.Invoke(successCount > 0, $"{ResUI.MsgUpdateSubscriptionEnd}");
+    private async Task<bool> RefreshAsync(string id)
+    {
+        while (true)
+        {
+            if (CanApply?.Invoke() == false) return false;
+            if (Review != null && SwitchPause.Instance.Current.ProfileHeld)
+            {
+                await updateFunc(false, AppText.SubDeferred);
+                await SwitchPause.Instance.WaitForReleaseAsync();
+            }
+            var guard = CanApply ?? SwitchPause.Instance.CaptureProfileGuard();
+            var item = await AppManager.Instance.GetSubItem(id);
+            if (item == null || !item.Enabled || !IsValidSubscription(item, id) || !guard()) return false;
+            var update = await SubscriptionUpdate.CaptureAsync(_config, item, guard);
+            using var processor = new SubscriptionHandlerProcessor(this, item);
+            await updateFunc(false, ResUI.MsgStartGettingSubscriptions);
+            var result = await processor.DownloadAllSubscriptions();
+            if (!guard())
+            {
+                if (Review != null) continue;
+                return false;
+            }
+
+            var outcome = await ProcessAsync(update, result, guard);
+            if (outcome == Outcome.Retry) continue;
+            if (outcome is Outcome.Updated or Outcome.Unchanged && processor.UserInfo is { } info)
+            {
+                await SQLiteHelper.Instance.ExecuteAsync(
+                    "UPDATE SubItem SET InfoUsed = ?, InfoTotal = ?, InfoExpire = ? WHERE Id = ? AND Url = ? AND (InfoUsed != ? OR InfoTotal != ? OR InfoExpire != ?)",
+                    info.Used, info.Total, info.Expire, id, item.Url, info.Used, info.Total, info.Expire);
+            }
+            return outcome == Outcome.Updated || outcome == Outcome.Unchanged
+                && PendingReloadProfile != null && PendingReloadProfile == _config.IndexId && guard();
+        }
+    }
+
+    private enum Outcome { Kept, Retry, Unchanged, Updated }
+
+    internal async Task<bool> ProcessDownloadResult(string id, string result)
+    {
+        var guard = CanApply ?? SwitchPause.Instance.CaptureProfileGuard();
+        if (await AppManager.Instance.GetSubItem(id) is not { } sub || !guard()) return false;
+        var update = await SubscriptionUpdate.CaptureAsync(_config, sub, guard);
+        return await ProcessAsync(update, result, guard) == Outcome.Updated;
+    }
+
+    private async Task<Outcome> ProcessAsync(SubscriptionUpdate update, string result, Func<bool> guard)
+    {
+        if (!string.IsNullOrWhiteSpace(result))
+            await updateFunc(false, ResUI.MsgStartParsingSubscription);
+        if (!guard()) return Review == null ? Outcome.Kept : Outcome.Retry;
+        await update.ParseAsync(result);
+        if (!guard()) return Review == null ? Outcome.Kept : Outcome.Retry;
+        if (update.Unchanged)
+        {
+            await updateFunc(false, AppText.SubSame);
+            return Outcome.Unchanged;
+        }
+
+        var choice = default(SubscriptionDecision);
+        if (Review != null)
+        {
+            choice = await Review(update);
+            if (choice.Retry) return Outcome.Retry;
+            if (!choice.Apply) return Outcome.Kept;
+            if (!guard()) return Outcome.Retry;
+        }
+        else if (!update.Safe)
+        {
+            await updateFunc(false, update.Complete ? AppText.SubNeedsReview : AppText.SubscriptionIncomplete);
+            return Outcome.Kept;
+        }
+
+        if (await update.ApplyAsync(choice.Apply, choice.Replacement))
+            return Outcome.Updated;
+        if (Review != null && !guard()) return Outcome.Retry;
+        await updateFunc(false, AppText.SubNotApplied);
+        return Outcome.Kept;
     }
 
     private bool IsValidSubscription(SubItem item, string subId)
@@ -93,34 +148,6 @@ public class SubscriptionHandler(
         }
 
         return true;
-    }
-
-    internal async Task<bool> ProcessDownloadResult(string id, string result, string hashCode)
-    {
-        if (string.IsNullOrWhiteSpace(result))
-        {
-            await updateFunc?.Invoke(false, $"{hashCode}{AppText.SubscriptionIncomplete}");
-            return false;
-        }
-
-        await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgGetSubscriptionSuccessfully}");
-
-        await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartParsingSubscription}");
-
-        if (CanApply?.Invoke() == false) return false;
-        var ret = await ConfigHandler.AddBatchServers(_config, result, id, true);
-        if (ret <= 0)
-        {
-            // Never the body itself: it holds server keys (often base64, past the help archive's redaction).
-            Logging.SaveLog($"FailedImportSubscription: {result.Length} chars, starts with {DescribeStart(result)}");
-        }
-
-        // Update completion message
-        await updateFunc?.Invoke(false, ret > 0
-            ? $"{hashCode}{ResUI.MsgUpdateSubscriptionEnd}"
-            : $"{hashCode}{ResUI.MsgFailedImportSubscription}");
-
-        return ret > 0;
     }
 
     /// <summary>What a failed subscription body looks like, without a single byte of it.</summary>

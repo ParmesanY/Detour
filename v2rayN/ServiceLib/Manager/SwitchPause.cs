@@ -25,6 +25,26 @@ internal sealed class SwitchPause
 
     internal void Toggle() => Update(DateTimeOffset.UtcNow, manual: Current.Until == null);
 
+    internal async Task WaitForReleaseAsync()
+    {
+        while (Current.ProfileHeld)
+        {
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Signal() => changed.TrySetResult();
+            Changed += Signal;
+            try
+            {
+                var state = Current;
+                if (!state.ProfileHeld) return;
+                if (state.Until is { } until)
+                    await Task.WhenAny(changed.Task, Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, (until - DateTimeOffset.UtcNow).TotalMilliseconds))));
+                else
+                    await changed.Task;
+            }
+            finally { Changed -= Signal; }
+        }
+    }
+
     internal Func<bool> CaptureProfileGuard()
     {
         var state = Current;

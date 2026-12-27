@@ -1,0 +1,164 @@
+namespace ServiceLib.Tests.Manager;
+
+public class RulePreviewTests
+{
+    private static Config Rules(string text)
+    {
+        var config = new Config();
+        if (ConnectionRulesManager.ReplaceFromText(config, text).Count > 0) throw new InvalidDataException();
+        return config;
+    }
+
+    private static RulePreview.Result Predict(Config config, string input, string app = "", bool udp = false, bool dns = false) =>
+        RulePreview.Evaluate(config, RulePreview.Query.Parse(input, app, udp)!, resolveIp: dns);
+
+    [Test]
+    public async Task OrderExplainsDisabledAndShadowedRulesWithoutMutatingSavedRules()
+    {
+        var before = Rules("# video.a.test +block\na.test +direct\nfull:video.a.test +vpn");
+        var saved = RuleEdit.Snapshot.Read(before);
+        var draft = before.RuleDraft();
+        draft.ConnectionRules.Reverse();
+        var old = Predict(before, "https://VIDEO.a.test/anything");
+        var next = Predict(draft, "video.a.test");
+        await Assert.That(old.Number).IsEqualTo(2);
+        await Assert.That(old.Disabled.Single()).IsEqualTo(1);
+        await Assert.That(old.Shadowed.Single()).IsEqualTo(3);
+        await Assert.That(old.Direct).IsTrue();
+        await Assert.That(next.Outbound).IsEqualTo(Global.ProxyTag);
+        await Assert.That(Predict(draft, "child.video.a.test").Direct).IsTrue();
+        await Assert.That(Predict(draft, "nota.test").Outbound).IsEqualTo("default");
+        await Assert.That(RuleEdit.Snapshot.Read(before) == saved).IsTrue();
+    }
+
+    [Test]
+    public async Task UnknownHigherPriorityRuleNeverPromisesALowerMatch()
+    {
+        foreach (var target in new[] { "geosite:unknown", @"regexp:^a\.test$" })
+        {
+            var forecast = Predict(Rules($"{target} +block\na.test +vpn"), "a.test");
+            await Assert.That(forecast.Outbound).IsNull();
+            await Assert.That(forecast.Number).IsEqualTo(1);
+            await Assert.That(forecast.Shadowed.Single()).IsEqualTo(2);
+        }
+        var resolve = Rules("192.0.2.0/24 +block\na.test +direct");
+        await Assert.That(Predict(resolve, "a.test", dns: true).Outbound).IsNull();
+        await Assert.That(Predict(resolve, "a.test").Direct).IsTrue();
+        await Assert.That(Predict(Rules("geoip:private +block\n1.2.3.4 +vpn"), "1.2.3.4").Outbound).IsNull();
+    }
+
+    [Test]
+    public async Task PresetsOverridesAndQuicUseRealCompiler()
+    {
+        var config = Rules("special.test +block\n@youtube +vpn\nexample.org +zapret");
+        await Assert.That(Predict(config, "i.ytimg.com").Rule!.Target).IsEqualTo("@youtube");
+        await Assert.That(Predict(config, "i.ytimg.com").Pattern).IsEqualTo("domain:ytimg.com");
+        await Assert.That(Predict(config, "example.org", udp: true).Block).IsTrue();
+        await Assert.That(Predict(config, "example.org:8443", udp: true).Direct).IsTrue();
+        await Assert.That(Predict(config, "example.org").Direct).IsTrue();
+        config.ConnectionRulesOverride = EConnectionMode.Direct;
+        await Assert.That(Predict(config, "i.ytimg.com").Direct).IsTrue();
+        await Assert.That(Predict(config, "special.test").Block).IsTrue();
+        config.ConnectionRulesOverride = EConnectionMode.Vpn;
+        await Assert.That(Predict(config, "example.org", udp: true).Outbound).IsEqualTo(Global.ProxyTag);
+    }
+
+    [Test]
+    public async Task ProcessPathsLearnedTargetsAndSubnets()
+    {
+        var config = Rules("game.exe +vpn\n192.0.2.0/24 +direct\n2001:db8:1::/48 +block");
+        config.ConnectionRules[0].LearnedDomains = ["learned.test"];
+        await Assert.That(Predict(config, "game.exe").Number).IsEqualTo(1);
+        await Assert.That(Predict(config, "192.0.2.5", @"C:\Games\GAME.exe").Number).IsEqualTo(1);
+        await Assert.That(Predict(config, "learned.test").Number).IsEqualTo(1);
+        await Assert.That(Predict(config, "192.0.2.5").Direct).IsTrue();
+        await Assert.That(Predict(config, "2001:db8:1::7").Block).IsTrue();
+        await Assert.That(Predict(config, "2001:db8:2::7").Outbound).IsEqualTo("default");
+        await Assert.That(Predict(Rules(@"C:\Games\app.exe +vpn"), "app.exe").Outbound).IsNull();
+        await Assert.That(RulePreview.Query.Parse("192.0.2.1/24")).IsNull();
+        await Assert.That(RulePreview.Query.Parse("file:///C:/test")).IsNull();
+        await Assert.That(RulePreview.Query.Parse("https://user:pass@a.test/")).IsNull();
+    }
+
+    [Test]
+    public async Task ServerNameAmbiguityNeverDependsOnProviderOrder()
+    {
+        var pool = new List<ServiceServerResolver.Candidate> {
+            new("p1", "Node", "s", 14), new("p2", "NODE", "s", 12), new("p3", "Backup A", "s", 38) };
+        foreach (var list in new[] { pool, pool.AsEnumerable().Reverse().ToList() })
+        {
+            await Assert.That(ServiceServerResolver.Lookup("node", "s", list).Count).IsEqualTo(2);
+            await Assert.That(ServiceServerResolver.Pick("Node", "main", "s", list)).IsNull();
+            await Assert.That(ServiceServerResolver.PickFirstAlive(["Node", "Backup"], "main", "s", list)).IsEqualTo("p3");
+            var result = Predict(Rules("a.test +vpn = Node; Missing; Backup"), "a.test");
+            var lines = new StringBuilder();
+            RulePreview.Describe(lines, "Test", result, new ProfileItem { IndexId = "main", Subid = "s" }, list, false);
+            await Assert.That(lines.ToString().Contains(AppText.PreviewAmbiguous)).IsTrue();
+            await Assert.That(lines.ToString().Contains(AppText.PreviewMissing)).IsTrue();
+            await Assert.That(lines.ToString().Contains(AppText.PreviewPartial)).IsTrue();
+            await Assert.That(lines.ToString().Contains("→ Backup A")).IsTrue();
+        }
+    }
+
+    [Test]
+    public async Task DraftLineNumbersIncludeBlankLinesAndComments()
+    {
+        var config = new Config();
+        var lines = new List<int>();
+        await Assert.That(ConnectionRulesManager.ReplaceFromText(config,
+            "\n# A comment, not a rule\n# a.test +block\n\na.test +direct\nfull:video.a.test +vpn", lines).Count).IsEqualTo(0);
+        var result = RulePreview.Evaluate(config, RulePreview.Query.Parse("video.a.test")!, sourceLines: lines);
+        await Assert.That(result.Number).IsEqualTo(5);
+        await Assert.That(result.Disabled.Single()).IsEqualTo(3);
+        await Assert.That(result.Shadowed.Single()).IsEqualTo(6);
+    }
+
+    [Test]
+    public async Task SelectorShowsStartingServerAndFallsBackToMainForAnEmptyList()
+    {
+        var pool = new List<ServiceServerResolver.Candidate> {
+            new("p1", "A", "s", -1), new("p2", "B", "s", 13) };
+        var main = new ProfileItem { IndexId = "main", Subid = "s" };
+        string Forecast(string serverList, bool sing)
+        {
+            var lines = new StringBuilder();
+            RulePreview.Describe(lines, "Test", Predict(Rules($"a.test +vpn = {serverList}"), "a.test"), main, pool, sing);
+            return lines.ToString();
+        }
+        var live = Forecast("A; B", true);
+        await Assert.That(live.Contains("→ A")).IsTrue();
+        await Assert.That(live.Contains(AppText.PreviewFailed)).IsTrue();
+        await Assert.That(live.Contains(AppText.PreviewSelector)).IsTrue();
+        await Assert.That(Forecast("A; B", false).Contains("→ B")).IsTrue();
+        var empty = Forecast("C; D", true);
+        await Assert.That(empty.Contains($"→ {AppText.RuleServerMain}")).IsTrue();
+        await Assert.That(empty.Contains(AppText.PreviewSelector)).IsFalse();
+    }
+
+    [Test]
+    public async Task UndoRequiresSameSavedRevisionAndFailedSavesDoNotPublish()
+    {
+        var config = Rules("a.test +block");
+        var before = RuleEdit.Snapshot.Read(config);
+        var draft = Rules("b.test +vpn");
+        draft.ConnectionRulesOverride = EConnectionMode.Direct;
+        var change = new RuleEdit(config, draft);
+        Task<int> Ok(Config c) => Task.FromResult(0);
+        await Assert.That(await change.ApplyAsync(config, save: _ => Task.FromResult(-1))).IsFalse();
+        await Assert.That(RuleEdit.Snapshot.Read(config) == before).IsTrue();
+        await Assert.That(await change.ApplyAsync(config, save: Ok)).IsTrue();
+        await Assert.That(await change.ApplyAsync(config, true, Ok)).IsTrue();
+        await Assert.That(RuleEdit.Snapshot.Read(config) == before).IsTrue();
+        await Assert.That(await change.ApplyAsync(config, save: Ok)).IsTrue();
+        config.ConnectionRules[0].LearnedDomains = ["late.test"];
+        await Assert.That(await change.ApplyAsync(config, true, Ok)).IsFalse();
+        await Assert.That(config.ConnectionRules[0].LearnedDomains?.Single()).IsEqualTo("late.test");
+        var race = new RuleEdit(config, Rules("edit.test +vpn"));
+        await Assert.That(await race.ApplyAsync(config, save: c =>
+        {
+            ConnectionRulesManager.ReplaceFromText(c, "other.test +direct");
+            return Task.FromResult(-1);
+        })).IsFalse();
+        await Assert.That(config.ConnectionRules.Single().Target).IsEqualTo("other.test");
+    }
+}

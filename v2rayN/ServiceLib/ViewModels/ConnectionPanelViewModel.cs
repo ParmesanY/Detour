@@ -435,8 +435,15 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
             ? $"{AppText.SessionsTitle} · #{app.Number} {AppText.Protected}" : AppText.SessionsTitle;
         var core = CoreManager.Instance;
         var state = ConnectionProgress.Read(core.Progress, _config.IndexId, IsConnected, IsConnected && core.HasCoreDied, KillSwitchEngaged);
-        if (IsConnected && NetworkResumeManager.Instance.IsRecovering && !KillSwitchEngaged)
-            state = new(AppText.PanelRecovering, AppText.NetworkWaiting);
+        var network = NetworkResumeManager.Instance;
+        if (IsConnected && !KillSwitchEngaged)
+        {
+            var detail = network.Detail;
+            if (network.IsRecovering || network.MissingLink)
+                state = new(AppText.PanelRecovering, detail.IsNotEmpty() ? detail : AppText.NetworkWaiting);
+            else if (detail.IsNotEmpty())
+                state = state with { Detail = $"{detail}{Environment.NewLine}{state.Detail}" };
+        }
         StatusTitle = state.Title;
         ConnectionWarning = state.Warning;
         CanRetryServices = state.CanRetry && !NetworkResumeManager.Instance.IsRecovering;

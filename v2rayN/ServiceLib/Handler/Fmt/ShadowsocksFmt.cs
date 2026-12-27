@@ -280,28 +280,23 @@ public class ShadowsocksFmt : BaseFmt
 
     public static List<ProfileItem>? ResolveSip008(string result)
     {
-        //SsSIP008
-        var lstSsServer = JsonUtils.Deserialize<List<SsServer>>(result);
-        if (lstSsServer?.Count <= 0)
-        {
-            var ssSIP008 = JsonUtils.Deserialize<SsSIP008>(result);
-            if (ssSIP008?.servers?.Count > 0)
-            {
-                lstSsServer = ssSIP008.servers;
-            }
-        }
+        var lstSsServer = result.TrimStart().StartsWith('[')
+            ? JsonUtils.Deserialize<List<SsServer>>(result)
+            : JsonUtils.Deserialize<SsSIP008>(result)?.servers;
 
         if (lstSsServer?.Count > 0)
         {
             List<ProfileItem> lst = [];
             foreach (var it in lstSsServer)
             {
+                if (it == null) return null;
                 var ssItem = new ProfileItem()
                 {
+                    ConfigType = EConfigType.Shadowsocks,
                     Remarks = it.remarks,
                     Password = it.password,
                     Address = it.server,
-                    Port = it.server_port.ToInt()
+                    Port = it.server_port
                 };
                 ssItem.SetProtocolExtra(new ProtocolExtraItem() { SsMethod = it.method });
                 lst.Add(ssItem);

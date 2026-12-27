@@ -13,6 +13,23 @@ public static class ServiceServerResolver
 
     public record Candidate(string IndexId, string Remarks, string? Subid, int Delay);
 
+    internal readonly record struct Match(Candidate? Server, int Count, bool Exact);
+
+    internal static Match Lookup(string name, string? mainSubid, IReadOnlyList<Candidate> all)
+    {
+        static Match Find(string name, IEnumerable<Candidate> candidates)
+        {
+            var matches = candidates.Where(c => c.Remarks.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var exact = matches.Where(c => c.Remarks.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var options = exact.Count > 0 ? exact : matches;
+            return new(options.Count == 1 ? options[0] : null, options.Count, exact.Count != 0);
+        }
+
+        if (mainSubid.IsNotEmpty() && Find(name, all.Where(c => c.Subid == mainSubid)) is { Count: > 0 } local)
+            return local;
+        return Find(name, all);
+    }
+
     /// <summary>
     /// Picks the server for a rule. Returns null to use the main server (no match, nothing better, or
     /// the pick is the main server itself).
@@ -29,7 +46,9 @@ public static class ServiceServerResolver
         Candidate? pick = null;
         if (!ConnectionRuleParser.IsAutoServer(name))
         {
-            pick = Find(pool, name) ?? Find(all, name);
+            var match = Lookup(name, mainSubid, all);
+            if (match.Count > 1) return null;
+            pick = match.Server;
             if (pick is { Delay: < 0 })
             {
                 pick = null; // failed its last ping: take the best one meanwhile
@@ -42,13 +61,6 @@ public static class ServiceServerResolver
 
         pick = pool.Where(c => c.Delay > 0).OrderBy(c => c.Delay).FirstOrDefault();
         return pick == null || pick.IndexId == mainIndexId ? null : pick.IndexId;
-    }
-
-    private static Candidate? Find(IEnumerable<Candidate> list, string name)
-    {
-        var items = list.ToList();
-        return items.FirstOrDefault(c => c.Remarks.Equals(name, StringComparison.OrdinalIgnoreCase))
-               ?? items.FirstOrDefault(c => c.Remarks.Contains(name, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The profile for a "server:…" outbound tag, or null for the main server.</summary>
@@ -96,18 +108,13 @@ public static class ServiceServerResolver
     /// <summary>The servers of a list that exist, in the list's order, without repeats.</summary>
     public static List<Candidate> FindAll(IReadOnlyList<string> names, string? mainSubid, IReadOnlyList<Candidate> all)
     {
-        var pool = all.Where(c => mainSubid.IsNullOrEmpty() || c.Subid == mainSubid).ToList();
         var result = new List<Candidate>();
         foreach (var name in names)
         {
-            var c = Find(pool, name) ?? Find(all, name);
+            var c = Lookup(name, mainSubid, all).Server;
             if (c != null && result.All(r => r.IndexId != c.IndexId))
             {
                 result.Add(c);
-            }
-            else if (c == null)
-            {
-                Logging.SaveLog($"ServiceServer: \"{name}\" not found");
             }
         }
         return result;
@@ -124,16 +131,19 @@ public static class ServiceServerResolver
         return found.Select(c => c.IndexId == main.IndexId ? null : items.First(p => p.IndexId == c.IndexId)).ToList();
     }
 
-    private static async Task<(List<ProfileItem> Items, List<Candidate> Candidates)> LoadCandidatesAsync(bool allowCustom)
+    internal static async Task<(List<ProfileItem> Items, List<Candidate> Candidates)> LoadCandidatesAsync(bool allowCustom)
     {
         var items = await AppManager.Instance.ProfileItems("") ?? [];
         var exs = (await ProfileExManager.Instance.GetProfileExs()).ToDictionary(e => e.IndexId, e => e.Delay);
-        var candidates = items
+        return (items, Candidates(items, allowCustom, exs));
+    }
+
+    internal static List<Candidate> Candidates(IEnumerable<ProfileItem> items, bool allowCustom,
+        IReadOnlyDictionary<string, int>? delays = null)
+        => items
             .Where(p => !p.ConfigType.IsComplexType()
                         || (allowCustom && p.ConfigType == EConfigType.Custom
                             && AppManager.Instance.GetCoreType(p, p.ConfigType) == ECoreType.Xray))
-            .Select(p => new Candidate(p.IndexId, p.Remarks ?? "", p.Subid, exs.GetValueOrDefault(p.IndexId)))
+            .Select(p => new Candidate(p.IndexId, p.Remarks ?? "", p.Subid, delays?.GetValueOrDefault(p.IndexId) ?? 0))
             .ToList();
-        return (items, candidates);
-    }
 }

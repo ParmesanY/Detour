@@ -32,17 +32,32 @@ public class ConfigHandlerCustomSubscriptionTests
         oldProfile.IsSub = true;
         await SQLiteHelper.Instance.InsertAsync(oldProfile);
 
-        var count = await ConfigHandler.AddBatchServers(config, FullXrayConfigs, subId, true);
+        // The provider removed the previous node. An unattended refresh cannot authorize that loss.
+        await Assert.That(await ConfigHandler.AddBatchServers(config, FullXrayConfigs, subId, true)).IsLessThan(1);
+        await Assert.That(await AppManager.Instance.GetProfileItem(oldProfile.IndexId)).IsNotNull();
+        var update = await SubscriptionUpdate.CaptureAsync(config, (await AppManager.Instance.GetSubItem(subId))!);
+        await update.ParseAsync(FullXrayConfigs);
+        foreach (var profile in update.After)
+            await Assert.That(File.Exists(Utils.GetConfigPath(profile.Address))).IsFalse();
+        await Assert.That(await update.ApplyAsync(approved: true)).IsTrue();
         var profiles = await AppManager.Instance.ProfileItems(subId) ?? [];
 
-        await count.Should().BeEqualTo(2);
+        await update.After.Count.Should().BeEqualTo(2);
         await profiles.Should().HaveCount(2);
         await profiles.Any(profile => profile.IndexId == oldProfile.IndexId).Should().BeFalse();
         foreach (var profile in profiles)
         {
             await profile.ConfigType.Should().BeEqualTo(EConfigType.Custom);
             await profile.PreSocksPort.Should().BeEqualTo(10808);
+            await Assert.That(File.Exists(Utils.GetConfigPath(profile.Address))).IsTrue();
         }
+        var repeat = await SubscriptionUpdate.CaptureAsync(config, (await AppManager.Instance.GetSubItem(subId))!);
+        await repeat.ParseAsync(FullXrayConfigs);
+        await Assert.That(repeat.Unchanged).IsTrue();
+        await Assert.That(await update.UndoAsync()).IsTrue();
+        foreach (var profile in profiles)
+            await Assert.That(File.Exists(Utils.GetConfigPath(profile.Address))).IsFalse();
+        await Assert.That(await AppManager.Instance.GetProfileItem(oldProfile.IndexId)).IsNotNull();
     }
 
     [Test]
@@ -61,10 +76,10 @@ public class ConfigHandlerCustomSubscriptionTests
             return Task.CompletedTask;
         }) { CanApply = pause.CaptureProfileGuard() };
 
-        await Assert.That(await scheduled.ProcessDownloadResult(id, FullXrayConfigs, "")).IsFalse();
+        await Assert.That(await scheduled.ProcessDownloadResult(id, FullXrayConfigs)).IsFalse();
         await Assert.That((await AppManager.Instance.ProfileItems(id) ?? []).Count).IsEqualTo(0);
         var manual = new SubscriptionHandler(config, false, (_, _) => Task.CompletedTask);
-        await Assert.That(await manual.ProcessDownloadResult(id, FullXrayConfigs, "")).IsTrue();
+        await Assert.That(await manual.ProcessDownloadResult(id, FullXrayConfigs)).IsTrue();
         await Assert.That((await AppManager.Instance.ProfileItems(id) ?? []).Count).IsEqualTo(2);
     }
 

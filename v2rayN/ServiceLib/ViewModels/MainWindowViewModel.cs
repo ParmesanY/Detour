@@ -112,6 +112,7 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     //Subscription
     public ReactiveCommand<RxVoid, RxVoid> SubSettingCmd { get; }
+    public ReactiveCommand<RxVoid, RxVoid> SubUndoCmd { get; }
 
     public ReactiveCommand<RxVoid, RxVoid> SubUpdateCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> SubUpdateViaProxyCmd { get; }
@@ -250,6 +251,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         });
 
         InitGroupCommands();
+        SubUndoCmd = ReactiveCommand.CreateFromTask(UndoSubscriptionAsync);
         SubUpdateCmd = ReactiveCommand.CreateFromTask(async () =>
         {
             await UpdateSubscriptionProcess("", false);
@@ -440,30 +442,24 @@ public partial class MainWindowViewModel : MyReactiveObject
         NetworkResumeManager.Instance.RecoveryStarted += ServiceJournal.Instance.CoreReloaded;
         NetworkResumeManager.Instance.CheckNetworkChanged += CoreManager.Instance.OnCheckNetworkChange;
         NetworkResumeManager.Instance.ReconnectRequested += cardChanged =>
+        {
+            var current = NetworkResumeManager.Instance.CaptureGuard(_config);
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {
-                NoticeManager.Instance.Enqueue(AppText.ResumeReconnecting);
-                // A known network gets its own zapret strategy back (restarts winws itself when it changes).
-                await NetworkProfiles.ApplyForCurrentAsync(_config);
-                // winws is bound to the card index (--wf-iface): a new card needs a new winws.
+                if (!current()) return;
+                await NetworkProfiles.ApplyForCurrentAsync(_config, current);
+                if (!current()) return;
                 if (cardChanged && ZapretManager.Instance.IsRunning
                     && ZapretManager.Instance.InterfaceIndex != ZapretManager.PhysicalInterfaceIndex())
                 {
+                    if (!current()) return;
                     await ZapretManager.Instance.StartAsync();
                 }
-                await Reload();
+                if (!current()) return;
+                NoticeManager.Instance.Enqueue(AppText.ResumeReconnecting);
+                await Reload(current, networkRecovery: true);
             });
-        // Another network, another ISP: which DNS gets through past it is checked again.
-        NetworkResumeManager.Instance.NetworkSettled += () => _ = DirectDns.EnsureProbedAsync(force: true);
-        NetworkResumeManager.Instance.NetworkSettled += () =>
-            RxSchedulers.MainThreadScheduler.Schedule(async () =>
-            {
-                await NetworkProfiles.ApplyForCurrentAsync(_config);
-                if (ZapretManager.Instance.IsRunning && ZapretManager.Instance.InterfaceIndex != ZapretManager.PhysicalInterfaceIndex())
-                {
-                    await ZapretManager.Instance.StartAsync();
-                }
-            });
+        };
         NetworkResumeManager.Instance.Start();
         if (Utils.IsWindows())
         {
@@ -599,8 +595,8 @@ public partial class MainWindowViewModel : MyReactiveObject
             var indexIdOld = _config.IndexId;
             await RefreshServersDispatcherAsync();
 
-            // If indexId changed or subIndexId is empty, directly reload.
-            if (indexIdOld != _config.IndexId || _config.SubIndexId.IsNullOrEmpty())
+            // A subscription may replace the active server or a rule target outside the visible group.
+            if (canApply != null || indexIdOld != _config.IndexId || _config.SubIndexId.IsNullOrEmpty())
             {
                 await Reload(canApply);
             }
@@ -874,9 +870,45 @@ public partial class MainWindowViewModel : MyReactiveObject
     {
         await Task.Run(async () =>
         {
-            var handler = new SubscriptionHandler(_config, blProxy, UpdateTaskHandler);
+            var handler = new SubscriptionHandler(_config, blProxy, ManualSubscriptionResultAsync)
+            {
+                Review = update => Signal.FromAsync(async () =>
+                {
+                    var review = new SubscriptionReviewViewModel(update);
+                    await AppManager.Instance.WindowDialog.ShowDialogAsync(review);
+                    return review.Decision;
+                }).SubscribeOn(RxSchedulers.MainThreadScheduler).ToTask()
+            };
             await handler.UpdateProcess(subId);
         });
+    }
+
+    private async Task ManualSubscriptionResultAsync(bool changed, string message)
+    {
+        if (changed && SwitchPause.Instance.Current.ProfileHeld)
+        {
+            NoticeManager.Instance.Enqueue(AppText.SubReloadDeferred);
+            await SwitchPause.Instance.WaitForReleaseAsync();
+        }
+        await UpdateTaskHandler(changed, message, SwitchPause.Instance.CaptureProfileGuard());
+    }
+
+    private async Task UndoSubscriptionAsync()
+    {
+        if (await CurrentGroupAsync() is not { } group) return;
+        if (SubscriptionUpdate.Last(group.Id) is not { } update)
+        {
+            NoticeManager.Instance.Enqueue(AppText.SubUndoNone);
+            return;
+        }
+        if (!await ConfirmInteraction.HandleSafe(string.Format(AppText.SubUndoConfirm, update.Before.Count))) return;
+        var guard = SwitchPause.Instance.CaptureProfileGuard();
+        if (!guard() || !await update.UndoAsync())
+        {
+            NoticeManager.Instance.Enqueue(AppText.SubNotApplied);
+            return;
+        }
+        await ManualSubscriptionResultAsync(true, AppText.SubRestored);
     }
 
     #endregion Subscription
@@ -993,7 +1025,7 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     public Task Reload() => Reload(null);
 
-    private async Task Reload(Func<bool>? canApply)
+    private async Task Reload(Func<bool>? canApply, bool networkRecovery = false)
     {
         // A scheduled reload must keep its guard instead of queuing an unconditional reload.
         if (!await _reloadSemaphore.WaitAsync(canApply == null ? 0 : Timeout.Infinite))
@@ -1039,7 +1071,7 @@ public partial class MainWindowViewModel : MyReactiveObject
 
             deferred = !await Task.Run(async () =>
             {
-                if (!await CoreManager.Instance.TryLoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context, canApply))
+                if (!await CoreManager.Instance.TryLoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context, canApply, networkRecovery))
                     return false;
                 await SysProxyHandler.UpdateSysProxy(_config, false);
                 await Task.Delay(1000);

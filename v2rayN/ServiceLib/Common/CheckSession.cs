@@ -10,7 +10,8 @@ internal enum CheckEvent
 {
     Started, Disconnected, Sleep, NetworkChanged, RouteLost, Restarting, Restarted, RestartFailed,
     Checked, CheckFailed, Switched, Native, Reverted, Empty, Standard, Economy, Manual, Held,
-    Protected, Released, AppExited, AppReceived
+    Protected, Released, AppExited, AppReceived,
+    NoInterface, WaitingAddress, ProbeUnavailable, RecheckPending, RouteWorking, RecoveryHeld, RecoveryRequested
 }
 
 internal sealed record CheckEpisode(DateTimeOffset Started, int Missing, CheckFailure Cause, bool Early,

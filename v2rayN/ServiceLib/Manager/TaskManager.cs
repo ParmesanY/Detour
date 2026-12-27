@@ -6,6 +6,7 @@ public class TaskManager
     public static TaskManager Instance => _instance.Value;
     private Config _config;
     private Func<bool, string, Func<bool>?, Task>? _updateFunc;
+    private readonly Dictionary<string, string> _pendingSubscriptionReloads = [];
 
     public void RegUpdateTask(Config config, Func<bool, string, Func<bool>?, Task> updateFunc)
     {
@@ -107,17 +108,20 @@ public class TaskManager
             if (!canApply()) return;
             var handler = new SubscriptionHandler(_config, true, async (success, msg) =>
             {
+                if (success) _pendingSubscriptionReloads[item.Id] = _config.IndexId;
                 await _updateFunc?.Invoke(success, msg, canApply);
-                if (success)
+                if (success && canApply())
                 {
+                    _pendingSubscriptionReloads.Remove(item.Id);
                     Logging.SaveLog($"Update subscription end. {msg}");
                 }
-            }) { CanApply = canApply };
+            }) { CanApply = canApply, PendingReloadProfile = _pendingSubscriptionReloads.GetValueOrDefault(item.Id) };
             await handler.UpdateProcess(item.Id);
             // Leave a deferred update due for the first tick after protection ends.
             if (!canApply()) return;
-            item.UpdateTime = updateTime;
-            await ConfigHandler.AddSubItem(_config, item);
+            await SQLiteHelper.Instance.ExecuteAsync(
+                "UPDATE SubItem SET UpdateTime = ? WHERE Id = ? AND Url = ? AND UpdateTime = ?",
+                updateTime, item.Id, item.Url, item.UpdateTime);
             await Task.Delay(1000);
         }
     }

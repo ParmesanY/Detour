@@ -16,7 +16,8 @@ public class ConnectionRulesManager
     private string? _lastVpnDesyncKey;
     private string? _lastFinalmaskNoticeServer;
 
-    public CompiledConnectionRules Compile(Config config, Dictionary<string, ConnectionRule>? zapretRoutes = null)
+    public CompiledConnectionRules Compile(Config config, Dictionary<string, ConnectionRule>? zapretRoutes = null,
+        Action<RulesItem, ConnectionRule>? trace = null)
     {
         // Paused for an anti-cheat: zapret sites go to ByeDPI (no driver) when it runs, else through the VPN.
         var paused = ZapretManager.Instance.PausedFor != null;
@@ -33,7 +34,7 @@ public class ConnectionRulesManager
             // Windows "TLS records" mode: the core cuts the handshake, winws keeps out (see SyncZapretAsync).
             : ZapretManager.SiteRecords(config.ZapretItem) != null ? Global.RecordsTag
             : Global.DirectTag,
-            zapretToVpn: paused && !byeDpi, zapretRoutes: zapretRoutes);
+            zapretToVpn: paused && !byeDpi, zapretRoutes: zapretRoutes, trace: trace);
         if (byeDpi)
         {
             compiled.RoutingRules.Insert(0, ByeDpiManager.DirectRule());
@@ -251,7 +252,7 @@ public class ConnectionRulesManager
     #region editing
 
     /// <summary>Parses editor text (one rule per line) and replaces the rule list. Returns per-line errors.</summary>
-    public static List<string> ReplaceFromText(Config config, string text)
+    public static List<string> ReplaceFromText(Config config, string text, List<int>? sourceLines = null)
     {
         var errors = new List<string>();
         var rules = new List<ConnectionRule>();
@@ -306,6 +307,7 @@ public class ConnectionRulesManager
                     rule.AutoAddedMode = same.AutoAddedMode;
                 }
             }
+            sourceLines?.Add(lineNo);
             rules.Add(rule);
         }
 

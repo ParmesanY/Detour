@@ -33,6 +33,7 @@ public class SimpleViewLocator : IDataTemplate
         RegisterViewFactory<StatusBarViewModel, StatusBarView>();
         RegisterViewFactory<SubEditViewModel, SubEditWindow>();
         RegisterViewFactory<SubSettingViewModel, SubSettingWindow>();
+        RegisterViewFactory<SubscriptionReviewViewModel, SubscriptionReviewWindow>();
         RegisterViewFactory<ThemeSettingViewModel, ThemeSettingView>();
     }
 

@@ -151,7 +151,7 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
                 }
                 if (c.download > 0 && c.upload > 0 && !route.Uncertain && route.Affects(CheckScope.Combined)
                     && (c.start.ToUniversalTime() >= timing.Started || direction is Direction.In or Direction.Both))
-                    timing.App();
+                    timing.App(direction is Direction.In or Direction.Both);
                 (udp ? row.Udp : row.Tcp).Add(direction);
             }
             var events = history.Snapshot();

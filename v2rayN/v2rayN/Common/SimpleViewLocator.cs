@@ -31,6 +31,7 @@ public class SimpleViewLocator : IViewLocator
         Register<StatusBarViewModel, StatusBarView>();
         Register<SubEditViewModel, SubEditWindow>();
         Register<SubSettingViewModel, SubSettingWindow>();
+        Register<SubscriptionReviewViewModel, SubscriptionReviewWindow>();
         Register<ThemeSettingViewModel, ThemeSettingView>();
     }
 

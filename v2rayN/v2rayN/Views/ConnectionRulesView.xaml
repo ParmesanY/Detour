@@ -55,7 +55,7 @@
                 Icon="{ui:SymbolIcon ArrowSwap24}">
                 <ui:CardControl.Header>
                     <StackPanel>
-                        <TextBlock FontWeight="SemiBold" Text="{x:Static resx:AppText.RulesOverride}" />
+                        <TextBlock FontWeight="SemiBold" TextWrapping="Wrap" Text="{x:Static resx:AppText.RulesOverride}" />
                         <TextBlock
                             Margin="0,2,24,0"
                             FontSize="12"
@@ -81,6 +81,7 @@
                 Severity="Warning" />
 
             <StackPanel DockPanel.Dock="Bottom">
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding EditorWarning}" />
                 <ui:InfoBar
                     Margin="0,12,0,0"
                     IsClosable="True"
@@ -106,9 +107,10 @@
                     <ui:Button
                         Margin="8,0,0,0"
                         Command="{Binding RevertCmd}"
-                        Content="{x:Static resx:AppText.RulesRevert}"
-                        IsEnabled="{Binding IsDirty}" />
+                        Content="{x:Static resx:AppText.RulesRevert}" />
                 </StackPanel>
+                <ui:Button Margin="0,8,0,0" Command="{Binding UndoCmd}" Content="{x:Static resx:AppText.RulesUndo}"
+                           Visibility="{Binding CanUndo, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
 
             <Border
@@ -142,6 +144,26 @@
             HorizontalScrollBarVisibility="Disabled"
             VerticalScrollBarVisibility="Auto">
             <StackPanel>
+                <ui:TextBlock FontTypography="BodyStrong" Text="{x:Static resx:AppText.PreviewTitle}" />
+                <TextBlock Style="{StaticResource SideCaption}" Text="{x:Static resx:AppText.PreviewHint}" />
+                <ui:TextBox PlaceholderText="{x:Static resx:AppText.PreviewAddress}" AutomationProperties.Name="{x:Static resx:AppText.PreviewAddress}"
+                            Text="{Binding PreviewAddress, UpdateSourceTrigger=PropertyChanged}">
+                    <ui:TextBox.InputBindings>
+                        <KeyBinding Key="Return" Command="{Binding PreviewCmd}" />
+                    </ui:TextBox.InputBindings>
+                </ui:TextBox>
+                <ui:TextBox Margin="0,6,0,0" PlaceholderText="{x:Static resx:AppText.PreviewApp}" AutomationProperties.Name="{x:Static resx:AppText.PreviewApp}"
+                            Text="{Binding PreviewApp, UpdateSourceTrigger=PropertyChanged}">
+                    <ui:TextBox.InputBindings>
+                        <KeyBinding Key="Return" Command="{Binding PreviewCmd}" />
+                    </ui:TextBox.InputBindings>
+                </ui:TextBox>
+                <DockPanel Margin="0,8,0,0">
+                    <ui:Button DockPanel.Dock="Right" Command="{Binding PreviewCmd}" Content="{x:Static resx:AppText.PreviewRun}" />
+                    <CheckBox VerticalAlignment="Center" IsChecked="{Binding PreviewUdp}" Content="UDP" />
+                </DockPanel>
+                <TextBlock Margin="0,8,0,12" Text="{Binding PreviewText}" TextWrapping="Wrap" />
+
                 <!--  One site: direct / zapret / VPN, the rule in one click  -->
                 <ui:TextBlock FontTypography="BodyStrong" Text="{x:Static resx:AppText.SiteTitle}" />
                 <TextBlock Style="{StaticResource SideCaption}" Text="{x:Static resx:AppText.SiteHint}" />

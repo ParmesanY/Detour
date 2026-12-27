@@ -5,7 +5,7 @@ namespace ServiceLib.Resx;
 /// Russian for ru-* UI culture, English otherwise. Kept apart from the generated ResUI so the
 /// upstream resource files stay mergeable.
 /// </summary>
-public static class AppText
+public static partial class AppText
 {
     private static bool Ru => Thread.CurrentThread.CurrentUICulture.TwoLetterISOLanguageName == "ru"
                               || AppManager.Instance.Config?.UiItem?.CurrentLanguage?.StartsWith("ru", StringComparison.OrdinalIgnoreCase) == true;
@@ -477,8 +477,8 @@ public static class AppText
     public static string RulesProfileSaved => T("Профиль «{0}» сохранён.", "Profile \"{0}\" saved.");
     public static string RulesOverride => T("Режим для всех правил", "Mode for all rules");
     public static string RulesOverrideHint => T(
-        "Быстро отправить всё из списка через VPN или через zapret, не меняя сами правила. Блокировки остаются.",
-        "Quickly send everything in the list through VPN or zapret without editing the rules. Blocks stay.");
+        "Применится при сохранении. Запреты останутся в силе.",
+        "Takes effect when saved. Blocks stay in place.");
     public static string RulesOverrideNone => T("Как в правилах", "As in rules");
     public static string RulesOverrideVpn => T("Всё через VPN", "All via VPN");
     public static string RulesOverrideZapret => T("Всё через zapret", "All via zapret");
@@ -765,6 +765,13 @@ public static class AppText
         CheckEvent.Sleep => T("Выход из сна", "Woke from sleep"),
         CheckEvent.NetworkChanged => T("Смена сети", "Network changed"),
         CheckEvent.RouteLost => T("Пропал маршрут", "Route lost"),
+        CheckEvent.NoInterface => T("Нет активного сетевого адаптера", "No active network interface"),
+        CheckEvent.WaitingAddress => T("Ожидаем адрес сети", "Waiting for a network address"),
+        CheckEvent.ProbeUnavailable => T("Контрольный сервис не ответил. Состояние сети пока неизвестно.", "The check service did not reply. Network status is unclear."),
+        CheckEvent.RecheckPending => T("Проверим последнюю сеть после паузы между перезапусками", "Will recheck the latest network after the restart cooldown"),
+        CheckEvent.RouteWorking => T("Приложение получает данные. Перезапуск не нужен.", "The app is receiving data. No restart needed."),
+        CheckEvent.RecoveryHeld => T("Восстановление отложено до снятия защиты", "Waiting for session protection to end"),
+        CheckEvent.RecoveryRequested => T("Сеть подтверждена, запрошено переподключение", "Network confirmed, reconnect requested"),
         CheckEvent.Restarting => StepRestart,
         CheckEvent.Restarted => StepRestarted,
         CheckEvent.RestartFailed => T("Не удалось перезапустить Xray", "Xray restart failed"),

@@ -4,7 +4,7 @@ public class InnerFmt : BaseFmt
 {
     private static readonly Lazy<string> SessionSalt = new(() => Utils.GetGuid(false));
 
-    public static List<ProfileItem>? Resolve(string strData, string subid)
+    public static List<ProfileItem>? Resolve(string strData, string subid, Dictionary<string, string>? files = null)
     {
         var list = new List<ProfileItem>();
         // Overwrite externally imported indexIds to avoid possible sources of attacks
@@ -22,7 +22,7 @@ public class InnerFmt : BaseFmt
                 {
                     continue;
                 }
-                var profileItem = ResolveSingle(trimmedLine);
+                var profileItem = ResolveSingle(trimmedLine, files);
                 if (profileItem is null)
                 {
                     continue;
@@ -145,7 +145,7 @@ public class InnerFmt : BaseFmt
         return sb.Length > 0 ? sb.ToString() : null;
     }
 
-    private static ProfileItem? ResolveSingle(string str)
+    private static ProfileItem? ResolveSingle(string str, Dictionary<string, string>? files)
     {
         // format: v2rayn://vless/{url-safe base64 encoded_string}
         var parsedUri = Utils.TryUri(str);
@@ -180,7 +180,7 @@ public class InnerFmt : BaseFmt
             && customOutboundNode is JsonObject customOutboundObj)
         {
             var customOutboundContent = JsonUtils.Serialize(customOutboundObj, indented: true, nullValue: true);
-            customOutboundFilePath = WriteAllText(customOutboundContent);
+            customOutboundFilePath = WriteAllText(customOutboundContent, files: files);
             jsonObj.Remove("CustomOutboundObj");
         }
         var profileItem = JsonUtils.Deserialize<ProfileItem>(JsonUtils.Serialize(jsonObj, false));

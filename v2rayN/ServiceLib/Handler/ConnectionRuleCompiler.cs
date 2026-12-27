@@ -49,7 +49,7 @@ public static class ConnectionRuleCompiler
     /// </param>
     public static CompiledConnectionRules Compile(IEnumerable<ConnectionRule>? rules, EConnectionMode? overrideMode = null,
         bool zapretAvailable = true, string zapretOutbound = Global.DirectTag, bool zapretToVpn = false,
-        Dictionary<string, ConnectionRule>? zapretRoutes = null)
+        Dictionary<string, ConnectionRule>? zapretRoutes = null, Action<RulesItem, ConnectionRule>? trace = null)
     {
         var result = new CompiledConnectionRules();
         if (overrideMode == EConnectionMode.ZapretThenVpn)
@@ -98,6 +98,7 @@ public static class ConnectionRuleCompiler
             {
                 if (live) zapretRoutes![item.Id] = rule;
                 result.RoutingRules.Add(item);
+                trace?.Invoke(item, rule);
             }
 
             // Separate core rules per kind: fields inside one rule are AND-ed by the cores.
@@ -117,6 +118,7 @@ public static class ConnectionRuleCompiler
                     quic.Network = "udp";
                     quic.Port = "443";
                     result.RoutingRules.Add(quic);
+                    trace?.Invoke(quic, rule);
                 }
                 AddRoute(NewRule(remarks, outbound, ruleType, domain: coreDomains));
             }

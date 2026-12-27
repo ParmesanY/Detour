@@ -2,25 +2,25 @@ namespace ServiceLib.Handler.Fmt;
 
 public class V2rayFmt : BaseFmt
 {
-    public static List<ProfileItem> ResolveToCustom(string strData, string? subRemarks)
+    public static List<ProfileItem> ResolveToCustom(string strData, string? subRemarks, Dictionary<string, string>? files = null)
     {
         var jsonNode = JsonUtils.ParseJson(strData);
-        return ResolveCommon(jsonNode, subRemarks, false);
+        return ResolveCommon(jsonNode, subRemarks, false, files);
     }
 
-    public static List<ProfileItem> ResolveToCustomOutbound(string strData, string? subRemarks)
+    public static List<ProfileItem> ResolveToCustomOutbound(string strData, string? subRemarks, Dictionary<string, string>? files = null)
     {
         var jsonNode = JsonUtils.ParseJson(strData);
-        return ResolveCommon(jsonNode, subRemarks, true);
+        return ResolveCommon(jsonNode, subRemarks, true, files);
     }
 
-    private static List<ProfileItem> ResolveCommon(JsonNode? jsonNode, string? subRemarks, bool isOutbound)
+    private static List<ProfileItem> ResolveCommon(JsonNode? jsonNode, string? subRemarks, bool isOutbound, Dictionary<string, string>? files)
     {
         if (jsonNode is JsonArray jsonArray)
         {
             return
             [
-                .. jsonArray.Select(item => ResolveCommon(item, subRemarks, isOutbound))
+                .. jsonArray.Select(item => ResolveCommon(item, subRemarks, isOutbound, files))
                     .Where(list => list is { Count: > 0 })
                     .SelectMany(list => list),
             ];
@@ -33,19 +33,19 @@ public class V2rayFmt : BaseFmt
         var profileList = new List<ProfileItem>();
         if (!isOutbound)
         {
-            var fullProfile = ResolveFull(jsonObject, subRemarks);
+            var fullProfile = ResolveFull(jsonObject, subRemarks, files);
             if (fullProfile is not null)
             {
                 profileList.Add(fullProfile);
                 return profileList;
             }
         }
-        profileList.AddRange(ResolveFullToOutbound(jsonObject, subRemarks));
+        profileList.AddRange(ResolveFullToOutbound(jsonObject, subRemarks, files));
         if (profileList.Count != 0)
         {
             return profileList;
         }
-        var outboundProfile = ResolveOutbound(jsonObject, subRemarks);
+        var outboundProfile = ResolveOutbound(jsonObject, subRemarks, files);
         if (outboundProfile is not null)
         {
             profileList.Add(outboundProfile);
@@ -53,7 +53,7 @@ public class V2rayFmt : BaseFmt
         return profileList;
     }
 
-    private static ProfileItem? ResolveFull(JsonObject jsonObject, string? subRemarks)
+    private static ProfileItem? ResolveFull(JsonObject jsonObject, string? subRemarks, Dictionary<string, string>? files = null)
     {
         if (jsonObject?["inbounds"] == null
             || jsonObject["outbounds"] == null)
@@ -73,7 +73,7 @@ public class V2rayFmt : BaseFmt
             return null;
         }
 
-        var fileName = WriteAllText(JsonUtils.Serialize(jsonObject));
+        var fileName = WriteAllText(JsonUtils.Serialize(jsonObject), files: files);
 
         var profileItem = new ProfileItem
         {
@@ -86,7 +86,7 @@ public class V2rayFmt : BaseFmt
         return profileItem;
     }
 
-    public static List<ProfileItem> ResolveFullToOutbound(JsonObject jsonObject, string? subRemarks)
+    public static List<ProfileItem> ResolveFullToOutbound(JsonObject jsonObject, string? subRemarks, Dictionary<string, string>? files = null)
     {
         if (jsonObject["outbounds"] is not JsonArray outboundsArray)
         {
@@ -99,7 +99,7 @@ public class V2rayFmt : BaseFmt
             {
                 continue;
             }
-            var profileIt = ResolveOutbound(outboundObj, subRemarks);
+            var profileIt = ResolveOutbound(outboundObj, subRemarks, files);
             if (profileIt != null)
             {
                 lstResult.Add(profileIt);
@@ -108,7 +108,7 @@ public class V2rayFmt : BaseFmt
         return lstResult;
     }
 
-    public static ProfileItem? ResolveOutbound(JsonObject jsonObject, string? subRemarks)
+    public static ProfileItem? ResolveOutbound(JsonObject jsonObject, string? subRemarks, Dictionary<string, string>? files = null)
     {
         if (!IsValidV2rayOutbound(jsonObject))
         {
@@ -121,7 +121,7 @@ public class V2rayFmt : BaseFmt
         }
         var tag = jsonObject["tag"]?.ToString();
         var remarks = $"{protocol}_{tag}";
-        var fileName = WriteAllText(JsonUtils.Serialize(jsonObject));
+        var fileName = WriteAllText(JsonUtils.Serialize(jsonObject), files: files);
         var profileItem = new ProfileItem
         {
             ConfigType = EConfigType.Outbound,

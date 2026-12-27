@@ -197,6 +197,13 @@ public static class ConnectionRuleParser
         {
             return EConnectionTarget.Ip;
         }
+        // A regular expression may contain escaped dots or slashes, just like a process path.
+        if (target.StartsWith("regexp:", StringComparison.OrdinalIgnoreCase)
+            || target.StartsWith("geosite:", StringComparison.OrdinalIgnoreCase)
+            || target.StartsWith("domain:", StringComparison.OrdinalIgnoreCase)
+            || target.StartsWith("full:", StringComparison.OrdinalIgnoreCase)
+            || target.StartsWith("keyword:", StringComparison.OrdinalIgnoreCase))
+            return EConnectionTarget.Domain;
         if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
             || target.Contains('\\')
             || target.Contains('/') && !IsIpOrCidr(target))

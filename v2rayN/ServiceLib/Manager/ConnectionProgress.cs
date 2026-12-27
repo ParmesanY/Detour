@@ -19,7 +19,13 @@ internal sealed class ConnectionProgress(string profile)
         internal long AppMs => Interlocked.Read(ref _app);
         internal void Port() => Interlocked.CompareExchange(ref _port, Environment.TickCount64 - _start, -1);
         internal void Route() => Interlocked.CompareExchange(ref _route, Environment.TickCount64 - _start, -1);
-        internal void App() => Interlocked.CompareExchange(ref _app, Environment.TickCount64 - _start, -1);
+        private long _lastIncoming = -1;
+        internal bool Receiving => Interlocked.Read(ref _lastIncoming) is >= 0 and var last && Environment.TickCount64 - last < 12_000;
+        internal void App(bool incoming = true)
+        {
+            Interlocked.CompareExchange(ref _app, Environment.TickCount64 - _start, -1);
+            if (incoming) Interlocked.Exchange(ref _lastIncoming, Environment.TickCount64);
+        }
         private volatile Evidence _result;
         internal Evidence Result
         {
