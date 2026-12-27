@@ -150,7 +150,6 @@ public class DownloadServiceHeadersTests
         public async ValueTask DisposeAsync()
         {
             await _cancellation.CancelAsync();
-            _listener.Stop();
             try
             {
                 await _serverTask;
@@ -160,6 +159,7 @@ public class DownloadServiceHeadersTests
             }
             finally
             {
+                _listener.Stop();
                 _cancellation.Dispose();
             }
         }

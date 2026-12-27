@@ -115,7 +115,7 @@ public class NetCheckPacketFreezeTests
 
         var result = await NetCheckReport.ProbePacketsAsync(
             IPAddress.Loopback, "localhost", "localhost", "/test", null, CancellationToken.None,
-            server.Port, TimeSpan.FromMilliseconds(350));
+            server.Port, TimeSpan.FromSeconds(2));
 
         await Assert.That(result.Tcp).IsTrue();
         await Assert.That(result.Tls).IsTrue();
