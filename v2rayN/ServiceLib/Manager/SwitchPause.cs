@@ -25,6 +25,12 @@ internal sealed class SwitchPause
 
     internal void Toggle() => Update(DateTimeOffset.UtcNow, manual: Current.Until == null);
 
+    internal Func<bool> CaptureProfileGuard()
+    {
+        var state = Current;
+        return () => !state.ProfileHeld && state == Current;
+    }
+
     // An app may have opened a shared route while the reserve was being tested.
     internal async Task<bool> ConfirmAsync(CancellationToken token)
     {

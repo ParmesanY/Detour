@@ -3,6 +3,27 @@ namespace ServiceLib.Tests.Manager;
 public class SwitchPauseTests
 {
     [Test]
+    public async Task ADeferredReloadCannotRestartTheCoreEvenAfterTheHoldEnds()
+    {
+        var pause = new SwitchPause();
+        var before = pause.CaptureProfileGuard();
+        await Assert.That(before()).IsTrue();
+        pause.Protect(new(1, AppRoute.Unknown));
+        var during = pause.CaptureProfileGuard();
+        await Assert.That(during()).IsFalse();
+        pause.Protect(null);
+        var core = new CoreManager();
+        await Assert.That(await core.TryLoadCore(null, null, before)).IsFalse();
+        await Assert.That(await core.TryLoadCore(null, null, during)).IsFalse();
+        await Assert.That(core.Progress).IsNull();
+        await Assert.That(pause.CaptureProfileGuard()()).IsTrue();
+        pause.Update(DateTimeOffset.UtcNow, game: true);
+        await Assert.That(pause.CaptureProfileGuard()()).IsFalse();
+        pause.Update(DateTimeOffset.UtcNow, manual: true, game: false);
+        await Assert.That(pause.CaptureProfileGuard()()).IsFalse();
+    }
+
+    [Test]
     public async Task GameAndTimerAreIndependentAndEachChangeInvalidatesOldDecisions()
     {
         var pause = new SwitchPause();

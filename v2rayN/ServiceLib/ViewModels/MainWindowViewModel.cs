@@ -589,7 +589,9 @@ public partial class MainWindowViewModel : MyReactiveObject
         await Task.CompletedTask;
     }
 
-    private async Task UpdateTaskHandler(bool success, string msg)
+    private Task UpdateTaskHandler(bool success, string msg) => UpdateTaskHandler(success, msg, null);
+
+    private async Task UpdateTaskHandler(bool success, string msg, Func<bool>? canApply)
     {
         NoticeManager.Instance.SendMessageEx(msg);
         if (success)
@@ -600,7 +602,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             // If indexId changed or subIndexId is empty, directly reload.
             if (indexIdOld != _config.IndexId || _config.SubIndexId.IsNullOrEmpty())
             {
-                await Reload();
+                await Reload(canApply);
             }
             else
             {
@@ -608,7 +610,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                 var profile = await AppManager.Instance.GetProfileItem(_config.IndexId);
                 if (profile != null && profile.Subid == _config.SubIndexId)
                 {
-                    await Reload();
+                    await Reload(canApply);
                 }
             }
 
@@ -989,10 +991,12 @@ public partial class MainWindowViewModel : MyReactiveObject
         });
     }
 
-    public async Task Reload()
+    public Task Reload() => Reload(null);
+
+    private async Task Reload(Func<bool>? canApply)
     {
-        //If there are unfinished reload job, marked with next job.
-        if (!await _reloadSemaphore.WaitAsync(0))
+        // A scheduled reload must keep its guard instead of queuing an unconditional reload.
+        if (!await _reloadSemaphore.WaitAsync(canApply == null ? 0 : Timeout.Infinite))
         {
             _hasNextReloadJob = true;
             Logging.SaveLog("Reload: another reload is running, queued");
@@ -1000,12 +1004,13 @@ public partial class MainWindowViewModel : MyReactiveObject
         }
         var reloadWatch = Stopwatch.StartNew();
 
-        if (DesignMode)
+        if (DesignMode || canApply?.Invoke() == false)
         {
             _reloadSemaphore.Release();
             return;
         }
 
+        var deferred = false;
         try
         {
             SetReloadEnabled(false);
@@ -1032,12 +1037,15 @@ public partial class MainWindowViewModel : MyReactiveObject
                 return;
             }
 
-            await Task.Run(async () =>
+            deferred = !await Task.Run(async () =>
             {
-                await LoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context);
+                if (!await CoreManager.Instance.TryLoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context, canApply))
+                    return false;
                 await SysProxyHandler.UpdateSysProxy(_config, false);
                 await Task.Delay(1000);
+                return true;
             });
+            if (deferred) return;
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {
                 var result = await StatusBarViewModel.TestServerAvailability();
@@ -1079,9 +1087,12 @@ public partial class MainWindowViewModel : MyReactiveObject
         }
         finally
         {
-            FailoverManager.Instance.NotifyReloaded();
-            SiteAutoFixManager.Instance.NotifyCoreReloaded();
-            ServiceJournal.Instance.CoreReloaded();
+            if (!deferred)
+            {
+                FailoverManager.Instance.NotifyReloaded();
+                SiteAutoFixManager.Instance.NotifyCoreReloaded();
+                ServiceJournal.Instance.CoreReloaded();
+            }
             Logging.SaveLog($"Reload: done in {reloadWatch.ElapsedMilliseconds} ms{(_hasNextReloadJob ? ", running the queued one" : "")}");
             SetReloadEnabled(true);
             _reloadSemaphore.Release();
@@ -1109,11 +1120,6 @@ public partial class MainWindowViewModel : MyReactiveObject
     private void SetReloadEnabled(bool enabled)
     {
         RxSchedulers.MainThreadScheduler.Schedule(() => BlReloadEnabled = enabled);
-    }
-
-    private async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
-    {
-        await CoreManager.Instance.LoadCore(mainContext, preContext);
     }
 
     #endregion core job

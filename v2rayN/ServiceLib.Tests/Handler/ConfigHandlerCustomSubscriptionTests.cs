@@ -46,6 +46,29 @@ public class ConfigHandlerCustomSubscriptionTests
     }
 
     [Test]
+    public async Task StartingProtectionBeforeImportDropsOnlyTheScheduledResult()
+    {
+        var config = CoreConfigTestFactory.CreateConfig();
+        CoreConfigTestFactory.BindAppManagerConfig(config);
+        SQLiteHelper.Instance.CreateTable<SubItem>();
+        SQLiteHelper.Instance.CreateTable<ProfileItem>();
+        var id = $"held-{Guid.NewGuid():N}";
+        await SQLiteHelper.Instance.ReplaceAsync(new SubItem { Id = id, Url = "http://127.0.0.1/sub", Remarks = "held" });
+        var pause = new SwitchPause();
+        var scheduled = new SubscriptionHandler(config, false, (_, _) =>
+        {
+            pause.Protect(new(1, AppRoute.Unknown));
+            return Task.CompletedTask;
+        }) { CanApply = pause.CaptureProfileGuard() };
+
+        await Assert.That(await scheduled.ProcessDownloadResult(id, FullXrayConfigs, "")).IsFalse();
+        await Assert.That((await AppManager.Instance.ProfileItems(id) ?? []).Count).IsEqualTo(0);
+        var manual = new SubscriptionHandler(config, false, (_, _) => Task.CompletedTask);
+        await Assert.That(await manual.ProcessDownloadResult(id, FullXrayConfigs, "")).IsTrue();
+        await Assert.That((await AppManager.Instance.ProfileItems(id) ?? []).Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task MissingSourceNeverProducesPartialSubscription()
     {
         const string extra = "https://example.org/a, https://example.org/b";

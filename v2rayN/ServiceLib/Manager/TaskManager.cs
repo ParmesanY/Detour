@@ -5,9 +5,9 @@ public class TaskManager
     private static readonly Lazy<TaskManager> _instance = new(() => new());
     public static TaskManager Instance => _instance.Value;
     private Config _config;
-    private Func<bool, string, Task>? _updateFunc;
+    private Func<bool, string, Func<bool>?, Task>? _updateFunc;
 
-    public void RegUpdateTask(Config config, Func<bool, string, Task> updateFunc)
+    public void RegUpdateTask(Config config, Func<bool, string, Func<bool>?, Task> updateFunc)
     {
         _config = config;
         _updateFunc = updateFunc;
@@ -86,6 +86,9 @@ public class TaskManager
 
     private async Task UpdateTaskRunSubscription()
     {
+        var canApply = SwitchPause.Instance.CaptureProfileGuard();
+        if (!canApply()) return;
+
         var updateTime = ((DateTimeOffset)DateTime.Now).ToUnixTimeSeconds();
         var lstSubs = (await AppManager.Instance.SubItems())?
             .Where(t => t.AutoUpdateInterval > 0)
@@ -101,15 +104,18 @@ public class TaskManager
 
         foreach (var item in lstSubs)
         {
+            if (!canApply()) return;
             var handler = new SubscriptionHandler(_config, true, async (success, msg) =>
             {
-                await _updateFunc?.Invoke(success, msg);
+                await _updateFunc?.Invoke(success, msg, canApply);
                 if (success)
                 {
                     Logging.SaveLog($"Update subscription end. {msg}");
                 }
-            });
+            }) { CanApply = canApply };
             await handler.UpdateProcess(item.Id);
+            // Leave a deferred update due for the first tick after protection ends.
+            if (!canApply()) return;
             item.UpdateTime = updateTime;
             await ConfigHandler.AddSubItem(_config, item);
             await Task.Delay(1000);
@@ -125,7 +131,7 @@ public class TaskManager
             using var downloadService = await DownloadService.CreateDownloadServiceWithCheck(_config.CheckUpdateItem.UpdateViaProxy);
             await new UpdateService(downloadService, _config, async (success, msg) =>
             {
-                await _updateFunc?.Invoke(false, msg);
+                await _updateFunc?.Invoke(false, msg, null);
             }).UpdateGeoFileAll();
         }
     }
@@ -140,7 +146,7 @@ public class TaskManager
         var msgs = await updateService.CheckHasUpdateOnlyAll();
         foreach (var msg in msgs)
         {
-            await _updateFunc?.Invoke(false, msg);
+            await _updateFunc?.Invoke(false, msg, null);
         }
         NoticeManager.Instance.Enqueue(string.Join("\n", msgs));
 

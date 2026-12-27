@@ -130,15 +130,20 @@ public class CoreManager
 
     /// <param name="mainContext">Resolved main context (with pre-socks ports already merged if applicable).</param>
     /// <param name="preContext">Optional pre-socks context passed to <see cref="CoreStartPreService"/>.</param>
-    public async Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
+    public Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
+        => TryLoadCore(mainContext, preContext, null);
+
+    internal async Task<bool> TryLoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, Func<bool>? canApply)
     {
         await _coreGate.WaitAsync();
         try
         {
+            if (canApply?.Invoke() == false) return false;
             // A full reload can replace config.json before it stops the previous processes.
             await StopRecoveryAsync();
             await StopBalanceAsync();
             await LoadCoreLocked(mainContext, preContext);
+            return true;
         }
         catch
         {

@@ -7,6 +7,7 @@ public class SubscriptionHandler(
 {
     private readonly Config _config = config;
     private readonly bool _blProxy = blProxy;
+    internal Func<bool>? CanApply { get; init; }
 
     public async Task UpdateProcess(string subId)
     {
@@ -41,6 +42,7 @@ public class SubscriptionHandler(
 
                 // Get all subscription content (main subscription + additional subscriptions)
                 var result = await processor.DownloadAllSubscriptions();
+                if (CanApply?.Invoke() == false) return;
                 if (processor.UserInfo is { } info)
                 {
                     item.InfoUsed = info.Used;
@@ -93,7 +95,7 @@ public class SubscriptionHandler(
         return true;
     }
 
-    private async Task<bool> ProcessDownloadResult(string id, string result, string hashCode)
+    internal async Task<bool> ProcessDownloadResult(string id, string result, string hashCode)
     {
         if (string.IsNullOrWhiteSpace(result))
         {
@@ -105,7 +107,7 @@ public class SubscriptionHandler(
 
         await updateFunc?.Invoke(false, $"{hashCode}{ResUI.MsgStartParsingSubscription}");
 
-        // Add servers to configuration
+        if (CanApply?.Invoke() == false) return false;
         var ret = await ConfigHandler.AddBatchServers(_config, result, id, true);
         if (ret <= 0)
         {
