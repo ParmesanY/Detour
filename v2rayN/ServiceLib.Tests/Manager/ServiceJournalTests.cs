@@ -83,6 +83,40 @@ public class ServiceJournalTests
     }
 
     [Test]
+    [Arguments("wifi|3|4", "wifi|3|4", true, 1)]
+    [Arguments("eth|5|6", "eth|5|6", true, 1)]
+    [Arguments("eth|5|6", "eth|5|6", false, 0)]
+    [Arguments("eth|5|6", "wifi|1|2", true, 0)]
+    [Arguments(null, null, true, 0)]
+    public async Task AnAnswerFromThePreviousNetworkCannotTriggerAReload(
+        string? during, string? final, bool newAnswer, int expected)
+    {
+        var network = new NetworkResumeManager();
+        var config = new Config { IndexId = "active", ResumeReconnect = false };
+        string? link = "wifi|1|2";
+        await network.HandleChangeAsync(config, false, false, _ => Task.CompletedTask, () => link, _ => Task.FromResult(true));
+        config.ResumeReconnect = true;
+        int checks = 0, reloads = 0;
+        network.ReconnectRequested += _ => reloads++;
+        await network.HandleChangeAsync(config, true, false, _ => Task.CompletedTask, () => link, _ =>
+        {
+            link = ++checks == 1 ? during : final;
+            return Task.FromResult(checks == 1 || newAnswer);
+        });
+        await Assert.That(checks).IsEqualTo(during == null ? 1 : 2);
+        await Assert.That(reloads).IsEqualTo(expected);
+        await Assert.That(network.NetworkGeneration).IsEqualTo(2);
+        await Assert.That(network.IsRecovering).IsFalse();
+
+        if (expected == 0)
+        {
+            await network.HandleChangeAsync(config, false, false, _ => Task.CompletedTask, () => "wifi|1|2",
+                _ => Task.FromResult(true));
+            await Assert.That(reloads).IsEqualTo(1);
+        }
+    }
+
+    [Test]
     public async Task OfflineAndManualChangeDuringRecoveryDoNotReloadOrLeaveFailoverPaused()
     {
         var config = new Config { IndexId = "active" };

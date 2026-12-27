@@ -94,8 +94,9 @@ public sealed class NetworkResumeManager
                 {
                     Logging.SaveLog($"{_tag}: woke up, the PC was asleep for about {(int)gap.TotalMinutes} min");
                 }
+                Stopwatch? waiting = null;
                 await HandleChangeAsync(AppManager.Instance.Config, slept, routeLost, SettleAsync, Fingerprint,
-                    WaitForInternetAsync, token);
+                    ct => WaitForInternetAsync(waiting ??= Stopwatch.StartNew(), ct), token);
                 last = DateTime.UtcNow;
             }
             catch (OperationCanceledException)
@@ -150,7 +151,20 @@ public sealed class NetworkResumeManager
             if (!online) return;
             token.ThrowIfCancellationRequested();
 
-            _fingerprint = fingerprint();
+            var current = fingerprint();
+            if (current != observed)
+            {
+                // A reply from the old link cannot confirm the new one. Retry once within the same time budget.
+                _fingerprint = null;
+                if (current == null || !await waitForInternet(token)) return;
+                token.ThrowIfCancellationRequested();
+                if (current != fingerprint())
+                {
+                    _addressChanged = true;
+                    return;
+                }
+            }
+            _fingerprint = current;
             // The user may already have switched profiles or disabled reconnection while offline.
             if (!reconnect || config.ResumeReconnect == false || originalServer != config.IndexId)
             {
@@ -173,20 +187,16 @@ public sealed class NetworkResumeManager
         }
     }
 
-    private static async Task<bool> WaitForInternetAsync(CancellationToken token)
+    private static async Task<bool> WaitForInternetAsync(Stopwatch waiting, CancellationToken token)
     {
         // Reloading before the network is up just fails again: wait for the plain internet.
-        var deadline = DateTime.UtcNow + WaitForInternet;
-        while (!await ZapretWatchdog.ProbeInternetAsync(InternetProbeUrl, token))
+        while (waiting.Elapsed < WaitForInternet)
         {
-            if (DateTime.UtcNow > deadline)
-            {
-                Logging.SaveLog($"{_tag}: no internet {WaitForInternet.TotalSeconds} s after the change, not reconnecting");
-                return false;
-            }
+            if (await ZapretWatchdog.ProbeInternetAsync(InternetProbeUrl, token)) return true;
             await Task.Delay(Tick, token);
         }
-        return true;
+        Logging.SaveLog($"{_tag}: no internet {WaitForInternet.TotalSeconds} s after the change, not reconnecting");
+        return false;
     }
 
     /// <summary>A tick that took far longer than its delay: the PC was asleep or hibernated.</summary>
