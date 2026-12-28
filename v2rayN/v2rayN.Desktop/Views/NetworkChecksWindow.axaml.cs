@@ -4,8 +4,9 @@ public partial class NetworkChecksWindow : Window
 {
     private readonly NetworkChecksViewModel _model = new();
 
-    internal void SelectPage(bool sessions)
+    internal void SelectPage(bool sessions, int? number = null)
     {
+        _model.FocusSession(number);
         pages.SelectedIndex = sessions ? 1 : 0;
         body.ScrollToHome();
     }

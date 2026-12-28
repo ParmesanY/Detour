@@ -29,6 +29,8 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         _manager = new WindowNotificationManager(TopLevel.GetTopLevel(this)) { MaxItems = 3, Position = NotificationPosition.TopRight };
 
         KeyDown += MainWindow_KeyDown;
+        BrowserBridgeManager.Instance.ServiceRequested += OnServiceRequested;
+        Closed += (_, _) => BrowserBridgeManager.Instance.ServiceRequested -= OnServiceRequested;
         menuSettingsSetUWP.Click += MenuSettingsSetUWP_Click;
         menuPromotion.Click += MenuPromotion_Click;
         menuCheckUpdate.Click += MenuCheckUpdate_Click;
@@ -354,6 +356,25 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
     #endregion Event
 
     #region UI
+
+    internal async Task ShowServiceRuleAsync(string host)
+    {
+        navList.SelectedIndex = 1;
+        if (pageRules.Content is not ConnectionRulesView { DataContext: ConnectionRulesViewModel rules } view) return;
+        view.RulePreviewPanel.ScrollToHome();
+        await rules.PreviewServiceAsync(host);
+    }
+
+    private void OnServiceRequested(string id) => Dispatcher.UIThread.Post(() => ShowServices(id));
+
+    internal void ShowServices(string? id = null)
+    {
+        if (id != null) ShowHideWindow(true);
+        var window = OwnedWindows.OfType<ServicesWindow>().FirstOrDefault() ?? new ServicesWindow();
+        if (id != null) window.Model.Open(id);
+        if (window.IsVisible) window.Activate();
+        else window.Show(this);
+    }
 
     public void ShowHideWindow(bool? blShow)
     {

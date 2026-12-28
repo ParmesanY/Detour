@@ -25,6 +25,7 @@ public sealed class BrowserBridgeManager
 
     /// <summary>Raised after the extension changed a rule: the rules page reloads.</summary>
     public event Action? RulesChanged;
+    public event Action<string>? ServiceRequested;
 
     public bool IsRunning => _listener != null;
 
@@ -163,8 +164,47 @@ public sealed class BrowserBridgeManager
         return list;
     }
 
-    /// <summary>Answers one request. <paramref name="apply"/> stores the changed rules (Detour: save, reload).</summary>
-    public static async Task<Response> HandleAsync(Request req, Config config, int port, Func<List<ConnectionRule>, Task<bool>> apply)
+    private static readonly byte[] PreviewKey = RandomNumberGenerator.GetBytes(32);
+
+    // Bind approval to the proposed change and the exact local draft without sending either profile or server names.
+    private static string Ticket(Config before, string host, string mode, long revision)
+    {
+        var snapshot = RuleEdit.Snapshot.Read(before);
+        var data = new JsonArray(host, mode, before.IndexId, before.RecoveryRevision, revision,
+            snapshot.Mode?.ToString(), snapshot.Rules);
+        return Convert.ToHexString(HMACSHA256.HashData(PreviewKey, Encoding.UTF8.GetBytes(data.ToJsonString())));
+    }
+
+    private static JsonObject Describe(Config config, string host)
+    {
+        lock (ConnectionRulesManager.RulesLock)
+        {
+            var rule = SiteCheckManager.FindRule(config.ConnectionRules, host);
+            var own = config.ConnectionRules?.FirstOrDefault(r => r.Target.Trim().Equals(host, StringComparison.OrdinalIgnoreCase));
+            var service = ServiceJournal.Match(host);
+            var status = service == null ? null : ServiceJournal.Instance.Read(service.Id, DateTime.Now);
+            var effective = rule?.Mode == EConnectionMode.Block ? EConnectionMode.Block
+                : config.ConnectionRulesOverride ?? (rule == null ? (EConnectionMode?)null : ConnectionRuleCompiler.EffectiveMode(rule));
+            return new JsonObject
+            {
+                ["host"] = host,
+                ["target"] = rule?.Target,
+                ["mode"] = rule == null ? null : WireName(rule.Mode),
+                ["effective"] = effective == null ? null : WireName(effective.Value),
+                ["own"] = own != null && own == rule,
+                ["hasRule"] = own != null,
+                ["manual"] = own != null && !SiteAutoFixPolicy.IsAutoAdded(own),
+                ["pinned"] = !string.IsNullOrEmpty(own?.Server),
+                ["service"] = service?.Name,
+                ["health"] = status?.Health.ToString(),
+                ["checkedAt"] = status?.CheckedAt?.ToString("HH:mm:ss"),
+                ["route"] = status?.Route is { } route ? WireName(route) : null,
+            };
+        }
+    }
+
+    internal static async Task<Response> HandleAsync(Request req, Config config, int port,
+        Func<RuleEdit, Func<bool>, Task<int>> apply, Action<string>? open = null)
     {
         var origin = req.Headers.GetValueOrDefault("Origin");
         if (!HostAllowed(req.Headers.GetValueOrDefault("Host"), port) || !OriginAllowed(origin))
@@ -186,49 +226,68 @@ public sealed class BrowserBridgeManager
             return new(401, """{"error":"pairing code"}""", allow);
         }
 
-        var host = SiteCheckManager.NormalizeHost(req.Method == "GET"
-            ? req.Query.GetValueOrDefault("host")
-            : JsonUtils.ParseJson(req.Body)?["host"]?.ToString());
-        if (req.Path != "/v1/rule")
-        {
+        if (req.Path is not ("/v1/rule" or "/v1/preview" or "/v1/service"))
             return new(404, """{"error":"not found"}""", allow);
-        }
-        if (host is null)
+        if (req.Method != "POST" && !(req.Method == "GET" && req.Path == "/v1/rule"))
+            return new(405, """{"error":"method"}""", allow);
+
+        var body = req.Method == "POST" ? JsonUtils.ParseJson(req.Body) as JsonObject : null;
+        var host = SiteCheckManager.NormalizeHost(req.Method == "GET" ? req.Query.GetValueOrDefault("host") : body?["host"]?.ToString(), false);
+        if (host == null) return new(400, """{"error":"host"}""", allow);
+        if (req.Path == "/v1/service")
         {
-            return new(400, """{"error":"host"}""", allow);
+            if (ServiceJournal.Match(host) is not { } service || open == null)
+                return new(404, """{"error":"service"}""", allow);
+            open(service.Id);
+            return new(204, "", allow);
         }
 
-        if (req.Method == "POST")
+        var before = config.RuleDraft();
+        // Keep site-wide edits for www unless that would hide a more specific rule.
+        if (host.StartsWith("www.", StringComparison.Ordinal) && host[4..].Contains('.')
+            && !before.ConnectionRules.Any(r => r.Target.Trim().Equals(host, StringComparison.OrdinalIgnoreCase))
+            && SiteCheckManager.FindRule(before.ConnectionRules, host) == SiteCheckManager.FindRule(before.ConnectionRules, host[4..]))
+            host = host[4..];
+        if (req.Method == "GET") return new(200, Describe(before, host).ToJsonString(), allow);
+
+        var name = body?["mode"]?.ToString()?.ToLowerInvariant() ?? "";
+        EConnectionMode? mode = null;
+        if (name != "remove")
         {
-            var modeName = JsonUtils.ParseJson(req.Body)?["mode"]?.ToString() ?? string.Empty;
-            EConnectionMode? mode = null;
-            if (!modeName.Equals("remove", StringComparison.OrdinalIgnoreCase))
-            {
-                if (!Modes.TryGetValue(modeName, out var m))
-                {
-                    return new(400, """{"error":"mode"}""", allow);
-                }
-                mode = m;
-            }
-            if (!await apply(SetSiteRule(config.ConnectionRules, host, mode)))
-            {
-                return new(429, """{"error":"too many changes"}""", allow);
-            }
+            if (!Modes.TryGetValue(name, out var value)) return new(400, """{"error":"mode"}""", allow);
+            mode = value;
+        }
+        var after = before.RuleDraft();
+        after.ConnectionRules = SetSiteRule(before.ConnectionRules, host, mode);
+        var edit = new RuleEdit(before, after);
+        var pause = SwitchPause.Instance.Current;
+        var ticket = Ticket(before, host, name, pause.Revision);
+        var current = Describe(before, host);
+        if (req.Path == "/v1/preview")
+        {
+            current["after"] = Describe(after, host);
+            current["ticket"] = ticket;
+            current["changed"] = edit.Changed;
+            current["protected"] = pause.ProfileHeld;
+            return new(200, current.ToJsonString(), allow);
         }
 
-        var rule = SiteCheckManager.FindRule(config.ConnectionRules, host);
-        return new(200, new JsonObject
+        // Old extensions can add a rule. Overwriting a manual choice always needs a fresh preview.
+        var supplied = body?["ticket"]?.ToString();
+        if (supplied != ticket && (supplied != null || current["manual"]!.GetValue<bool>()))
+            return new(409, """{"error":"preview"}""", allow);
+        if (edit.Changed)
         {
-            ["host"] = host,
-            ["target"] = rule?.Target,
-            ["mode"] = rule is null ? null : WireName(rule.Mode),
-            ["own"] = rule != null && rule.Target.Trim().Equals(host, StringComparison.OrdinalIgnoreCase),
-        }.ToJsonString(), allow);
+            bool Current() => pause == SwitchPause.Instance.Current
+                && TokenValid(req.Headers.GetValueOrDefault("Authorization"), config.BrowserBridge?.Token);
+            var status = await apply(edit, Current);
+            if (status != 200) return new(status, """{"error":"not applied"}""", allow);
+        }
+        return new(200, Describe(config, host).ToJsonString(), allow);
     }
-
     public static string Format(Response r)
     {
-        var reason = r.Status switch { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 429 => "Too Many Requests", _ => "Error" };
+        var reason = r.Status switch { 200 => "OK", 204 => "No Content", 400 => "Bad Request", 401 => "Unauthorized", 403 => "Forbidden", 404 => "Not Found", 405 => "Method Not Allowed", 409 => "Conflict", 429 => "Too Many Requests", _ => "Error" };
         var body = Encoding.UTF8.GetByteCount(r.Body);
         var sb = new StringBuilder();
         sb.Append($"HTTP/1.1 {r.Status} {reason}\r\n");
@@ -323,7 +382,7 @@ public sealed class BrowserBridgeManager
                 var req = raw is null ? null : Parse(raw);
                 var resp = req is null
                     ? new Response(400, """{"error":"request"}""")
-                    : await HandleAsync(req, AppManager.Instance.Config, port, ApplyRulesAsync);
+                    : await HandleAsync(req, AppManager.Instance.Config, port, ApplyRulesAsync, ServiceRequested);
                 var bytes = Encoding.UTF8.GetBytes(Format(resp));
                 await stream.WriteAsync(bytes, timeout.Token);
             }
@@ -376,27 +435,23 @@ public sealed class BrowserBridgeManager
         return null;
     }
 
-    private async Task<bool> ApplyRulesAsync(List<ConnectionRule> rules)
+    private async Task<int> ApplyRulesAsync(RuleEdit edit, Func<bool> current)
     {
         var now = DateTime.UtcNow;
         lock (_changes)
         {
             _changes.RemoveAll(t => now - t > TimeSpan.FromMinutes(1));
-            if (_changes.Count >= MaxChangesPerMinute)
-            {
-                return false;
-            }
+            if (_changes.Count >= MaxChangesPerMinute) return 429;
             _changes.Add(now);
         }
         var config = AppManager.Instance.Config;
-        lock (ConnectionRulesManager.RulesLock)
-        {
-            config.ConnectionRules = rules;
-        }
-        await ConfigHandler.SaveConfig(config);
+        bool Ready() => IsRunning && config.BrowserBridge?.Enabled == true && current();
+        if (!Ready() || !edit.Current(config)) return 409;
+        if (await ConfigHandler.SaveConfig(config, edit, Ready) != 0)
+            return Ready() && edit.Current(config) ? 500 : 409;
         Logging.SaveLog($"{_tag}: rules changed from the browser");
         RulesChanged?.Invoke();
         AppEvents.CoreReloadRequested.Publish();
-        return true;
+        return 200;
     }
 }

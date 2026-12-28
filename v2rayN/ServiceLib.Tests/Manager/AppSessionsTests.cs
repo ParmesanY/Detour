@@ -434,6 +434,113 @@ public class AppSessionsTests
         await Assert.That(_apps.Read().Rows.Single().Results).IsEmpty();
     }
 
+    private static ConnectionItem Site(string flow, string host, string protocol = "tcp")
+    {
+        var item = Flow(flow, protocol);
+        return item with { metadata = item.metadata! with { host = host }, start = DateTime.UtcNow.AddSeconds(-10) };
+    }
+
+    [Test]
+    public async Task RecheckRejectsOtherServicesAndUnidentifiedTabsOnTheSameBrowserPath()
+    {
+        var video = SplitRoutes();
+        _owners["tab"] = Call;
+        var movie = Site("call", "r1.googlevideo.com.");
+        var voice = Site("other", "discord.com", "udp");
+        Poll(movie, voice);
+        var browser = _apps.Read().Rows.Single(r => r.Owners.Contains(Call));
+        _apps.Protect(_apps.Read().Rows.Single(r => r.Owners.Contains(Other)).Number);
+        AppSessions.Action Plan() => _apps.Read().Plan(browser.Number, video.Scope, _pause.Current, browser.Owners, "youtube", true);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Recover);
+        Poll(movie, voice, Site("tab", "www.twitch.tv"));
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Shared);
+        Poll(movie, voice, Site("tab", "PRIVATE.invalid"));
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Shared);
+        Poll(Site("call", "www.youtube.com"), voice);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.None);
+        Poll(movie with { metadata = movie.metadata! with { sniffHost = "discord.com" } }, voice);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.None);
+        Poll(movie with { metadata = movie.metadata! with { sniffHost = "www.youtube.com" } }, voice);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.None);
+        Poll(movie, voice);
+        _apps.Protect(browser.Number);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Protected);
+    }
+
+    [Test]
+    public async Task ServiceCardSeparatesHomepageFromMediaAndProtection()
+    {
+        SplitRoutes();
+        var page = new ServiceStatus(ServiceHealth.Working, DateTime.Now, null, null, null, null);
+        string Status() => ServiceLib.ViewModels.ServiceCenterViewModel.CardStatus(page, "youtube", _apps.Read());
+        await Assert.That(Status()).IsEqualTo(AppText.CenterPageOk);
+        var movie = Site("call", "r1.googlevideo.com");
+        Poll(movie);
+        await Assert.That(Status()).IsEqualTo(AppText.CenterWaiting);
+        Poll(movie with { download = 8192 });
+        await Assert.That(Status()).IsEqualTo(AppText.CenterReceived);
+        _apps.Protect(_apps.Read().Rows.Single().Number);
+        await Assert.That(Status()).IsEqualTo(AppText.Protected);
+    }
+
+    [Test]
+    public async Task OnlyMediaDeltasConfirmAServiceRecoveryAndTheReportOmitsHosts()
+    {
+        var video = SplitRoutes();
+        video.Session = _history;
+        _owners["thumb"] = _owners["tab"] = Call;
+        var movie = Site("call", "r1.googlevideo.com");
+        var thumb = Site("thumb", "i.ytimg.com");
+        var other = Site("tab", "twitch.tv");
+        Poll(movie, thumb);
+        var app = _apps.Read().Rows.Single().Number;
+        var ready = video.WaitForNextAsync(false, default, TimeSpan.FromSeconds(10));
+        await Assert.That(video.RequestRetry(true, new(app, () => true, "youtube", true))).IsTrue();
+        await ready;
+        video.Decision(CheckEvent.Switched);
+        video.Measured(video.FullScore);
+        video.CompleteCheck(true);
+        Poll(movie, thumb, other);
+        Poll(movie, thumb with { download = 5010 }, other with { download = 9000 });
+        await Assert.That(_apps.Read().Rows.Single().Results[video.Scope].DataMs).IsNull();
+        Poll(movie with { download = 8192 }, thumb, other);
+        var events = _history.Snapshot();
+        await Assert.That(events.First().Event).IsEqualTo(CheckEvent.PathReceived);
+        await Assert.That(events.All(e => e.ServiceId == "youtube" && e.Attempt == events[^1].Sequence)).IsTrue();
+        var timeline = CheckReport.ServiceHistory([], events);
+        await Assert.That(timeline.Split("YouTube").Length).IsEqualTo(2);
+        await Assert.That(timeline).Contains(AppText.CheckAction(CheckEvent.Switched));
+        await Assert.That(timeline).Contains(AppText.CheckAction(CheckEvent.PathReceived));
+        await Assert.That(timeline.Contains("PRIVATE") || timeline.Contains(".exe") || timeline.Contains("googlevideo.com")).IsFalse();
+        var report = CheckReport.Build(_history, ServiceCheckMode.Standard, _progress);
+        await Assert.That(report.Contains("PRIVATE") || report.Contains(".exe") || report.Contains("googlevideo.com")).IsFalse();
+    }
+
+    [Test]
+    public async Task ASecondMediaSessionCannotConfirmAnEarlierInterruptedAttempt()
+    {
+        var video = SplitRoutes();
+        video.Session = _history;
+        _owners["page"] = Call;
+        var movie = Site("call", "r1.googlevideo.com");
+        var page = Site("page", "youtube.com");
+        Poll(movie, page);
+        var app = _apps.Read().Rows.Single().Number;
+        var ready = video.WaitForNextAsync(false, default, TimeSpan.FromSeconds(10));
+        await Assert.That(video.RequestRetry(true, new(app, () => true, "youtube", true))).IsTrue();
+        await ready;
+        video.Measured(video.FullScore);
+        video.CompleteCheck(true);
+        Poll(movie, page);
+        await Assert.That(_apps.Read().Rows.Single().Results[video.Scope].Attributed).IsTrue();
+        Poll(page);
+        var replacement = movie with { start = DateTime.UtcNow };
+        Poll(replacement, page);
+        Poll(replacement with { download = 5010 }, page);
+        await Assert.That(_apps.Read().Rows.Single().Results.ContainsKey(video.Scope)).IsFalse();
+        await Assert.That(_history.Snapshot().Any(e => e.Event is CheckEvent.PathReceived or CheckEvent.NewFlowReceived)).IsFalse();
+    }
+
     [Test]
     public async Task RecoveryRequiresAKnownExclusiveGroupAndHonorsBothProtections()
     {

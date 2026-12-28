@@ -22,6 +22,8 @@ public partial class MainWindow
 
         App.Current.SessionEnding += Current_SessionEnding;
         Closing += MainWindow_Closing;
+        BrowserBridgeManager.Instance.ServiceRequested += OnServiceRequested;
+        Closed += (_, _) => BrowserBridgeManager.Instance.ServiceRequested -= OnServiceRequested;
         PreviewKeyDown += MainWindow_PreviewKeyDown;
         menuSettingsSetUWP.Click += MenuSettingsSetUWP_Click;
         menuClose.Click += MenuClose_Click;
@@ -461,6 +463,25 @@ public partial class MainWindow
 
     /// <summary>Home page tools: site check and block check sit on the rules page.</summary>
     public void ShowRulesPage() => navRules.IsChecked = true;
+
+    internal async Task ShowServiceRuleAsync(string host)
+    {
+        ShowRulesPage();
+        if (pageRules.Content is not ConnectionRulesView { ViewModel: { } rules } view) return;
+        view.RulePreviewPanel.ScrollToHome();
+        await rules.PreviewServiceAsync(host);
+    }
+
+    private void OnServiceRequested(string id) => Dispatcher.BeginInvoke(() => ShowServices(id));
+
+    internal void ShowServices(string? id = null)
+    {
+        if (id != null) ShowHideWindow(true);
+        var window = OwnedWindows.OfType<ServicesWindow>().FirstOrDefault() ?? new ServicesWindow { Owner = this };
+        if (id != null) window.Model.Open(id);
+        if (window.IsVisible) window.Activate();
+        else window.Show();
+    }
 
     private void ShowPage(FrameworkElement page)
     {

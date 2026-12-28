@@ -80,6 +80,7 @@
         </DockPanel>
 
         <ScrollViewer
+            x:Name="RulePreviewPanel"
             Grid.Row="1"
             Grid.Column="2"
             Padding="0,0,12,0"

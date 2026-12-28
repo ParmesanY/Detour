@@ -16,15 +16,15 @@ public static partial class AppText
 
     public static string ServicesTitle => T("Сервисы", "Services");
     public static string ServicesHint => T(
-        "Проверка через Detour читает до 24 КиБ без перехода по ссылкам. Время до TLS включает подключение к прокси. Данные актуальны пять минут.",
-        "Detour reads up to 24 KiB without following redirects. Time to TLS includes the proxy connection. Results stay current for five minutes.");
+        "По кнопке Detour проверит страницу и известные узлы сервиса через локальный прокси. До 24 КиБ на адрес, без перехода по ссылкам. Результаты актуальны пять минут.",
+        "Check tests the page and known endpoints via the local proxy. Up to 24 KiB per endpoint, no redirects. Results stay current for five minutes.");
     public static string ServiceBatch(ServiceBatchHealth status) => status switch
     {
-        ServiceBatchHealth.Working => T("Все три проверки прошли", "All three checks passed"),
-        ServiceBatchHealth.Partial => T("Часть сервисов недоступна. Другие проверки прошли.", "Some services failed while others passed."),
-        ServiceBatchHealth.CoreOffline => T("Все три проверки остановились на локальном прокси.", "All three checks stopped at the local proxy."),
-        ServiceBatchHealth.NoResponse => T("Ни один из трёх сервисов не прислал заголовки HTTP.", "None of the three services returned HTTP headers."),
-        ServiceBatchHealth.HttpErrors => T("Все три проверки завершились с ошибкой. Получен хотя бы один ответ HTTP.", "All checks failed. At least one HTTP response was received."),
+        ServiceBatchHealth.Working => T("Все страницы ответили", "All pages responded"),
+        ServiceBatchHealth.Partial => T("Часть страниц не прошла проверку", "Some pages failed the check"),
+        ServiceBatchHealth.CoreOffline => T("Локальный прокси недоступен", "Local proxy unavailable"),
+        ServiceBatchHealth.NoResponse => T("Нет ответов HTTP", "No HTTP responses"),
+        ServiceBatchHealth.HttpErrors => T("Проверки страниц завершились с ошибками HTTP", "Page checks failed with HTTP errors"),
         _ => string.Empty,
     };
 
@@ -60,15 +60,14 @@ public static partial class AppText
     }
     public static string ServiceCheckTime => T("HTTPS · {0} мс", "HTTPS · {0} ms");
     public static string ServiceCheck => T("Проверить", "Check");
-    public static string ServicesCheckAll => T("Проверить все три", "Check all three");
+    public static string ServicesCheckAll => T("Проверить страницы", "Check pages");
     public static string ServiceRule => T("Правило сайта", "Site rule");
     public static string ServiceDefault => T("По умолчанию", "Default");
     public static string ServiceOverride => T("Общий режим", "Override");
     public static string ServiceConnection => T("Последнее соединение", "Last connection");
     public static string ServiceUnknown => T("Нет свежих данных", "No recent data");
-    public static string ServiceHistory => T("Переключения за сеанс", "Switches this session");
-    public static string ServiceEmpty => T("Автоматических переключений между zapret и VPN пока не было.",
-        "No automatic switches between zapret and VPN yet.");
+    public static string ServiceHistory => T("События сервисов за сеанс", "Service events this session");
+    public static string ServiceEmpty => T("Переключений и проверок маршрута пока не было.", "No switches or route checks yet.");
     public static string ServiceFailed => T("Повторные сбои проверки zapret", "Repeated zapret check failures");
     public static string ServiceRecovered => T("Все адреса снова прошли проверку zapret", "All endpoints passed the zapret checks");
     public static string ServicePending => T("Новый маршрут ещё не проверен", "New route not checked yet");

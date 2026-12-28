@@ -24,12 +24,58 @@ public sealed class ServiceJournal
     private sealed record Check(DateTime At, ServiceProbeResult Result, object Batch);
     private readonly Dictionary<string, Check> _checks = [];
     private readonly Dictionary<string, object> _pending = [];
+    private static readonly string[] Defaults = ["discord", "youtube", "telegram"];
+    private static readonly Dictionary<string, ConnectionPreset?> Domains = ConnectionPresets.Services
+        .SelectMany(p => p.Domains.Select(d => (Host: d, Preset: p)))
+        .GroupBy(pair => pair.Host, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First().Preset : null, StringComparer.OrdinalIgnoreCase);
+
+    internal static ConnectionPreset? Match(string? host)
+    {
+        var name = host.AsSpan();
+        if (name.EndsWith(".")) name = name[..^1];
+        if (name.Length is 0 or > 253) return null;
+        var lookup = Domains.GetAlternateLookup<ReadOnlySpan<char>>();
+        while (true)
+        {
+            if (lookup.TryGetValue(name, out var preset)) return preset;
+            var dot = name.IndexOf('.');
+            if (dot is <= 0 or > 63 || name[0] == '-' || name[dot - 1] == '-') return null;
+            foreach (var c in name[..dot])
+                if (!char.IsAsciiLetterOrDigit(c) && c != '-') return null;
+            name = name[(dot + 1)..];
+        }
+    }
+
+    internal static ConnectionPreset? Identify(MetadataItem metadata, out bool media)
+    {
+        static bool Video(string host)
+        {
+            var name = host.AsSpan().TrimEnd('.');
+            return name.Equals("googlevideo.com", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".googlevideo.com", StringComparison.OrdinalIgnoreCase);
+        }
+
+        media = false;
+        var host = string.IsNullOrEmpty(metadata.host) ? metadata.sniffHost : metadata.host;
+        if (host == null || Match(host) is not { } service) return null;
+        var video = service.Id == "youtube" && Video(host);
+        if (metadata.sniffHost is { Length: > 0 } sniff && !host.Equals(sniff, StringComparison.OrdinalIgnoreCase)
+            && (Match(sniff) != service || Video(sniff) != video)) return null;
+        media = video;
+        return service;
+    }
 
     public static List<ConnectionPreset> Pins(Config config)
     {
-        var ids = (config.PinnedServiceIds ?? []).Concat(["discord", "youtube", "telegram"]);
-        return ids.Distinct().Select(id => ConnectionPresets.Services.FirstOrDefault(p => p.Id == id))
-            .OfType<ConnectionPreset>().Take(3).ToList();
+        var ids = config.PinnedServiceIds;
+        var pins = (ids ?? []).Distinct().Select(id => ConnectionPresets.Services.FirstOrDefault(p => p.Id == id))
+            .OfType<ConnectionPreset>().ToList();
+        if (ids == null || pins.Count != ids.Count)
+            foreach (var id in Defaults)
+                if (pins.Count < Defaults.Length && pins.All(p => p.Id != id))
+                    pins.Add(ConnectionPresets.Services.First(p => p.Id == id));
+        return pins;
     }
 
     public IReadOnlyList<ServiceDecision> Decisions()
@@ -80,8 +126,7 @@ public sealed class ServiceJournal
         {
             foreach (var c in connections)
             {
-                var host = string.IsNullOrEmpty(c.metadata?.host) ? c.metadata?.sniffHost : c.metadata.host;
-                if (string.IsNullOrEmpty(host) || c.start == default || c.chains is not { Count: > 0 } tags
+                if (c.metadata == null || c.start == default || c.chains is not { Count: > 0 } tags
                     || tags.Any(t => t.StartsWith("dns", StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
@@ -92,19 +137,10 @@ public sealed class ServiceJournal
                     continue;
                 }
                 ServiceProbe.ObserveConnection(c);
-                foreach (var p in pins)
-                {
-                    if (_connections.TryGetValue(p.Id, out var previous) && previous.At >= at)
-                    {
-                        continue;
-                    }
-                    if (p.Domains.Any(d => host.Equals(d, StringComparison.OrdinalIgnoreCase)
-                        || host.EndsWith("." + d, StringComparison.OrdinalIgnoreCase))
-                        && !(_decisions.FirstOrDefault(d => d.ServiceId == p.Id)?.At > at))
-                    {
-                        _connections[p.Id] = (at, Route(tags));
-                    }
-                }
+                if (Identify(c.metadata, out _) is not { } p || !pins.Contains(p)
+                    || _connections.TryGetValue(p.Id, out var previous) && previous.At >= at
+                    || _decisions.FirstOrDefault(d => d.ServiceId == p.Id)?.At > at) continue;
+                _connections[p.Id] = (at, Route(tags));
             }
         }
     }
@@ -138,14 +174,15 @@ public sealed class ServiceJournal
         => !_pending.ContainsKey(id) && _checks.TryGetValue(id, out var check)
             && now >= check.At && now - check.At <= FreshFor ? check : null;
 
-    // Never combine independent checks, or call three failed sites a confirmed VPN outage.
+    // Never combine independent checks or infer a VPN outage from failed sites.
     public ServiceBatchHealth BatchHealth(Config config, DateTime now)
     {
         var pins = Pins(config);
         lock (_gate)
         {
             var checks = pins.Select(p => FreshCheck(p.Id, now)).OfType<Check>().ToArray();
-            if (checks.Length != 3 || checks.Any(c => c.Batch != checks[0].Batch)) return ServiceBatchHealth.Unknown;
+            if (checks.Length == 0 || checks.Length != pins.Count || checks.Any(c => c.Batch != checks[0].Batch))
+                return ServiceBatchHealth.Unknown;
             if (checks.All(c => c.Result.Health == ServiceHealth.CoreOffline)) return ServiceBatchHealth.CoreOffline;
             if (checks.All(c => c.Result.Health == ServiceHealth.Working)) return ServiceBatchHealth.Working;
             if (checks.Any(c => c.Result.Health == ServiceHealth.Working)) return ServiceBatchHealth.Partial;
@@ -153,11 +190,12 @@ public sealed class ServiceJournal
         }
     }
 
-    public Task CheckPinnedAsync(Config config, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
+    public async Task CheckPinnedAsync(Config config, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
         CancellationToken ct)
     {
         var batch = new object();
-        return Task.WhenAll(Pins(config).Select(p => RunAsync(p, probe, ct, config, batch)));
+        using var slots = new SemaphoreSlim(3);
+        await Task.WhenAll(Pins(config).Select(p => RunAsync(p, probe, ct, config, batch, slots)));
     }
 
     public Task CheckAsync(ConnectionPreset preset, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
@@ -165,11 +203,13 @@ public sealed class ServiceJournal
 
     // A check can finish after a reload or switch. Only the owner of the current attempt may commit it.
     private async Task RunAsync(ConnectionPreset preset, Func<ConnectionPreset, CancellationToken, Task<ServiceProbeResult>> probe,
-        CancellationToken ct, Config config, object batch)
+        CancellationToken ct, Config config, object batch, SemaphoreSlim? slots = null)
     {
         ct.ThrowIfCancellationRequested();
         var id = preset.Id;
         var server = config.IndexId;
+        var revision = config.RecoveryRevision;
+        var network = NetworkResumeManager.Instance.NetworkGeneration;
         var ticket = new object();
         List<ConnectionRule>? rules;
         EConnectionMode? forced;
@@ -183,15 +223,26 @@ public sealed class ServiceJournal
             if (!_pending.TryAdd(id, ticket)) return;
             _checks.Remove(id);
         }
+        bool IsCurrent() => _pending.GetValueOrDefault(id) == ticket && ReferenceEquals(config.ConnectionRules, rules)
+            && forced == config.ConnectionRulesOverride && server == config.IndexId && revision == config.RecoveryRevision
+            && network == NetworkResumeManager.Instance.NetworkGeneration;
+        var entered = false;
         try
         {
+            if (slots != null)
+            {
+                await slots.WaitAsync(ct);
+                entered = true;
+                lock (ConnectionRulesManager.RulesLock)
+                lock (_gate)
+                    if (!IsCurrent()) return;
+            }
             var result = await probe(preset, ct);
             ct.ThrowIfCancellationRequested();
             lock (ConnectionRulesManager.RulesLock)
             lock (_gate)
             {
-                if (_pending.GetValueOrDefault(id) != ticket || !ReferenceEquals(config.ConnectionRules, rules)
-                    || forced != config.ConnectionRulesOverride || server != config.IndexId) return;
+                if (!IsCurrent()) return;
                 var now = DateTime.Now;
                 _checks[id] = new(now, result, batch);
                 var index = _decisions.FindIndex(d => d.ServiceId == id);
@@ -210,6 +261,7 @@ public sealed class ServiceJournal
             {
                 if (_pending.GetValueOrDefault(id) == ticket) _pending.Remove(id);
             }
+            if (entered) slots!.Release();
         }
     }
 }

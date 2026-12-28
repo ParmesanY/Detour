@@ -269,6 +269,12 @@ public static class SiteCheckManager
         return ServiceProbe.RunAsync(ServiceProbeHost(preset), port, _timeout, ct);
     }
 
+    internal static Task<ServiceProbeResult> CheckServiceDetailsAsync(ConnectionPreset service, CancellationToken ct)
+    {
+        var port = AppManager.Instance.GetLocalPort(EInboundProtocol.socks);
+        return ServiceProbe.DetailsAsync(service.Id, (host, path) => ServiceProbe.RunAsync(host, port, _timeout, ct, path: path));
+    }
+
     private static async Task<bool> IsListeningAsync(int port, CancellationToken ct)
     {
         try

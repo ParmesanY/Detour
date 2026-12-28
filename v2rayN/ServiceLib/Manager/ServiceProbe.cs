@@ -1,12 +1,15 @@
 namespace ServiceLib.Manager;
 
 public enum ProbeStage { LocalProxy, Tunnel, Headers, Body, HttpError, Complete }
+internal enum ServiceEndpoint { Thumbnails, Video, Gateway, Attachments, Media }
 
 /// <summary>Elapsed times are cumulative from the same clock. No URLs, response text or server names.</summary>
 public sealed record ServiceProbeResult(ProbeStage Stage, TimeSpan Total, bool TimedOut = false,
     TimeSpan? ProxyReady = null, TimeSpan? TlsReady = null, TimeSpan? HeadersReady = null,
     int? StatusCode = null, int BytesRead = 0, int? ExitNumber = null)
 {
+    internal IReadOnlyList<(ServiceEndpoint Endpoint, ServiceProbeResult Reply)> Parts { get; init; } = [];
+
     public ServiceHealth Health => Stage switch
     {
         ProbeStage.LocalProxy => ServiceHealth.CoreOffline,
@@ -85,8 +88,29 @@ internal static class ServiceProbe
         if (tag != null) RecordExit(port, string.IsNullOrEmpty(m.host) ? m.sniffHost : m.host, tag);
     }
 
+    // Only the built-in targets may be contacted. A media endpoint reply says nothing about playback.
+    internal static async Task<ServiceProbeResult> DetailsAsync(string id,
+        Func<string, string, Task<ServiceProbeResult>> probe)
+    {
+        var preset = ConnectionPresets.Services.Single(p => p.Id == id);
+        var home = probe(SiteCheckManager.ServiceProbeHost(preset), "/");
+        ServiceEndpoint[] endpoints = id switch
+        {
+            "youtube" => [ServiceEndpoint.Thumbnails, ServiceEndpoint.Video],
+            "discord" => [ServiceEndpoint.Gateway, ServiceEndpoint.Attachments, ServiceEndpoint.Media],
+            _ => [],
+        };
+        var parts = endpoints.Select((_, i) =>
+        {
+            var uri = new Uri(preset.ProbeUrls![i + 1]);
+            return probe(uri.Host, uri.AbsolutePath);
+        });
+        var replies = await Task.WhenAll(parts.Prepend(home));
+        return replies[0] with { Parts = endpoints.Zip(replies.Skip(1)).ToArray() };
+    }
+
     internal static async Task<ServiceProbeResult> RunAsync(string host, int port, TimeSpan timeout,
-        CancellationToken ct, SocketsHttpHandler? handler = null)
+        CancellationToken ct, SocketsHttpHandler? handler = null, string path = "/")
     {
         ct.ThrowIfCancellationRequested();
         var clock = Stopwatch.StartNew();
@@ -145,7 +169,7 @@ internal static class ServiceProbe
         var timedOut = false;
         try
         {
-            using var response = await client.GetAsync($"https://{host}/", HttpCompletionOption.ResponseHeadersRead, token)
+            using var response = await client.GetAsync($"https://{host}{path}", HttpCompletionOption.ResponseHeadersRead, token)
                 .ConfigureAwait(false);
             headers = clock.Elapsed;
             status = (int)response.StatusCode;

@@ -19,8 +19,9 @@ internal sealed class ServiceBalancer
         new("https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg", 8192, "image/", "YouTube CDN"),
     ];
 
-    internal sealed record AppCheck(int Number, Func<bool>? CanSwitch)
+    internal sealed record AppCheck(int Number, Func<bool>? CanSwitch, string? ServiceId = null, bool Media = false)
     {
+        internal long Attempt;
         private readonly long _start = Environment.TickCount64;
         private int _retried;
         internal long ElapsedMs => Environment.TickCount64 - _start;
@@ -188,7 +189,7 @@ internal sealed class ServiceBalancer
                 if (app != null)
                 {
                     if (CheckOnly) app.Outcome = CheckEvent.AppCheckOnly;
-                    Session?.Record(CheckOnly ? CheckEvent.AppCheckOnly : CheckEvent.AppRecovery, app: app.Number, scope: Scope);
+                    Session?.Record(CheckOnly ? CheckEvent.AppCheckOnly : CheckEvent.AppRecovery, this, app.Number);
                 }
                 return _retry!.TrySetResult();
             }
@@ -545,7 +546,7 @@ internal sealed class ServiceBalancer
             {
                 group.CheckOnly = true;
                 request.Outcome = CheckEvent.AppRecheckFailed;
-                group.Session?.Record(CheckEvent.AppRecheckFailed, app: request.Number, scope: group.Scope);
+                group.Session?.Record(CheckEvent.AppRecheckFailed, group, request.Number);
             }
             return true;
         }

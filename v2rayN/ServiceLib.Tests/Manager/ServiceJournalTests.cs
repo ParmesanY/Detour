@@ -256,6 +256,20 @@ public class ServiceJournalTests
     }
 
     [Test]
+    public async Task ReturningToTheSameProfileCannotReviveAnOldCheck()
+    {
+        var journal = new ServiceJournal();
+        var config = new Config { IndexId = "active" };
+        var pending = new TaskCompletionSource<ServiceProbeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var check = journal.CheckAsync(Discord, (_, _) => pending.Task, default, config);
+        config.IndexId = "other";
+        config.IndexId = "active";
+        pending.SetResult(Sample(true));
+        await check;
+        await Assert.That(journal.Read("discord", DateTime.Now).Health).IsEqualTo(ServiceHealth.Unknown);
+    }
+
+    [Test]
     public async Task CheckDurationOnlyShownForFreshSuccess()
     {
         var journal = new ServiceJournal();
@@ -284,6 +298,7 @@ public class ServiceJournalTests
         };
         var latest = Item("cdn.DISCORD.com", Global.ProxyTag, 2);
         journal.Observe(config, now, [latest, Item("discord.gg", Global.DirectTag, 10),
+            Item("discord.gg", Global.DirectTag, 1) with { metadata = new() { host = "discord.gg", sniffHost = "youtu.be" } },
             Item("fakediscord.com", Global.DirectTag, 1), Item("discord.com", "dns-out", 0),
             Item("openai.com", Global.ProxyTag, 1)]);
         await Assert.That(journal.Read("discord", now).Route).IsEqualTo(EConnectionMode.Vpn);
@@ -327,6 +342,65 @@ public class ServiceJournalTests
             journal.Switched(rule, DateTime.Now);
         }
         await Assert.That(journal.Decisions().Count).IsEqualTo(ServiceJournal.Limit);
+    }
+
+    [Test]
+    public async Task CenterKeepsExplicitPinsAndChecksUpToThreeAtOnce()
+    {
+        var config = new Config();
+        string Pins() => string.Join(",", ServiceJournal.Pins(config).Select(p => p.Id));
+        await Assert.That(Pins()).IsEqualTo("discord,youtube,telegram");
+        config.PinnedServiceIds = ["telegram", "steam", "youtube"];
+        await Assert.That(Pins()).IsEqualTo("telegram,steam,youtube");
+        config.PinnedServiceIds = ["steam"];
+        await Assert.That(Pins()).IsEqualTo("steam");
+        config.PinnedServiceIds = [];
+        await Assert.That(Pins()).IsEmpty();
+        var journal = new ServiceJournal();
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.Unknown);
+        config.PinnedServiceIds = ["steam", "youtube", "discord", "telegram", "twitch"];
+        await Assert.That(Pins()).IsEqualTo("steam,youtube,discord,telegram,twitch");
+        var pending = new TaskCompletionSource<ServiceProbeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int started = 0;
+        var check = journal.CheckPinnedAsync(config, (_, _) =>
+        {
+            Interlocked.Increment(ref started);
+            return pending.Task;
+        }, default);
+        await Assert.That(started).IsEqualTo(3);
+        await Assert.That(journal.Read("twitch", DateTime.Now).Health).IsEqualTo(ServiceHealth.Checking);
+        pending.SetResult(Sample(true));
+        await check;
+        await Assert.That(started).IsEqualTo(5);
+        await Assert.That(journal.BatchHealth(config, DateTime.Now)).IsEqualTo(ServiceBatchHealth.Working);
+    }
+
+    [Test]
+    public async Task ReloadDiscardsQueuedPinnedChecksBeforeContactingTheirSites()
+    {
+        var config = new Config { PinnedServiceIds = ["discord", "youtube", "telegram", "steam"] };
+        var journal = new ServiceJournal();
+        var pending = new TaskCompletionSource<ServiceProbeResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var count = 0;
+        var check = journal.CheckPinnedAsync(config, (_, _) =>
+        {
+            Interlocked.Increment(ref count);
+            return pending.Task;
+        }, default);
+        journal.CoreReloaded();
+        pending.SetResult(Sample(true));
+        await check;
+        await Assert.That(count).IsEqualTo(3);
+        await Assert.That(journal.Read("steam", DateTime.Now).Health).IsEqualTo(ServiceHealth.Unknown);
+    }
+
+    [Test]
+    public async Task OnlyKnownHostsAndSubdomainsCanLinkToASession()
+    {
+        await Assert.That(ServiceJournal.Match("r1---sn-1.GOOGLEVIDEO.com.")?.Id).IsEqualTo("youtube");
+        await Assert.That(ServiceJournal.Match("discord.gg")?.Id).IsEqualTo("discord");
+        foreach (var host in new string?[] { null, "discord.gg.bad", "fakediscord.gg", "x..discord.com", "https://x.discord.com", "a@b.discord.com", "x y.discord.com" })
+            await Assert.That(ServiceJournal.Match(host)).IsNull();
     }
 
     private static Config AutoRule()

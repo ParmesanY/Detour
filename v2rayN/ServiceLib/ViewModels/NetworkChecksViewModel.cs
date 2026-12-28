@@ -7,6 +7,12 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
     private readonly Timer _timer;
     private readonly IDisposable _changes;
     private ConnectionProgress? _current;
+    private int? _focus;
+    public void FocusSession(int? number)
+    {
+        _focus = number;
+        Refresh();
+    }
     public ReactiveCommand<RxVoid, RxVoid> PauseSwitchesCmd { get; }
     public ReactiveCommand<RxVoid, RxVoid> ReleaseCmd { get; }
     [Reactive] public partial string PortTime { get; set; } = "";
@@ -87,6 +93,7 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
         Protection = !pause.HasApp ? "" : $"{string.Format(AppText.ProtectedCount, pause.Apps.Length)} · {string.Join(", ", held)}";
         ProtectionHint = pause.Apps.Any(a => a.Route.Uncertain) ? AppText.ProtectUnknown : AppText.ProtectHint;
         var rows = current?.Tun == true ? apps.Rows : apps.Rows.Where(a => apps.Protected.Contains(a.Number)).ToArray();
+        if (_focus.HasValue) rows = rows.OrderByDescending(r => r.Number == _focus).ToArray();
         if (!Sessions.Select(r => r.Number).SequenceEqual(rows.Select(r => r.Number)))
             Sessions = rows.Select(r => r.Number).Select(number => new AppSessionViewModel(number, release =>
             {
@@ -124,6 +131,8 @@ public sealed partial class CheckGroupViewModel : ReactiveObject
     private long _revision;
     private bool _recover;
     private AppSessions.Row? _row;
+    internal readonly string? ServiceId;
+    internal int? AppNumber => _row?.Number;
     public string Name => AppText.CheckName(Group.Scope);
     public ReactiveCommand<RxVoid, RxVoid> RetryCmd { get; }
     [Reactive] public partial bool CanCheck { get; set; }
@@ -134,18 +143,23 @@ public sealed partial class CheckGroupViewModel : ReactiveObject
     [Reactive] public partial string ButtonText { get; set; } = "";
     [Reactive] public partial string Impact { get; set; } = "";
 
-    internal CheckGroupViewModel(ServiceBalancer.Group group)
+    internal CheckGroupViewModel(ServiceBalancer.Group group, string? service = null)
     {
         Group = group;
+        ServiceId = service;
         RetryCmd = ReactiveCommand.Create(() =>
         {
             var pause = SwitchPause.Instance.Current;
             var core = CoreManager.Instance;
             if (pause.Revision == _revision)
             {
-                if (_row != null) core.RequestAppCheck(group, _row, _recover, pause);
+                if (_row != null)
+                {
+                    if (!core.RequestAppCheck(group, _row, _recover, pause, ServiceId)) Summary = AppText.CenterStale;
+                }
                 else if (Impact == Affected(core.Apps.Read(), pause, group.Scope)) core.RequestCheck(group);
             }
+            else Summary = AppText.CenterStale;
             CanCheck = false;
         }, this.WhenAnyValue(x => x.CanCheck));
     }
@@ -171,18 +185,28 @@ public sealed partial class CheckGroupViewModel : ReactiveObject
         CanCheck = active && Group.CanCheck;
         if (row != null)
         {
-            var plan = apps.Plan(row.Number, Group.Scope, pause);
-            _recover = plan == AppSessions.Action.Recover;
+            var plan = apps.Plan(row.Number, Group.Scope, pause, service: ServiceId);
+            _recover = plan == AppSessions.Action.Recover && (ServiceId == null || Group.Candidates.Distinct().Skip(1).Any());
             ButtonText = _recover ? AppText.RecoverPath : AppText.ChecksOnly;
             Impact = plan switch
             {
-                AppSessions.Action.Recover => AppText.PathIndependent,
+                AppSessions.Action.Recover => _recover ? AppText.PathIndependent : AppText.CenterNoReserve,
                 AppSessions.Action.Shared => AppText.PathShared + " " + Affected(apps, pause, Group.Scope),
                 AppSessions.Action.Protected => Affected(apps, pause, Group.Scope),
                 _ => AppText.PathUncertain
             };
             Summary = Group.Checking || Group.Request?.Number == row.Number && !Group.CanCheck ? AppText.StepLooking
-                : Group.DeferredMask == Group.FullScore ? AppText.ChecksDeferred : CheckReport.PathResult(row, Group.Scope);
+                : Group.DeferredMask == Group.FullScore ? AppText.ChecksDeferred
+                : ServiceId != null && row.Results.GetValueOrDefault(Group.Scope)?.Check.ServiceId != ServiceId
+                    ? "" : CheckReport.PathResult(row, Group.Scope);
+            if (ServiceId != null)
+            {
+                var media = row.HasService(ServiceId, Group.Scope, true);
+                var received = row.Services.GetValueOrDefault((ServiceId, Group.Scope, media)) != default;
+                var multiple = apps.Rows.Count(r => r.Services.Keys.Any(s => s.Id == ServiceId)) > 1;
+                Details = (multiple ? $"#{row.Number} {row.Name} · " : "") + (media ? AppText.CenterMedia : Name);
+                ActionText = received ? AppText.CenterReceived : AppText.CenterWaiting;
+            }
             return;
         }
         Impact = Affected(apps, pause, Group.Scope);

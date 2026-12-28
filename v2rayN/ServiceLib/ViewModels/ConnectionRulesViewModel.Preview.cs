@@ -72,6 +72,14 @@ public partial class ConnectionRulesViewModel
         return draft;
     }
 
+    public Task PreviewServiceAsync(string host)
+    {
+        PreviewAddress = host;
+        PreviewApp = "";
+        PreviewUdp = false;
+        return PreviewAsync();
+    }
+
     private async Task PreviewAsync()
     {
         var revision = ++_previewRevision;

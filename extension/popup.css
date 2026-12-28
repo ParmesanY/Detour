@@ -7,7 +7,7 @@
   :root { --bg: #16191e; --panel: #1d2127; --line: #2e343d; --text: #e6e9ee; --muted: #9aa3af; --accent: #4f8cff; }
 }
 * { box-sizing: border-box; }
-body { margin: 0; width: 300px; padding: 12px; background: var(--bg); color: var(--text);
+body { margin: 0; width: 336px; padding: 14px; background: var(--bg); color: var(--text);
        font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
 .mono { font-family: "Cascadia Mono", Consolas, monospace; }
 .muted { color: var(--muted); }
@@ -27,5 +27,19 @@ label.check { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--li
 label.check input { flex: none; margin: 0; }
 .small { font-size: 11px; margin: 2px 0 0; }
 label { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-label span { width: 48px; color: var(--muted); }
+#pair label span { width: 48px; color: var(--muted); }
 input { flex: 1; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.panel { padding: 10px 12px; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+#preview { margin: 10px 0 0; }
+.comparison { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; }
+.comparison, #status, #impact { overflow-wrap: anywhere; }
+#impact { margin: 8px 0; font-size: 12px; }
+#apply { margin: 0; }
+button:disabled { opacity: .6; cursor: default; }
+button[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
+@media (prefers-color-scheme: dark) {
+  button.primary { color: #101725; background: #88b1ff; }
+  button.link, button.active { color: #8db4ff; }
+}
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -127,6 +127,7 @@
                 <WrapPanel>
                     <Button Command="{Binding PauseSwitchesCmd}" Content="{Binding PauseCaption}" Margin="0,0,12,4"
                             ToolTip.Tip="{x:Static resx:AppText.PauseSwitchHint}" />
+                    <Button x:Name="btnServices" Content="{x:Static resx:AppText.ServicesTitle}" Margin="0,0,12,4" />
                     <Button x:Name="btnChecks" Content="{x:Static resx:AppText.ChecksTitle}" Margin="0,0,12,4" />
                     <Button x:Name="btnSessions" Content="{Binding SessionsCaption}" Margin="0,0,12,4" />
                     <Button Command="{Binding CheckIpCmd}" Content="{x:Static resx:AppText.IpCheck}" Margin="0,0,12,4" />

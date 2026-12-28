@@ -17,7 +17,7 @@ public class ServiceProbeTests
 
     // A real SOCKS handshake and TLS endpoint on loopback. Nothing is forwarded.
     private static async Task<ServiceProbeResult> Probe(string reply, bool beforeTls = false, bool stall = false,
-        Action<int>? observe = null)
+        Action<int>? observe = null, string path = "/")
     {
         using var cert = TestCertificate();
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -50,6 +50,7 @@ public class ServiceProbeTests
             await using var ssl = new SslStream(net);
             await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = cert }, ct);
             using var reader = new StreamReader(ssl, leaveOpen: true);
+            if (await reader.ReadLineAsync(ct) != $"GET {path} HTTP/1.1") throw new InvalidDataException();
             while (!string.IsNullOrEmpty(await reader.ReadLineAsync(ct))) { }
             if (reply.Length > 0) await ssl.WriteAsync(Encoding.ASCII.GetBytes(reply), ct);
             if (stall) await Task.Delay(Timeout.Infinite, ct);
@@ -60,7 +61,7 @@ public class ServiceProbeTests
         handler.SslOptions.RemoteCertificateValidationCallback = (_, peer, _, _) => cert.Equals(peer);
         try
         {
-            return await ServiceProbe.RunAsync(Host, port, TimeSpan.FromSeconds(stall ? 3 : 10), ct, handler);
+            return await ServiceProbe.RunAsync(Host, port, TimeSpan.FromSeconds(stall ? 3 : 10), ct, handler, path);
         }
         finally
         {
@@ -68,6 +69,24 @@ public class ServiceProbeTests
             try { await server; }
             catch (OperationCanceledException) when (stall) { }
         }
+    }
+
+    [Test]
+    public async Task MediaChecksStaySeparateFromTheHomepageAndUseOnlyBuiltInPaths()
+    {
+        var probes = new List<string>();
+        var sample = await ServiceProbe.DetailsAsync("youtube", (host, path) =>
+        {
+            probes.Add(host + path);
+            return Task.FromResult(new ServiceProbeResult(host.Contains("googlevideo") ? ProbeStage.Tunnel : ProbeStage.Complete, TimeSpan.Zero));
+        });
+        await Assert.That(string.Join(" ", probes)).IsEqualTo("www.youtube.com/ i.ytimg.com/generate_204 redirector.googlevideo.com/generate_204");
+        await Assert.That(sample.Health).IsEqualTo(ServiceHealth.Working);
+        await Assert.That(sample.Parts.Single(p => p.Endpoint == ServiceEndpoint.Video).Reply.Health).IsEqualTo(ServiceHealth.Unavailable);
+        await Assert.That(sample.Parts.Single(p => p.Endpoint == ServiceEndpoint.Thumbnails).Reply.Health).IsEqualTo(ServiceHealth.Working);
+        var result = await Probe("HTTP/1.1 204 No Content\r\n\r\n", path: "/generate_204");
+        await Assert.That(result.StatusCode).IsEqualTo(204);
+        await Assert.That(result.BytesRead).IsEqualTo(0);
     }
 
     [Test]

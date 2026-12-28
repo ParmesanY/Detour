@@ -31,14 +31,26 @@ public class BrowserBridgeTests
     {
         List<ConnectionRule>? applied = null;
         var req = BrowserBridgeManager.Parse(raw)!;
-        var r = await BrowserBridgeManager.HandleAsync(req, config, Port, rules =>
+        var r = await BrowserBridgeManager.HandleAsync(req, config, Port, (edit, current) =>
         {
-            applied = rules;
-            config.ConnectionRules = rules;
-            return Task.FromResult(true);
+            if (!current() || !edit.Current(config)) return Task.FromResult(409);
+            applied = edit.Prepare(config).ConnectionRules;
+            config.ConnectionRules = applied;
+            return Task.FromResult(200);
         });
         return (r, applied);
     }
+
+    private static async Task<string> Preview(Config config, string mode)
+    {
+        var (response, applied) = await Run(config, Raw("POST", "/v1/preview", $$"""{"host":"youtube.com","mode":"{{mode}}"}"""));
+        await Assert.That(response.Status).IsEqualTo(200);
+        await Assert.That(applied).IsNull();
+        return JsonUtils.ParseJson(response.Body)!["ticket"]!.ToString();
+    }
+
+    private static string Confirm(string mode, string ticket)
+        => Raw("POST", "/v1/rule", $$"""{"host":"youtube.com","mode":"{{mode}}","ticket":"{{ticket}}"}""");
 
     [Test]
     public async Task Parse_ReadsLineHeadersQueryAndBody()
@@ -94,14 +106,94 @@ public class BrowserBridgeTests
         await applied.Count.Should().BeEqualTo(2);
         await JsonUtils.ParseJson(set.Body)!["own"]!.GetValue<bool>().Should().BeTrue();
 
-        var (again, _) = await Run(config, Raw("POST", "/v1/rule", """{"host":"youtube.com","mode":"direct"}"""));
+        var (again, _) = await Run(config, Confirm("direct", await Preview(config, "direct")));
+        await again.Status.Should().BeEqualTo(200);
         await config.ConnectionRules.Count.Should().BeEqualTo(2);
         await config.ConnectionRules[0].Mode.Should().BeEqualTo(EConnectionMode.Direct);
 
-        var (removed, _) = await Run(config, Raw("POST", "/v1/rule", """{"host":"youtube.com","mode":"remove"}"""));
+        var (removed, _) = await Run(config, Confirm("remove", await Preview(config, "remove")));
         await config.ConnectionRules.Count.Should().BeEqualTo(1);
         await config.ConnectionRules[0].Target.Should().BeEqualTo("@youtube");
         await JsonUtils.ParseJson(removed.Body)!["mode"]!.ToString().Should().BeEqualTo("zapret-vpn");
+    }
+
+    [Test]
+    public async Task PreviewExplainsManualReplacementAndRemovalWithoutExposingProfileData()
+    {
+        var config = NewConfig();
+        config.IndexId = "PRIVATE-profile";
+        config.ConnectionRules.Insert(0, new() { Target = "youtube.com", Mode = EConnectionMode.Direct, Server = "PRIVATE-node", Remarks = "PRIVATE-remarks" });
+        var initial = RuleEdit.Snapshot.Read(config);
+        var (response, applied) = await Run(config, Raw("POST", "/v1/preview", """{"host":"youtube.com","mode":"remove"}"""));
+        var json = JsonUtils.ParseJson(response.Body)!;
+        await Assert.That(applied).IsNull();
+        await Assert.That(RuleEdit.Snapshot.Read(config)).IsEqualTo(initial);
+        await Assert.That(json["manual"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(json["pinned"]!.GetValue<bool>()).IsTrue();
+        await Assert.That(json["service"]!.ToString()).IsEqualTo("YouTube");
+        await Assert.That(json["mode"]!.ToString()).IsEqualTo("direct");
+        await Assert.That(json["after"]!["target"]!.ToString()).IsEqualTo("@youtube");
+        await Assert.That(response.Body.Contains("PRIVATE") || response.Body.Contains(Code)).IsFalse();
+    }
+
+    [Test]
+    public async Task PreviewPreservesSeparateWwwAndParentRules()
+    {
+        var config = NewConfig();
+        config.ConnectionRules.Insert(0, new() { Target = "youtube.com", Mode = EConnectionMode.Direct });
+        config.ConnectionRules.Insert(0, new() { Target = "www.youtube.com", Mode = EConnectionMode.Vpn });
+        var (response, _) = await Run(config, Raw("POST", "/v1/preview", """{"host":"www.youtube.com","mode":"remove"}"""));
+        var json = JsonUtils.ParseJson(response.Body)!;
+        await Assert.That(json["host"]!.ToString()).IsEqualTo("www.youtube.com");
+        await Assert.That(json["mode"]!.ToString()).IsEqualTo("vpn");
+        await Assert.That(json["after"]!["target"]!.ToString()).IsEqualTo("youtube.com");
+        await Assert.That((await Run(config, Confirm("remove", json["ticket"]!.ToString()))).R.Status).IsEqualTo(409);
+        await Assert.That(config.ConnectionRules.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task EditedAutomaticRuleAlsoRequiresConfirmation()
+    {
+        var config = NewConfig();
+        config.ConnectionRules.Insert(0, new() { Target = "youtube.com", Mode = EConnectionMode.Direct,
+            AutoAddedMode = EConnectionMode.Direct, Remarks = "manual edit" });
+        var (response, applied) = await Run(config, Raw("POST", "/v1/rule", """{"host":"youtube.com","mode":"remove"}"""));
+        await Assert.That(response.Status).IsEqualTo(409);
+        await Assert.That(applied).IsNull();
+    }
+
+    [Test]
+    public async Task StaleOrMissingPreviewCannotReplaceAManualRule()
+    {
+        var config = NewConfig();
+        config.ConnectionRules.Insert(0, new() { Target = "youtube.com", Mode = EConnectionMode.Direct });
+        var ticket = await Preview(config, "vpn");
+        var raw = Raw("POST", "/v1/rule", """{"host":"youtube.com","mode":"vpn"}""");
+        await Assert.That((await Run(config, raw)).R.Status).IsEqualTo(409);
+        await Assert.That((await Run(config, Confirm("remove", ticket))).R.Status).IsEqualTo(409);
+        config.ConnectionRules[0].Remarks = "new choice";
+        await Assert.That((await Run(config, Confirm("vpn", ticket))).R.Status).IsEqualTo(409);
+        var newer = await Preview(config, "vpn");
+        var id = config.IndexId;
+        config.IndexId = "changed";
+        config.IndexId = id;
+        await Assert.That((await Run(config, Confirm("vpn", newer))).R.Status).IsEqualTo(409);
+        await Assert.That(config.ConnectionRules[0].Mode).IsEqualTo(EConnectionMode.Direct);
+        await Assert.That(config.ConnectionRules[0].Remarks).IsEqualTo("new choice");
+    }
+
+    [Test]
+    public async Task OpeningAServiceRequiresPairingAndOnlyPassesABuiltInId()
+    {
+        string? selected = null;
+        Task<BrowserBridgeManager.Response> Open(string host, string? auth) => BrowserBridgeManager.HandleAsync(
+            BrowserBridgeManager.Parse(Raw("POST", "/v1/service", $$"""{"host":"{{host}}"}""", auth: auth))!,
+            NewConfig(), Port, (_, _) => throw new InvalidOperationException(), id => selected = id);
+        await Assert.That((await Open("i.ytimg.com", null)).Status).IsEqualTo(401);
+        await Assert.That((await Open("fakediscord.com", "Bearer " + Code)).Status).IsEqualTo(404);
+        await Assert.That(selected).IsNull();
+        await Assert.That((await Open("i.ytimg.com", "Bearer " + Code)).Status).IsEqualTo(204);
+        await Assert.That(selected).IsEqualTo("youtube");
     }
 
     [Test]

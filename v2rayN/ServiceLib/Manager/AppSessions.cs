@@ -17,6 +17,9 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
         internal readonly HashSet<CheckScope> Scopes = [];
         internal readonly Dictionary<CheckScope, Result> Results = [];
         internal readonly Dictionary<CheckScope, DateTime> Incoming = [];
+        internal readonly Dictionary<(string? Id, CheckScope Scope, bool Media), DateTime> Services = [];
+        internal bool HasService(string id, CheckScope scope, bool media = false)
+            => Services.Keys.Any(s => s.Id == id && s.Scope == scope && (!media || s.Media));
         internal bool Ambiguous;
     }
 
@@ -24,21 +27,26 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
     internal enum Action { None, Protected, Shared, Uncertain, Recover }
     internal sealed record Snapshot(Row[] Rows, int Unknown, int[] Protected)
     {
-        internal Action Plan(int number, CheckScope scope, SwitchPause.State pause, HashSet<AppOwner>? owners = null)
+        internal Action Plan(int number, CheckScope scope, SwitchPause.State pause, HashSet<AppOwner>? owners = null,
+            string? service = null, bool media = false)
         {
             var row = Rows.FirstOrDefault(r => r.Number == number);
             if (row == null || row.Owners.Count == 0 || !row.Route.Affects(scope)
                 || owners != null && !row.Owners.Overlaps(owners)) return Action.None;
+            if (service != null && (!row.HasService(service, scope, media)
+                || owners != null && !row.Owners.SetEquals(owners))) return Action.None;
             if (pause.Holds(scope) || Protected.Contains(number)) return Action.Protected;
             if (Unknown != 0 || !row.CanProtect || row.Ambiguous || row.Route.Uncertain || !row.Scopes.Contains(scope))
                 return Action.Uncertain;
-            if (scope == CheckScope.Combined || Rows.Any(other => other != row && other.Route.Affects(scope)))
+            if (scope == CheckScope.Combined || Rows.Any(other => other != row && other.Route.Affects(scope))
+                || service != null && row.Services.Keys.Any(s => s.Scope == scope && s.Id != service))
                 return Action.Shared;
             return Action.Recover;
         }
     }
 
-    private sealed record Flow(AppOwner? Owner, DateTime Start, bool Udp, ulong Up, ulong Down, AppRoute Route);
+    private sealed record Flow(AppOwner? Owner, DateTime Start, bool Udp, ulong Up, ulong Down, AppRoute Route,
+        string? Service, bool Media);
     private readonly object _gate = new();
     private readonly Func<AppOwner, bool> _exited = exited ?? (p => p.Exited());
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
@@ -172,7 +180,8 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
                     continue;
                 }
                 var route = AppRoute.Read(c, progress.Groups);
-                flows[c.id] = new(owner, c.start, udp, c.upload, c.download, route);
+                var service = ServiceJournal.Identify(c.metadata, out var media)?.Id;
+                flows[c.id] = new(owner, c.start, udp, c.upload, c.download, route, service, media);
                 if (!rows.TryGetValue(owner.Path, out var row))
                 {
                     var previous = _rows.GetValueOrDefault(owner.Path);
@@ -195,12 +204,18 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
                     };
                 }
                 var path = route.Scope(progress.Groups);
+                var key = (service, path, media);
+                row.Services.TryAdd(key, default);
                 if (path != CheckScope.None && owner.Pid > 0)
                 {
                     row.Scopes.Add(path);
                     var start = c.start.ToUniversalTime();
-                    if (last?.Route == route && direction is (Direction.In or Direction.Both) && start > row.Incoming.GetValueOrDefault(path))
-                        row.Incoming[path] = start;
+                    if (last?.Route == route && direction is (Direction.In or Direction.Both))
+                    {
+                        if (start > row.Incoming.GetValueOrDefault(path)) row.Incoming[path] = start;
+                        if (service != null && last.Service == service && last.Media == media && start > row.Services[key])
+                            row.Services[key] = start;
+                    }
                 }
                 else if (route.Affects(CheckScope.Combined)) row.Ambiguous = true;
                 if (c.download > 0 && c.upload > 0 && !route.Uncertain && route.Affects(CheckScope.Combined)
@@ -236,13 +251,19 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
         }
         if (previous != null)
             foreach (var (scope, result) in previous.Results)
-                if (row.Route.Affects(scope)) row.Results[scope] = result;
+                if (row.Route.Affects(scope) && (result.Check.ServiceId is not { } id
+                    || row.Owners.SetEquals(previous.Owners) && row.Services.ContainsKey((id, scope, result.Check.Media))))
+                    row.Results[scope] = result;
         foreach (var change in changes.Reverse())
         {
             var switched = change.Event is CheckEvent.Switched or CheckEvent.Native or CheckEvent.Reverted;
             if (switched ? previous == null || !row.Route.Affects(change.Scope) : change.App != row.Number) continue;
             var known = previous?.Scopes.Contains(change.Scope) == true && !previous.Ambiguous
                 && row.Scopes.Contains(change.Scope) && !row.Ambiguous && row.CanProtect;
+            if (change.ServiceId is { } id)
+                known = known && row.Owners.SetEquals(previous!.Owners)
+                    && previous.Services.ContainsKey((id, change.Scope, change.Media))
+                    && row.Services.ContainsKey((id, change.Scope, change.Media));
             row.Results[change.Scope] = new(change, known);
         }
         foreach (var (scope, start) in row.Incoming)
@@ -251,11 +272,17 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
             if (!row.Results.TryGetValue(scope, out var result) || !result.Attributed || result.DataMs != null
                 || result.Check.Sequence > _lastSample || row.Ambiguous)
                 continue;
+            var received = start;
+            if (result.Check.ServiceId is { } id)
+            {
+                received = row.Services.GetValueOrDefault((id, scope, result.Check.Media));
+                if (received == default) continue;
+            }
             var ms = Math.Max(0, Environment.TickCount64 - result.Check.Tick);
-            var fresh = start > result.Check.At.UtcDateTime;
+            var fresh = received > result.Check.At.UtcDateTime;
             row.Results[scope] = result with { DataMs = ms, NewFlow = fresh };
             history.Record(fresh ? CheckEvent.NewFlowReceived : CheckEvent.PathReceived,
-                app: row.Number, scope: scope, elapsedMs: ms);
+                app: row.Number, scope: scope, elapsedMs: ms, receiptFor: result.Check);
         }
     }
 }

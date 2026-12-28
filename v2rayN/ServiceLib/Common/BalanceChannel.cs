@@ -178,7 +178,7 @@ internal sealed class BalanceChannel
             var left = ProbeTimeout - Stopwatch.GetElapsedTime(started);
             if (missing >= 0 && left > TimeSpan.Zero && request.TryRepeatProbe())
             {
-                group.Session?.Record(CheckEvent.AppProbeRetry, app: request.Number, scope: group.Scope);
+                group.Session?.Record(CheckEvent.AppProbeRetry, group, request.Number);
                 if (candidate) results[missing] = await Probe(missing, left).ConfigureAwait(false);
                 // Never combine successes from different live passes to justify a switch.
                 else results = await Task.WhenAll(Enumerable.Range(0, results.Length).Select(i => Probe(i, left))).ConfigureAwait(false);

@@ -454,15 +454,19 @@ public class CoreManager
             if (individual == null || group == individual) group.RequestRetry(individual != null);
     }
 
-    internal void RequestAppCheck(ServiceBalancer.Group group, AppSessions.Row row, bool recover, SwitchPause.State pause)
+    internal bool RequestAppCheck(ServiceBalancer.Group group, AppSessions.Row row, bool recover, SwitchPause.State pause,
+        string? service = null)
     {
-        if (Progress is not { Tun: true } progress || !CanCheck(progress) || !progress.Groups.Contains(group)) return;
+        if (Progress is not { Tun: true } progress || !CanCheck(progress) || !progress.Groups.Contains(group)) return false;
         var network = NetworkResumeManager.Instance.NetworkGeneration;
         var revision = _config.RecoveryRevision;
+        bool media = service != null && row.HasService(service, group.Scope, true);
+        AppSessions.Action Plan() => Apps.Read().Plan(row.Number, group.Scope, pause, row.Owners, service, media);
+        if (service != null && (pause != SwitchPause.Instance.Current || Plan() == AppSessions.Action.None)) return false;
         bool CanSwitch() => CanCheck(progress) && network == NetworkResumeManager.Instance.NetworkGeneration
             && revision == _config.RecoveryRevision && pause == SwitchPause.Instance.Current
-            && Apps.Read().Plan(row.Number, group.Scope, pause, row.Owners) == AppSessions.Action.Recover;
-        group.RequestRetry(true, new(row.Number, recover && CanSwitch() ? CanSwitch : null));
+            && Plan() == AppSessions.Action.Recover;
+        return group.RequestRetry(true, new(row.Number, recover && CanSwitch() ? CanSwitch : null, service, media));
     }
 
     private void StartBalance(ServiceBalancer? balance, ProcessService owner)

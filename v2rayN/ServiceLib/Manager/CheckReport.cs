@@ -102,6 +102,46 @@ internal static class CheckReport
         return $"{check.At:HH:mm:ss}   {probe}{Environment.NewLine}{data}";
     }
 
+    internal static string ServiceHistory(IReadOnlyList<ServiceDecision> decisions, CheckSession.Entry[] events)
+    {
+        var lines = new List<(DateTime At, string Text)>();
+        foreach (var d in decisions)
+        {
+            var service = ConnectionPresets.Services.First(p => p.Id == d.ServiceId);
+            var reason = d.To == EConnectionMode.Vpn ? AppText.ServiceFailed : AppText.ServiceRecovered;
+            var result = d.CheckedAt is { } time
+                ? $"{AppText.CenterPage} · {AppText.ServiceHealthName(d.Result)} {time:HH:mm:ss}" : AppText.ServicePending;
+            lines.Add((d.At, $"{d.At:HH:mm:ss}   {service.Name} · {AppText.ModeName(d.From)} → {AppText.ModeName(d.To)}"
+                + Environment.NewLine + $"{reason} · {result}"));
+        }
+
+        foreach (var attempt in events.Where(e => e.ServiceId != null && e.Attempt > 0).GroupBy(e => e.Attempt))
+        {
+            var start = attempt.Last();
+            var service = ConnectionPresets.Services.First(p => p.Id == start.ServiceId);
+            var parts = new List<string>();
+            var cause = attempt.FirstOrDefault(e => e.Episode?.Cause is not (null or CheckFailure.None)).Episode;
+            if (cause != null) parts.Add(AppText.CheckReason(cause.Cause));
+            foreach (var e in attempt.Reverse())
+            {
+                var part = AppText.CheckAction(e.Event);
+                if (e.Event == CheckEvent.Checked)
+                {
+                    part += $" {e.Passed}/{e.Total}";
+                    if (e.Failure != CheckFailure.None && cause == null) part += " · " + AppText.CheckReason(e.Failure);
+                }
+                if (e.ElapsedMs >= 0 && e.Event is CheckEvent.PathReceived or CheckEvent.NewFlowReceived)
+                    part += " · " + string.Format(AppText.PathDelay, e.ElapsedMs);
+                parts.Add(part);
+            }
+            if (attempt.First().Event is CheckEvent.AppRecovery or CheckEvent.AppCheckOnly) parts.Add(AppText.CenterPending);
+            lines.Add((start.At.LocalDateTime, $"{start.At:HH:mm:ss}   {service.Name} · #{start.App} · {AppText.CheckName(start.Scope)}"
+                + Environment.NewLine + string.Join(" · ", parts)));
+        }
+        return lines.Count == 0 ? AppText.ServiceEmpty
+            : string.Join(Environment.NewLine + Environment.NewLine, lines.OrderByDescending(l => l.At).Take(ServiceJournal.Limit).Select(l => l.Text));
+    }
+
     internal static string History(CheckSession session)
     {
         var events = session.Snapshot();

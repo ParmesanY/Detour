@@ -114,12 +114,14 @@ public static class SiteAutoFixPolicy
 
     public sealed record AddedRule(string Id, string Target, EConnectionMode Mode);
 
+    internal static bool IsAutoAdded(ConnectionRule rule) => rule.AutoAddedMode == rule.Mode && rule.Enabled
+        && string.IsNullOrEmpty(rule.Server) && string.IsNullOrEmpty(rule.Remarks);
+
     public static List<AddedRule> AddedRules(Config config)
     {
         lock (ConnectionRulesManager.RulesLock)
         {
-            return (config.ConnectionRules ?? []).Where(r => r.AutoAddedMode == r.Mode && r.Enabled
-                    && string.IsNullOrEmpty(r.Server) && string.IsNullOrEmpty(r.Remarks))
+            return (config.ConnectionRules ?? []).Where(IsAutoAdded)
                 .Select(r => new AddedRule(r.Id, r.Target, r.Mode)).ToList();
         }
     }

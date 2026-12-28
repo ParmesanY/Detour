@@ -17,12 +17,12 @@ internal enum CheckEvent
 internal sealed record CheckEpisode(DateTimeOffset Started, int Missing, CheckFailure Cause, bool Early,
     CheckEvent Decision = CheckEvent.Checked, int Rounds = 0, long? FirstDataMs = null, bool Resolved = false);
 
-// Only fixed event codes, counts and times can enter the session history.
+// Only fixed event codes, built-in service IDs, counts and times can enter the session history.
 internal sealed class CheckSession
 {
     internal readonly record struct Entry(DateTimeOffset At, CheckEvent Event, CheckScope Scope,
         int Passed, int Total, int Tested, int Members, CheckFailure Failure, CheckEpisode? Episode, bool Early, int App, long Sequence,
-        long Tick, long ElapsedMs, CheckEvent Outcome);
+        long Tick, long ElapsedMs, CheckEvent Outcome, string? ServiceId, bool Media, long Attempt);
 
     internal const int Limit = 50;
     private readonly Queue<Entry> _events = new();
@@ -35,17 +35,23 @@ internal sealed class CheckSession
     internal void Received(int count) => Interlocked.Add(ref _bytes, count);
 
     internal void Record(CheckEvent action, ServiceBalancer.Group? group = null, int app = 0,
-        CheckScope scope = CheckScope.None, long elapsedMs = -1)
+        CheckScope scope = CheckScope.None, long elapsedMs = -1, Entry? receiptFor = null)
     {
         lock (_events)
         {
             if (_events.Count == Limit) _events.Dequeue();
+            var request = group?.Request;
+            var service = request?.ServiceId ?? receiptFor?.ServiceId;
+            if (service != null && !ConnectionPresets.Services.Any(p => p.Id == service)) service = null;
+            var sequence = ++_sequence;
+            if (request != null && request.Attempt == 0) request.Attempt = sequence;
             _events.Enqueue(new(DateTimeOffset.Now, action, group?.Scope ?? scope,
                 BitOperations.PopCount((uint)Math.Max(group?.LastScore ?? 0, 0)), group?.Targets.Length ?? 0,
                 group?.Tested ?? 0, group?.Candidates.Length ?? 0,
                 group?.Errors.FirstOrDefault(e => e != CheckFailure.None) ?? CheckFailure.None,
-                group?.Episode, group?.Early == true, app, ++_sequence, Environment.TickCount64, elapsedMs,
-                action == CheckEvent.Checked && group?.Request is { } request ? request.Outcome : action));
+                group?.Episode, group?.Early == true, app, sequence, Environment.TickCount64, elapsedMs,
+                action == CheckEvent.Checked && request != null ? request.Outcome : action,
+                service, request?.Media ?? receiptFor?.Media ?? false, request?.Attempt ?? receiptFor?.Attempt ?? 0));
         }
     }
 

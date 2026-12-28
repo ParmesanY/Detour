@@ -4,99 +4,225 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="{x:Static resx:AppText.ServicesTitle}"
-    Width="820" Height="740" MinWidth="680" MinHeight="460"
-    ExtendsContentIntoTitleBar="True" WindowBackdropType="None" WindowStartupLocation="CenterOwner">
+    ExtendsContentIntoTitleBar="True" WindowBackdropType="None"
+    Title="{x:Static resx:AppText.CenterTitle}" WindowStartupLocation="CenterOwner"
+    Width="930" Height="706" MinWidth="720" MinHeight="460">
     <DockPanel Background="{DynamicResource ApplicationBackgroundBrush}">
-        <ui:TitleBar Title="{x:Static resx:AppText.ServicesTitle}" DockPanel.Dock="Top" ShowMinimize="False" />
-        <TextBlock x:Name="Error" Margin="20,0" DockPanel.Dock="Top" TextWrapping="Wrap" Visibility="Collapsed" />
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="20,6,20,20">
-                <DockPanel Margin="0,0,0,16">
-                    <ui:Button x:Name="CheckAll" DockPanel.Dock="Right" Margin="16,0,0,0"
-                               Appearance="Primary" Click="CheckAllClicked" Content="{x:Static resx:AppText.ServicesCheckAll}" />
-                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                               Text="{x:Static resx:AppText.ServicesHint}" TextWrapping="Wrap" />
-                </DockPanel>
-                <TextBlock x:Name="BatchSummary" Margin="0,0,0,12" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <ItemsControl x:Name="Cards">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Margin="0,0,0,10" Padding="14" Style="{StaticResource DetourPanel}">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <ComboBox Width="222" ItemsSource="{Binding Choices}" DisplayMemberPath="Name"
-                                                  SelectedItem="{Binding Preset, Mode=OneWay}" SelectionChanged="PinChanged"
-                                                  AutomationProperties.Name="{x:Static resx:AppText.ServicesTitle}" />
-                                        <ui:Button DockPanel.Dock="Right" Appearance="Secondary" Click="CheckClicked"
-                                                   Content="{x:Static resx:AppText.ServiceCheck}" IsEnabled="{Binding Info.CanCheck}" />
-                                        <TextBlock Margin="16,0" VerticalAlignment="Center" FontWeight="SemiBold"
-                                                   Text="{Binding Info.Health}" TextWrapping="Wrap" />
-                                    </DockPanel>
-                                    <TextBlock Text="{Binding Info.Details}" TextWrapping="Wrap" FontSize="13" Margin="0,6,0,0">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Info.Details}" Value="">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Margin="0,0,8,0">
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       Text="{x:Static resx:AppText.ServiceRule}" />
-                                            <TextBlock Text="{Binding Info.Rule}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                        <StackPanel Grid.Column="1">
-                                            <TextBlock FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                       Text="{x:Static resx:AppText.ServiceConnection}" />
-                                            <TextBlock Text="{Binding Info.Route}" TextWrapping="Wrap" />
-                                        </StackPanel>
-                                    </Grid>
-                                    <TextBlock Text="{Binding Info.Reason}" TextWrapping="Wrap" FontSize="12"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <StackPanel x:Name="AutoSection">
-                    <TextBlock Margin="0,10" FontSize="17" FontWeight="SemiBold" Text="{x:Static resx:AppText.ServiceAuto}" />
-                    <ItemsControl x:Name="AutoRules">
-                        <ItemsControl.ItemTemplate>
+        <DockPanel.Resources>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
+            <Style x:Key="Hint" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="Optional" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                <Style.Triggers>
+                    <Trigger Property="Text" Value="">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="State" TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Attention}" Value="True">
+                        <Setter Property="Foreground" Value="{DynamicResource DetourWarnBrush}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </DockPanel.Resources>
+        <ui:TitleBar Title="{x:Static resx:AppText.CenterTitle}" DockPanel.Dock="Top" ShowMinimize="False" />
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="240" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Border BorderBrush="{DynamicResource DetourLineBrush}" BorderThickness="0,0,1,0" Background="{DynamicResource DetourPanelBrush}" Padding="14,18,14,14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="{x:Static resx:AppText.CenterChoose}" Style="{StaticResource Hint}" Margin="4,0,0,6" />
+                        <ComboBox x:Name="Picker" ItemsSource="{Binding Choices}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch" AutomationProperties.Name="{x:Static resx:AppText.CenterChoose}" DisplayMemberPath="Name" />
+                        <TextBlock Text="{x:Static resx:AppText.CenterPins}" FontSize="16" FontWeight="SemiBold" Margin="4,22,0,10" />
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Bottom">
+                        <TextBlock Text="{Binding Batch}" Style="{StaticResource Optional}" Margin="0,6" />
+                        <ui:Button Content="{x:Static resx:AppText.ServicesCheckAll}" Command="{Binding CheckAllCmd}"
+                                   HorizontalAlignment="Stretch" ToolTip="{x:Static resx:AppText.CenterBatchHint}" />
+                    </StackPanel>
+                    <ListBox x:Name="Pinned" ItemsSource="{Binding Pins}" SelectedItem="{Binding SelectedPin, Mode=TwoWay}"
+                             Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             AutomationProperties.Name="{x:Static resx:AppText.CenterPins}">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Row" Background="Transparent" Margin="0,2" CornerRadius="9"
+                                                    BorderBrush="Transparent" BorderThickness="1" Padding="10,4">
+                                                <ContentPresenter />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource DetourAccentSoftBrush}" />
+                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource DetourAccentBrush}" />
+                                                </Trigger>
+                                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <DockPanel Margin="0,0,0,8">
-                                    <ui:Button DockPanel.Dock="Right" Click="KeepClicked" Content="{x:Static resx:AppText.ServiceKeep}"
-                                               ToolTip="{x:Static resx:AppText.ServiceKeepHint}" />
-                                    <ui:Button DockPanel.Dock="Right" Margin="8,0" Click="UndoClicked" Content="{x:Static resx:AppText.ServiceUndo}" />
-                                    <TextBlock VerticalAlignment="Center" Text="{Binding Label}" TextWrapping="Wrap" />
+                                <DockPanel Margin="0,6">
+                                    <Border DockPanel.Dock="Left" Width="34" Height="34" CornerRadius="10"
+                                            Background="{DynamicResource DetourAccentSoftBrush}" VerticalAlignment="Center" Margin="0,0,10,0">
+                                        <Grid>
+                                            <Path Data="{Binding Glyph}" Stretch="Uniform" Width="20" Height="20" Fill="{DynamicResource DetourAccentBrush}" />
+                                            <TextBlock Text="{Binding Mark}" Foreground="{DynamicResource DetourAccentBrush}" FontSize="13"
+                                                       FontWeight="Bold" VerticalAlignment="Center" HorizontalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Name}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                        <TextBlock Text="{Binding Status}" Style="{StaticResource State}" Margin="0,2,0,0" />
+                                    </StackPanel>
                                 </DockPanel>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-                <TextBlock Margin="0,10" FontSize="17" FontWeight="SemiBold" Text="{x:Static resx:AppText.ServiceHistory}" />
-                <TextBlock x:Name="Empty" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{x:Static resx:AppText.ServiceEmpty}" />
-                <ItemsControl x:Name="History">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Margin="0,0,0,6" Padding="12,8" Style="{StaticResource DetourPanel}">
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <ScrollViewer Grid.Column="1" x:Name="Body" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="20,18,20,20">
+                    <DockPanel Margin="0,0,0,16">
+                        <ui:Button DockPanel.Dock="Right" Command="{Binding TogglePinCmd}" Content="{Binding PinCaption}"
+                                   VerticalAlignment="Center" Margin="12,0,0,0" />
+                        <StackPanel>
+                            <TextBlock Text="{Binding Selected.Name}" FontSize="24" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Selected.Host}" Style="{StaticResource Hint}" Margin="0,3,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Error}" Style="{StaticResource Optional}" Foreground="{DynamicResource DetourWarnBrush}" Margin="0,0,0,10" />
+                    <Border Style="{StaticResource DetourPanel}" Padding="16,14" CornerRadius="12" Margin="0,0,0,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="0.76*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                <TextBlock Style="{StaticResource Hint}" Text="{x:Static resx:AppText.ServiceRule}" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding Rule}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,12,0">
+                                <TextBlock Style="{StaticResource Hint}" Text="{x:Static resx:AppText.CenterPath}" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding Route}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Margin="0,0,0,0">
+                                <TextBlock Style="{StaticResource Hint}" Text="{x:Static resx:AppText.CenterCheck}" Margin="0,0,0,4" />
+                                <TextBlock Text="{Binding CheckedAt}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource DetourPanel}" Padding="16" CornerRadius="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <DockPanel>
+                                <ui:Button x:Name="Check" DockPanel.Dock="Right" Content="{x:Static resx:AppText.ServiceCheck}" Command="{Binding CheckCmd}" Appearance="Primary"
+                                          Margin="10,0,0,0" VerticalAlignment="Center" ToolTip="{x:Static resx:AppText.ServicesHint}" />
                                 <StackPanel>
-                                    <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    <TextBlock Text="{x:Static resx:AppText.CenterPage}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding Page}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Endpoints}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,10,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="1.5*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Name}" TextWrapping="Wrap" Margin="0,0,10,0" />
+                                            <TextBlock Grid.Column="1" Text="{Binding Reply}" TextAlignment="Right" TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Failed}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource DetourWarnBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Style="{StaticResource Hint}" Text="{x:Static resx:AppText.CenterEndpointHint}" Margin="0,8,0,0" Visibility="{Binding HasEndpoints, Converter={StaticResource BoolToVis}}" />
+                            <Expander Header="{x:Static resx:AppText.CenterDetails}" Visibility="{Binding HasDetails, Converter={StaticResource BoolToVis}}" Margin="0,10,0,0" HorizontalAlignment="Stretch">
+                                <TextBlock Text="{Binding Details}" TextWrapping="Wrap" Margin="8" />
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource DetourPanel}" Padding="16" CornerRadius="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="{x:Static resx:AppText.CenterApps}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Apps}" Margin="0,5,0,0" TextWrapping="Wrap" />
+                            <ItemsControl ItemsSource="{Binding Paths}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DetourLineBrush}" Padding="0,12,0,0" Margin="0,12,0,0">
+                                            <StackPanel>
+                                                <DockPanel>
+                                                    <ui:Button DockPanel.Dock="Right" Content="{Binding ButtonText}" Command="{Binding RetryCmd}"
+                                                               Appearance="Primary" Margin="10,0,0,0" VerticalAlignment="Center" />
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Details}" TextWrapping="Wrap" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding ActionText}" ToolTip="{x:Static resx:AppText.PathHint}" TextWrapping="Wrap" Margin="0,3,0,0" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                                <TextBlock Text="{Binding Impact}" Style="{StaticResource Hint}" Margin="0,8,0,0" />
+                                                <TextBlock Text="{Binding Summary}" Style="{StaticResource Optional}" Margin="0,8,0,0" />
+                                            </StackPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <WrapPanel Margin="0,8,0,0">
+                                <ui:Button Click="OpenRule" Content="{x:Static resx:AppText.CenterOpenRule}" Margin="0,4,8,0" />
+                                <ui:Button Click="OpenApp" Content="{Binding AppCaption}" Margin="0,4,0,0" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Visibility="{Binding HasAutoRules, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="{x:Static resx:AppText.ServiceAuto}" FontWeight="SemiBold" Margin="0,6,0,8" TextWrapping="Wrap" />
+                        <ItemsControl ItemsSource="{Binding AutoRules}" IsEnabled="{Binding CanReview}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,12">
+                                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap" />
+                                        <WrapPanel>
+                                            <ui:Button Click="Undo" Content="{x:Static resx:AppText.ServiceUndo}" Margin="0,4,8,0" />
+                                            <ui:Button Click="Keep" Content="{x:Static resx:AppText.ServiceKeep}"
+                                                       ToolTip="{x:Static resx:AppText.ServiceKeepHint}" Margin="0,4,0,0" />
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                    <TextBlock Text="{x:Static resx:AppText.ServiceHistory}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,6,0,8" />
+                    <TextBlock Text="{Binding History}" TextWrapping="Wrap" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,18,0,0" Text="{x:Static resx:AppText.ServicesHint}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
     </DockPanel>
 </ui:FluentWindow>
