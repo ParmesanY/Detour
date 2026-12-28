@@ -39,7 +39,8 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         conTheme.Content ??= new ThemeSettingView();
 
         // Detour pages. Built up front: they follow zapret/WARP state through the managers' events.
-        pageRules.Content = new ConnectionRulesView { DataContext = new ConnectionRulesViewModel() };
+        pageRules.Content = new ConnectionRulesView { DataContext = new ConnectionRulesViewModel(
+            guard => ViewModel?.ReloadAfterSessionAsync(guard) ?? Task.FromResult(false)) };
         pageZapret.Content = new ZapretView { DataContext = new ZapretViewModel() };
         pageWarp.Content = new WarpView { DataContext = new WarpViewModel() };
         pageHelp.Content = new HelpView();

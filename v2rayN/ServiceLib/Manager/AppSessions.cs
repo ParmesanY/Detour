@@ -14,50 +14,81 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
         internal readonly List<Direction> Tcp = [], Udp = [];
         internal AppRoute Route;
         internal bool CanProtect => Owners.Count > 0 && Owners.All(p => p.Pid > 0);
-        internal bool Waiting;
+        internal readonly HashSet<CheckScope> Scopes = [];
+        internal readonly Dictionary<CheckScope, Result> Results = [];
+        internal readonly Dictionary<CheckScope, DateTime> Incoming = [];
+        internal bool Ambiguous;
     }
 
-    internal sealed record Snapshot(Row[] Rows, int Unknown, int Protected, string? ProtectedName);
-    private sealed record Flow(AppOwner? Owner, DateTime Start, bool Udp, ulong Up, ulong Down);
+    internal sealed record Result(CheckSession.Entry Check, bool Attributed, long? DataMs = null, bool NewFlow = false);
+    internal enum Action { None, Protected, Shared, Uncertain, Recover }
+    internal sealed record Snapshot(Row[] Rows, int Unknown, int[] Protected)
+    {
+        internal Action Plan(int number, CheckScope scope, SwitchPause.State pause, HashSet<AppOwner>? owners = null)
+        {
+            var row = Rows.FirstOrDefault(r => r.Number == number);
+            if (row == null || row.Owners.Count == 0 || !row.Route.Affects(scope)
+                || owners != null && !row.Owners.Overlaps(owners)) return Action.None;
+            if (pause.Holds(scope) || Protected.Contains(number)) return Action.Protected;
+            if (Unknown != 0 || !row.CanProtect || row.Ambiguous || row.Route.Uncertain || !row.Scopes.Contains(scope))
+                return Action.Uncertain;
+            if (scope == CheckScope.Combined || Rows.Any(other => other != row && other.Route.Affects(scope)))
+                return Action.Shared;
+            return Action.Recover;
+        }
+    }
+
+    private sealed record Flow(AppOwner? Owner, DateTime Start, bool Udp, ulong Up, ulong Down, AppRoute Route);
     private readonly object _gate = new();
     private readonly Func<AppOwner, bool> _exited = exited ?? (p => p.Exited());
     private static readonly StringComparer Paths = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
     private Dictionary<string, Row> _rows = new(Paths);
     private Dictionary<string, Flow> _flows = [];
-    private readonly HashSet<AppOwner> _protected = [];
-    private int _next, _held, _unknown;
+    private readonly Dictionary<int, HashSet<AppOwner>> _protected = [];
+    private readonly HashSet<int> _waiting = [];
+    private int _next, _unknown;
     private long _lastSample = -1;
 
     internal Snapshot Read()
     {
-        lock (_gate) return new([.. _rows.Values.OrderByDescending(r => r.Number == _held).ThenBy(r => r.Name)],
-            _unknown, _held, Path.GetFileName(_protected.FirstOrDefault()?.Path));
+        lock (_gate)
+        {
+            var rows = _rows.Values.ToList();
+            // A quiet protected app must still have a row from which to release it.
+            foreach (var (number, owners) in _protected)
+                if (rows.All(r => r.Number != number)) rows.Add(new(number, owners.First().Path) { Route = AppRoute.Unknown });
+            return new([.. rows.OrderByDescending(r => _protected.ContainsKey(r.Number)).ThenBy(r => r.Name)],
+                _unknown, [.. _protected.Keys]);
+        }
     }
 
     internal bool Protect(int number)
     {
         lock (_gate)
         {
-            if (_held != 0 || _rows.Values.FirstOrDefault(r => r.Number == number) is not { CanProtect: true } row
-                || row.Owners.All(_exited)) return false;
-            _protected.UnionWith(row.Owners);
-            _held = number;
-            row.Waiting = true;
-            pause.Protect(new(number, _unknown == 0 ? row.Route : AppRoute.Unknown));
+            if (_protected.ContainsKey(number) || _rows.Values.FirstOrDefault(r => r.Number == number) is not { CanProtect: true } row)
+                return false;
+            var owners = row.Owners.Where(o => !_exited(o)).ToHashSet();
+            if (owners.Count == 0) return false;
+            _protected.Add(number, owners);
+            _waiting.Add(number);
+            UpdateHolds();
             history.Record(CheckEvent.Protected, app: number);
             return true;
         }
     }
 
-    internal void Release(CheckEvent reason = CheckEvent.Released)
+    internal void Release(int? number = null)
     {
         lock (_gate)
         {
-            if (_held == 0) return;
-            history.Record(reason, app: _held);
-            _protected.Clear();
-            _held = 0;
-            pause.Protect(null);
+            foreach (var id in _protected.Keys.Where(id => number == null || id == number).ToArray())
+            {
+                _protected.Remove(id);
+                _waiting.Remove(id);
+                history.Record(CheckEvent.Released, app: id);
+            }
+            UpdateHolds();
         }
     }
 
@@ -70,24 +101,41 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
             _unknown = 0;
             _lastSample = -1;
             if (disconnect) Release();
-            else if (StillHeld()) pause.Protect(new(_held, AppRoute.Unknown));
+            else
+            {
+                RemoveExited();
+                UpdateHolds();
+            }
         }
     }
 
-    private bool StillHeld()
+    private void RemoveExited()
     {
-        if (_held == 0) return false;
-        _protected.RemoveWhere(p => _exited(p));
-        if (_protected.Count != 0) return true;
-        Release(CheckEvent.AppExited);
-        return false;
+        foreach (var (number, owners) in _protected)
+        {
+            owners.RemoveWhere(o => _exited(o));
+            if (owners.Count != 0) continue;
+            _protected.Remove(number);
+            _waiting.Remove(number);
+            history.Record(CheckEvent.AppExited, app: number);
+        }
+    }
+
+    private void UpdateHolds()
+    {
+        pause.SetApps(_protected.Select(pair =>
+        {
+            var row = _rows.GetValueOrDefault(pair.Value.First().Path);
+            var known = _unknown == 0 && row?.Number == pair.Key && row.CanProtect;
+            return new SwitchPause.AppHold(pair.Key, known ? row!.Route : AppRoute.Unknown);
+        }).ToArray());
     }
 
     // Unknown ownership cannot justify closing a possibly protected flow.
     internal bool CanClose(string id)
     {
-        lock (_gate) return _held == 0 || _flows.TryGetValue(id, out var flow)
-            && flow.Owner is { Pid: > 0 } owner && !_protected.Contains(owner);
+        lock (_gate) return _protected.Count == 0 || _flows.TryGetValue(id, out var flow)
+            && flow.Owner is { Pid: > 0 } owner && !_protected.Values.Any(owners => owners.Contains(owner));
     }
 
     internal void Observe(IReadOnlyList<ConnectionItem> items, ConnectionProgress progress,
@@ -102,7 +150,7 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
         lock (_gate)
         {
             if (!current()) return;
-            StillHeld();
+            RemoveExited();
             var flows = new Dictionary<string, Flow>();
             var rows = new Dictionary<string, Row>(Paths);
             _unknown = items.Count(c => string.IsNullOrEmpty(c.metadata?.type));
@@ -123,21 +171,18 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
                     if (same) flows[c.id] = last! with { Owner = null };
                     continue;
                 }
-                flows[c.id] = new(owner, c.start, udp, c.upload, c.download);
+                var route = AppRoute.Read(c, progress.Groups);
+                flows[c.id] = new(owner, c.start, udp, c.upload, c.download, route);
                 if (!rows.TryGetValue(owner.Path, out var row))
                 {
                     var previous = _rows.GetValueOrDefault(owner.Path);
                     if (previous != null && !previous.Owners.Contains(owner) && previous.Owners.All(_exited))
                         previous = null;
-                    bool held = _protected.Any(o => Paths.Equals(o.Path, owner.Path));
-                    row = new(held ? _held : previous?.Number ?? ++_next, owner.Path)
-                    {
-                        Waiting = previous?.Waiting ?? held
-                    };
+                    var held = _protected.FirstOrDefault(pair => Paths.Equals(pair.Value.First().Path, owner.Path)).Key;
+                    row = new(held != 0 ? held : previous?.Number ?? ++_next, owner.Path);
                     rows.Add(owner.Path, row);
                 }
                 row.Owners.Add(owner);
-                var route = AppRoute.Read(c, progress.Groups);
                 row.Route = row.Route.Merge(route);
                 if (c.rule is { Length: > 0 and <= 120 } rule && !rule.Any(char.IsControl)) row.Rules.Add(rule);
                 var direction = Direction.New;
@@ -149,6 +194,15 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
                         (false, true) => Direction.In, _ => Direction.Idle
                     };
                 }
+                var path = route.Scope(progress.Groups);
+                if (path != CheckScope.None && owner.Pid > 0)
+                {
+                    row.Scopes.Add(path);
+                    var start = c.start.ToUniversalTime();
+                    if (last?.Route == route && direction is (Direction.In or Direction.Both) && start > row.Incoming.GetValueOrDefault(path))
+                        row.Incoming[path] = start;
+                }
+                else if (route.Affects(CheckScope.Combined)) row.Ambiguous = true;
                 if (c.download > 0 && c.upload > 0 && !route.Uncertain && route.Affects(CheckScope.Combined)
                     && (c.start.ToUniversalTime() >= timing.Started || direction is Direction.In or Direction.Both))
                     timing.App(direction is Direction.In or Direction.Both);
@@ -156,26 +210,52 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
             }
             var events = history.Snapshot();
             var changes = events.Where(e => _lastSample >= 0 && e.Sequence > _lastSample
-                && e.Event is CheckEvent.Switched or CheckEvent.Native or CheckEvent.Reverted).ToArray();
-            foreach (var row in rows.Values)
+                && (e.Event is CheckEvent.Switched or CheckEvent.Native or CheckEvent.Reverted
+                    || e.App != 0 && e.Event is (CheckEvent.Checked or CheckEvent.CheckFailed))).ToArray();
+            bool gap = events.Length > 0 && events[^1].Sequence > _lastSample + 1;
+            foreach (var (path, row) in rows)
             {
-                if (row.Number == _held) _protected.UnionWith(row.Owners.Where(o => o.Pid > 0));
-                // The first sample after a change spans both routes. Wait for a new counter delta.
-                if (changes.Any(e => row.Route.Affects(e.Scope))) row.Waiting = true;
-                else if (row.Waiting && row.Tcp.Concat(row.Udp).Any(d => d is Direction.Both or Direction.In))
-                {
-                    history.Record(CheckEvent.AppReceived, app: row.Number);
-                    row.Waiting = false;
-                }
+                if (_protected.TryGetValue(row.Number, out var held)) held.UnionWith(row.Owners.Where(o => o.Pid > 0));
+                var previous = _rows.GetValueOrDefault(path);
+                if (gap || previous?.Number != row.Number || !previous.Owners.Overlaps(row.Owners)) previous = null;
+                UpdateResults(row, previous, changes);
             }
             _rows = rows;
             _flows = flows;
             _lastSample = events.FirstOrDefault().Sequence;
-            if (_held != 0)
-            {
-                var guarded = rows.Values.FirstOrDefault(r => r.Number == _held);
-                pause.Protect(new(_held, _unknown == 0 && guarded != null ? guarded.Route : AppRoute.Unknown));
-            }
+            UpdateHolds();
+        }
+    }
+
+    private void UpdateResults(Row row, Row? previous, CheckSession.Entry[] changes)
+    {
+        if (_waiting.Contains(row.Number) && row.Tcp.Concat(row.Udp).Any(d => d is Direction.Both or Direction.In))
+        {
+            _waiting.Remove(row.Number);
+            history.Record(CheckEvent.AppReceived, app: row.Number);
+        }
+        if (previous != null)
+            foreach (var (scope, result) in previous.Results)
+                if (row.Route.Affects(scope)) row.Results[scope] = result;
+        foreach (var change in changes.Reverse())
+        {
+            var switched = change.Event is CheckEvent.Switched or CheckEvent.Native or CheckEvent.Reverted;
+            if (switched ? previous == null || !row.Route.Affects(change.Scope) : change.App != row.Number) continue;
+            var known = previous?.Scopes.Contains(change.Scope) == true && !previous.Ambiguous
+                && row.Scopes.Contains(change.Scope) && !row.Ambiguous && row.CanProtect;
+            row.Results[change.Scope] = new(change, known);
+        }
+        foreach (var (scope, start) in row.Incoming)
+        {
+            // The first sample spans the change. Only a later delta on this same path counts.
+            if (!row.Results.TryGetValue(scope, out var result) || !result.Attributed || result.DataMs != null
+                || result.Check.Sequence > _lastSample || row.Ambiguous)
+                continue;
+            var ms = Math.Max(0, Environment.TickCount64 - result.Check.Tick);
+            var fresh = start > result.Check.At.UtcDateTime;
+            row.Results[scope] = result with { DataMs = ms, NewFlow = fresh };
+            history.Record(fresh ? CheckEvent.NewFlowReceived : CheckEvent.PathReceived,
+                app: row.Number, scope: scope, elapsedMs: ms);
         }
     }
 }

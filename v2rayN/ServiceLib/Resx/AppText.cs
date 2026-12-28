@@ -211,6 +211,7 @@ public static partial class AppText
         "spotify.com +warp         — через Cloudflare WARP (страница WARP)\n" +
         "@telegram +vpn            — готовый набор\n" +
         "@youtube +vpn = Германия 1 — через свой сервер (= авто — лучший по пингу)\n" +
+        "@google +vpn = !Канада | ca.example.org — один узел профиля Xray в TUN, без резерва\n" +
         "# строка                  — выключенное правило или комментарий",
         "Discord.exe +zapret+vpn   — app: zapret first, VPN if it doesn't work\n" +
         "youtube.com +zapret       — domain and subdomains through zapret\n" +
@@ -220,6 +221,7 @@ public static partial class AppText
         "spotify.com +warp         — through Cloudflare WARP (WARP page)\n" +
         "@telegram +vpn            — preset\n" +
         "@youtube +vpn = Germany 1 — through its own server (= auto — best ping)\n" +
+        "@google +vpn = !Canada | ca.example.org — one Xray profile endpoint in TUN, no fallback\n" +
         "# line                    — switched-off rule or comment");
     public static string RulesPresets => T("Готовые наборы", "Presets");
     public static string RulesPresetsHint => T("Рекомендованный режим уже подставлен, его можно поменять в тексте.",
@@ -655,8 +657,8 @@ public static partial class AppText
     public static string ImpactUnclear => T("Часть приложений не определена", "Some apps are unidentified");
     public static string NoObservedApps => T("Связанных приложений пока не видно", "No affected apps observed yet");
     public static string ChecksVideo => T("Восстановить видео", "Restore video");
-    public static string RouteProtected => T("Сеанс #{0} защищён. Доступна только проверка текущего узла.",
-        "Session #{0} is protected. Only the current node can be checked.");
+    public static string RouteProtected => T("Под защитой {0}. Доступна только проверка текущего узла.",
+        "Protected sessions {0}. Only the current node can be checked.");
     public static string TimingPort => T("Локальный порт", "Local port");
     public static string TimingRoute => T("Контрольный ответ", "Probe reply");
     public static string TimingApp => T("Обмен приложения", "App exchange");
@@ -701,7 +703,7 @@ public static partial class AppText
     public static string ChecksEarly => T("Зависли загрузки", "Downloads stalled");
     public static string ChecksKept => T("Маршрут сохранён", "Route kept");
     public static string ChecksRestored => T("Все проверки прошли", "All checks passed");
-    public static string ChecksFirstData => T("первые данные через {0} с", "first data after {0} s");
+    public static string ChecksFirstData => T("ответ пробы через {0} с", "probe reply after {0} s");
     public static string ChecksRounds => T("проверок группы — {0}", "group checks — {0}");
     public static string ChecksGroups => T("Группы маршрутов", "Route groups");
     public static string ChecksNone => T("В этом профиле нет поддерживаемых групп Xray.", "This profile has no supported Xray groups.");
@@ -781,6 +783,12 @@ public static partial class AppText
         CheckEvent.Released => T("Защита снята", "Protection off"),
         CheckEvent.AppExited => T("Приложение завершено, защита снята", "Application exited, protection off"),
         CheckEvent.AppReceived => T("Новые входящие данные приложения", "New incoming app data"),
+        CheckEvent.PathReceived => T("Входящие данные по этому пути в прежнем соединении", "Data received on this path over an existing connection"),
+        CheckEvent.NewFlowReceived => T("Входящие данные по этому пути в новом соединении", "Data received on this path over a new connection"),
+        CheckEvent.AppCheckOnly => T("Запрошена проверка без смены узла", "Check requested without switching nodes"),
+        CheckEvent.AppRecovery => T("Запрошено восстановление маршрута", "Route recovery requested"),
+        CheckEvent.AppProbeRetry => T("Повтор прерванной проверки резерва", "Retrying an interrupted backup probe"),
+        CheckEvent.AppRecheckFailed => T("Не удалось подтвердить отдельный маршрут. Узел оставлен", "Could not confirm an independent path. Node kept"),
         CheckEvent.CheckFailed => T("Сбой проверки", "Check failed"),
         CheckEvent.Switched => T("Выбран другой узел", "Switched node"),
         CheckEvent.Native => T("Выбор узла возвращён ядру", "Node selection returned to core"),

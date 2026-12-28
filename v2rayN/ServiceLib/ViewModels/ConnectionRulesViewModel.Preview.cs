@@ -14,13 +14,18 @@ public partial class ConnectionRulesViewModel
     private string _savedMode = "";
     private int _previewRevision;
     private RuleEdit? _undo;
+    private Config? _preset;
 
     private void InitPreview()
     {
         PreviewCmd = ReactiveCommand.CreateFromTask(PreviewAsync);
         UndoCmd = ReactiveCommand.CreateFromTask(UndoAsync, this.WhenAnyValue(x => x.CanUndo));
         this.WhenAnyValue(x => x.RulesText, x => x.OverrideMode, (text, mode) => (text, mode))
-            .Subscribe(_ => UpdateDirty());
+            .Subscribe(_ =>
+            {
+                if (CancelDeferred()) StatusText = AppText.RulesWaitCancelled;
+                UpdateDirty();
+            });
         this.WhenAnyValue(x => x.PreviewAddress, x => x.PreviewApp, x => x.PreviewUdp,
             (address, app, udp) => (address, app, udp)).Subscribe(_ => ClearPreview());
     }
@@ -34,8 +39,9 @@ public partial class ConnectionRulesViewModel
     private void UpdateDirty()
     {
         ClearPreview();
-        IsDirty = RulesText != _savedText || OverrideMode != _savedMode;
+        IsDirty = _preset != null || RulesText != _savedText || OverrideMode != _savedMode;
         CanUndo = !IsDirty && _undo != null;
+        RefreshDeferred();
         EditorWarning = "";
         if (!IsDirty) return;
 
@@ -54,13 +60,13 @@ public partial class ConnectionRulesViewModel
                     warnings.Add(AppText.PreviewUnblocked);
             }
         }
-        if (SwitchPause.Instance.HasApp) warnings.Add(AppText.PreviewProtected);
         EditorWarning = string.Join(" ", warnings);
     }
 
     private Config Draft(Config before, out List<string> errors, List<int>? lines = null)
     {
         var draft = before.RuleDraft();
+        if (_preset != null) draft.ConnectionRules = _preset.ConnectionRules;
         draft.ConnectionRulesOverride = Enum.TryParse<EConnectionMode>(OverrideMode, out var mode) ? mode : null;
         errors = ConnectionRulesManager.ReplaceFromText(draft, RulesText, lines);
         return draft;
@@ -97,9 +103,8 @@ public partial class ConnectionRulesViewModel
         }
     }
 
-    private async Task<bool> CommitAsync(Config before, Config draft)
+    private async Task<bool> CommitAsync(RuleEdit edit)
     {
-        var edit = new RuleEdit(before, draft);
         if (!await edit.ApplyAsync(_config))
         {
             FailSave();

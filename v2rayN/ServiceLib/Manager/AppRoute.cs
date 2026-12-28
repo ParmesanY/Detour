@@ -16,6 +16,16 @@ internal readonly record struct AppRoute(AppPath Paths, string? Selector = null)
     })) != 0;
     internal bool Affects(string selector) => Uncertain || Selector == "*" || Selector == selector;
 
+    // A generic proxy tag can stand for either group. Only count a path whose scope is unique.
+    internal CheckScope Scope(IReadOnlyList<ServiceBalancer.Group> groups)
+    {
+        if (Uncertain || (Paths & ~AppPath.Main) != 0) return CheckScope.None;
+        if (groups is [{ Scope: CheckScope.Combined }]) return CheckScope.Combined;
+        if (Paths == AppPath.Web && groups.Any(g => g.Scope == CheckScope.Web)) return CheckScope.Web;
+        if (Paths == AppPath.Video && groups.Any(g => g.Scope == CheckScope.Video)) return CheckScope.Video;
+        return CheckScope.None;
+    }
+
     internal AppRoute Merge(AppRoute other) => new(Paths | other.Paths,
         Selector == null || Selector == other.Selector ? other.Selector : other.Selector == null ? Selector : "*");
 

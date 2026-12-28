@@ -82,7 +82,8 @@ public partial class MainWindow
             btnSettings.ContextMenu.IsOpen = true;
         };
 
-        pageRules.Content = new ConnectionRulesView { ViewModel = new ConnectionRulesViewModel() };
+        pageRules.Content = new ConnectionRulesView { ViewModel = new ConnectionRulesViewModel(
+            guard => ViewModel?.ReloadAfterSessionAsync(guard) ?? Task.FromResult(false)) };
         pageZapret.Content = new ZapretView { ViewModel = new ZapretViewModel() };
         pageTelegram.Content = new TgWsProxyView { ViewModel = new TgWsProxyViewModel() };
         pageWarp.Content = new WarpView { ViewModel = new WarpViewModel() };

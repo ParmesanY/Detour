@@ -24,7 +24,23 @@ public static partial class AppText
     public static string PreviewLater => T("Тоже подходят, но ниже", "Also match lower down");
     public static string PreviewDirect => T("Возможен прямой выход без VPN.", "Traffic may go directly without VPN.");
     public static string PreviewUnblocked => T("Прежний запрет может перестать действовать.", "The existing block may no longer apply.");
-    public static string PreviewProtected => T("Может измениться путь защищённого приложения.", "The protected app may change routes.");
+    public static string PreviewProtected => T("Применение сейчас перезапустит ядро и может прервать защищённые сеансы.",
+        "Applying now will restart the core and may interrupt protected sessions.");
+    public static string RulesAfterSession => T("Применить после сеанса", "Apply after session");
+    public static string RulesApplyNow => T("Применить сейчас", "Apply now");
+    public static string RulesCancelWait => T("Отменить ожидание", "Cancel pending change");
+    public static string RulesWaiting => T("До снятия защиты действуют прежние правила. Правка или выход отменит ожидание. Применение сейчас может прервать связь.",
+        "Current rules stay active until protection ends. Editing or quitting cancels the request. Applying now may interrupt connections.");
+    public static string RulesWaitCancelled => T("Ожидание отменено. Черновик остался в редакторе.",
+        "Pending change cancelled. The draft is still in the editor.");
+    public static string RulesStored => T("Правила сохранены. Применение при перезапуске ядра.",
+        "Rules saved. They take effect when the core restarts.");
+    public static string RulesPresetDraft => T("Правка в редакторе. Выберите, когда её применить.",
+        "Draft loaded in the editor. Choose when to apply it.");
+    public static string RulesConflict => T("Условия подключения или правила изменились. Черновик сохранён в редакторе. Проверьте сравнение перед применением.",
+        "Connection state or rules changed. The draft is still in the editor. Review the comparison before applying.");
+    public static string RulesComparison => T("Правил сейчас {0}, в черновике {1}. Укажите адрес или программу для сравнения маршрутов.",
+        "Current rules {0}, draft rules {1}. Enter an address or app to compare routes.");
     public static string PreviewProcessHint => T("Для совпадения ядро должно распознать процесс.", "Matching depends on the core identifying the process.");
     public static string PreviewNoApp => T("Приложение не указано. Сопоставление по имени процесса пропущено.", "No app specified. Process name matches are skipped.");
     public static string PreviewZapret => T("Выбран режим zapret. Маршрут идёт без VPN.", "Zapret mode uses a direct route without VPN.");
@@ -36,6 +52,8 @@ public static partial class AppText
     public static string PreviewPartial => T("частичное совпадение", "partial match");
     public static string PreviewAmbiguous => T("неоднозначное имя", "ambiguous name");
     public static string PreviewMissing => T("сервер не найден", "server missing");
+    public static string PreviewPinned => T("Только этот узел. Если он недоступен, подключение не переключится на другой сервер.", "Only this endpoint is allowed. Connections will not switch servers if it is unavailable.");
+    public static string PreviewPinBlocked => T("Закреплённый профиль не найден однозначно. Подключение заблокировано.", "No unique match for the pinned profile. Connection blocked.");
     public static string PreviewFailed => T("не прошёл последнюю проверку", "last check failed");
     public static string PreviewSelector => T("Указан первый сервер при запуске. Во время работы возможен переход на резерв.", "Shows the initial server. Failover can switch to a reserve at runtime.");
     public static string RulesUndo => T("Вернуть предыдущие правила", "Restore previous rules");

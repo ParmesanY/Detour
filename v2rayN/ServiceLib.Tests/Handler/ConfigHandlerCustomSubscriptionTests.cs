@@ -72,7 +72,7 @@ public class ConfigHandlerCustomSubscriptionTests
         var pause = new SwitchPause();
         var scheduled = new SubscriptionHandler(config, false, (_, _) =>
         {
-            pause.Protect(new(1, AppRoute.Unknown));
+            pause.SetApps([new(1, AppRoute.Unknown)]);
             return Task.CompletedTask;
         }) { CanApply = pause.CaptureProfileGuard() };
 

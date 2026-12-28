@@ -3,15 +3,64 @@ namespace ServiceLib.Tests.Manager;
 public class SwitchPauseTests
 {
     [Test]
+    public async Task CancellingAWaitLeavesEveryProtectionInPlace()
+    {
+        var pause = new SwitchPause();
+        pause.SetApps([new(1, AppRoute.Unknown), new(2, AppRoute.Unknown)]);
+        using var cts = new CancellationTokenSource();
+        var waiting = pause.WaitForReleaseAsync(cts.Token);
+        cts.Cancel();
+        try { await waiting.WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (OperationCanceledException) { }
+        await Assert.That(waiting.IsCanceled).IsTrue();
+        await Assert.That(pause.Current.Apps.Length).IsEqualTo(2);
+        pause.Update(DateTimeOffset.UtcNow, manual: true, game: true);
+        var second = pause.WaitForReleaseAsync();
+        pause.SetApps([]);
+        pause.Update(DateTimeOffset.UtcNow, manual: false);
+        await Assert.That(second.IsCompleted).IsFalse();
+        pause.Update(DateTimeOffset.UtcNow, game: false);
+        await second.WaitAsync(TimeSpan.FromSeconds(2));
+    }
+
+    [Test]
+    public async Task RulesAndSubscriptionShareOneGuardedRestartAndRecheckBeforeLoading()
+    {
+        var pause = new SwitchPause();
+        int loads = 0;
+        var batch = new ReloadBatch(TimeSpan.FromMilliseconds(50), guard =>
+        {
+            if (guard?.Invoke() == false) return Task.FromResult(false);
+            loads++;
+            return Task.FromResult(true);
+        });
+        var rules = batch.RequestAsync(pause.CaptureProfileGuard());
+        var subscription = batch.RequestAsync(pause.CaptureProfileGuard());
+        var applied = await Task.WhenAll(rules, subscription);
+        await Assert.That(applied.All(ok => ok)).IsTrue();
+        await Assert.That(loads).IsEqualTo(1);
+        var pending = batch.RequestAsync(pause.CaptureProfileGuard());
+        pause.SetApps([new(1, AppRoute.Unknown)]);
+        pause.SetApps([]);
+        await Assert.That(await pending).IsFalse();
+        await Assert.That(loads).IsEqualTo(1);
+        var invalid = batch.RequestAsync(() => false);
+        var explicitSave = batch.RequestAsync();
+        await Task.WhenAll(invalid, explicitSave);
+        await Assert.That(await explicitSave).IsTrue();
+        await Assert.That(loads).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task ADeferredReloadCannotRestartTheCoreEvenAfterTheHoldEnds()
     {
         var pause = new SwitchPause();
         var before = pause.CaptureProfileGuard();
         await Assert.That(before()).IsTrue();
-        pause.Protect(new(1, AppRoute.Unknown));
+        pause.SetApps([new(1, AppRoute.Unknown)]);
         var during = pause.CaptureProfileGuard();
         await Assert.That(during()).IsFalse();
-        pause.Protect(null);
+        pause.SetApps([]);
         var core = new CoreManager();
         await Assert.That(await core.TryLoadCore(null, null, before)).IsFalse();
         await Assert.That(await core.TryLoadCore(null, null, during)).IsFalse();

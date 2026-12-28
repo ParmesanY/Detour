@@ -454,6 +454,17 @@ public class CoreManager
             if (individual == null || group == individual) group.RequestRetry(individual != null);
     }
 
+    internal void RequestAppCheck(ServiceBalancer.Group group, AppSessions.Row row, bool recover, SwitchPause.State pause)
+    {
+        if (Progress is not { Tun: true } progress || !CanCheck(progress) || !progress.Groups.Contains(group)) return;
+        var network = NetworkResumeManager.Instance.NetworkGeneration;
+        var revision = _config.RecoveryRevision;
+        bool CanSwitch() => CanCheck(progress) && network == NetworkResumeManager.Instance.NetworkGeneration
+            && revision == _config.RecoveryRevision && pause == SwitchPause.Instance.Current
+            && Apps.Read().Plan(row.Number, group.Scope, pause, row.Owners) == AppSessions.Action.Recover;
+        group.RequestRetry(true, new(row.Number, recover && CanSwitch() ? CanSwitch : null));
+    }
+
     private void StartBalance(ServiceBalancer? balance, ProcessService owner)
     {
         if (balance == null) return;

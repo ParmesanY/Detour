@@ -161,6 +161,8 @@ public partial class MainWindowViewModel : MyReactiveObject
     public MainWindowViewModel()
     {
         _config = AppManager.Instance.Config;
+        _reloadBatch = new(TimeSpan.FromMilliseconds(350), guard =>
+            Signal.FromAsync(() => Reload(guard)).SubscribeOn(RxSchedulers.MainThreadScheduler).ToTask());
         BlIsWindows = Utils.IsWindows();
         MainGirdOrientation = _config.UiItem.MainGirdOrientation;
 
@@ -365,7 +367,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         // Background managers (Watchdog, SiteAutoFix, Zapret, WARP) can publish CoreReloadRequested in quick bursts;
         // coalesce rapid signals within 350 ms into a single Reload so we don't tear down TUN back-to-back.
         AppEvents.CoreReloadRequested.AsObservable()
-            .Subscribe(_ => ScheduleCoalescedReload());
+            .Subscribe(_ => { _reloadBatch.RequestAsync(); });
 
         StatusBarViewModel.AddServerViaScanRequested
             .AsObservable()
@@ -596,9 +598,13 @@ public partial class MainWindowViewModel : MyReactiveObject
             await RefreshServersDispatcherAsync();
 
             // A subscription may replace the active server or a rule target outside the visible group.
-            if (canApply != null || indexIdOld != _config.IndexId || _config.SubIndexId.IsNullOrEmpty())
+            if (canApply != null)
             {
-                await Reload(canApply);
+                await ReloadAfterSessionAsync(canApply);
+            }
+            else if (indexIdOld != _config.IndexId || _config.SubIndexId.IsNullOrEmpty())
+            {
+                await Reload();
             }
             else
             {
@@ -606,7 +612,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                 var profile = await AppManager.Instance.GetProfileItem(_config.IndexId);
                 if (profile != null && profile.Subid == _config.SubIndexId)
                 {
-                    await Reload(canApply);
+                    await Reload();
                 }
             }
 
@@ -887,8 +893,10 @@ public partial class MainWindowViewModel : MyReactiveObject
     {
         if (changed && SwitchPause.Instance.Current.ProfileHeld)
         {
+            var generation = NetworkResumeManager.Instance.NetworkGeneration;
             NoticeManager.Instance.Enqueue(AppText.SubReloadDeferred);
             await SwitchPause.Instance.WaitForReleaseAsync();
+            if (generation != NetworkResumeManager.Instance.NetworkGeneration) return;
         }
         await UpdateTaskHandler(changed, message, SwitchPause.Instance.CaptureProfileGuard());
     }
@@ -996,50 +1004,32 @@ public partial class MainWindowViewModel : MyReactiveObject
     private bool _hasNextReloadJob = false;
     private readonly SemaphoreSlim _reloadSemaphore = new(1, 1);
 
-    private readonly object _coalesceLock = new();
-    private CancellationTokenSource? _coalesceCts;
-    private static readonly TimeSpan CoreReloadCoalesceDelay = TimeSpan.FromMilliseconds(350);
+    private readonly ReloadBatch _reloadBatch;
 
-    private void ScheduleCoalescedReload()
+    public Task<bool> ReloadAfterSessionAsync(Func<bool> current)
     {
-        CancellationToken token;
-        lock (_coalesceLock)
-        {
-            _coalesceCts?.Cancel();
-            _coalesceCts?.Dispose();
-            _coalesceCts = new CancellationTokenSource();
-            token = _coalesceCts.Token;
-        }
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await Task.Delay(CoreReloadCoalesceDelay, token);
-                RxSchedulers.MainThreadScheduler.Schedule(async () => await Reload());
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        });
+        var generation = NetworkResumeManager.Instance.NetworkGeneration;
+        return _reloadBatch.RequestAsync(() => CoreManager.Instance.ChecksConnected && !KillSwitchManager.Instance.IsEngaged
+            && generation == NetworkResumeManager.Instance.NetworkGeneration && current());
     }
 
     public Task Reload() => Reload(null);
 
-    private async Task Reload(Func<bool>? canApply, bool networkRecovery = false)
+    private async Task<bool> Reload(Func<bool>? canApply, bool networkRecovery = false)
     {
         // A scheduled reload must keep its guard instead of queuing an unconditional reload.
         if (!await _reloadSemaphore.WaitAsync(canApply == null ? 0 : Timeout.Infinite))
         {
             _hasNextReloadJob = true;
             Logging.SaveLog("Reload: another reload is running, queued");
-            return;
+            return false;
         }
         var reloadWatch = Stopwatch.StartNew();
 
         if (DesignMode || canApply?.Invoke() == false)
         {
             _reloadSemaphore.Release();
-            return;
+            return false;
         }
 
         var deferred = false;
@@ -1059,14 +1049,14 @@ public partial class MainWindowViewModel : MyReactiveObject
             {
                 CoreManager.Instance.Progress = new(_config.IndexId) { Phase = ConnectionProgress.Stage.Failed };
                 NoticeManager.Instance.Enqueue(ResUI.CheckServerSettings);
-                return;
+                return false;
             }
             Logging.SaveLog($"Reload: start, server {profileItem.Remarks}");
             var allResult = await CoreConfigContextBuilder.BuildAll(_config, profileItem);
             if (NoticeManager.Instance.NotifyValidatorResult(allResult.CombinedValidatorResult) && !allResult.Success)
             {
                 CoreManager.Instance.Progress = new(profileItem.IndexId) { Phase = ConnectionProgress.Stage.Failed };
-                return;
+                return false;
             }
 
             deferred = !await Task.Run(async () =>
@@ -1077,7 +1067,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                 await Task.Delay(1000);
                 return true;
             });
-            if (deferred) return;
+            if (deferred) return false;
             RxSchedulers.MainThreadScheduler.Schedule(async () =>
             {
                 var result = await StatusBarViewModel.TestServerAvailability();
@@ -1116,6 +1106,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             }
 
             ReloadResult(showClashUI);
+            return true;
         }
         finally
         {

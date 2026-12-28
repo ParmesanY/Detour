@@ -24,6 +24,63 @@ public class NetworkChecksTests
         await Assert.That(config.ServiceChecks).IsEqualTo(ServiceCheckMode.Standard);
     }
 
+    private sealed class ReserveHandler(string failure) : HttpMessageHandler
+    {
+        internal int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var call = Interlocked.Increment(ref Calls);
+            bool missing = (request.RequestUri!.AbsolutePath == "/second" || failure == "both") && call <= 2;
+            if (missing && failure == "transport") throw new IOException();
+            if (missing && failure == "timeout") throw new TimeoutException();
+            var response = new HttpResponseMessage(missing && failure == "limit" ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK)
+            {
+                Content = new StringContent(missing ? "x" : "ok")
+            };
+            response.Content.Headers.ContentType = new(missing && failure == "content" ? "text/html" : "text/plain");
+            return Task.FromResult(response);
+        }
+    }
+
+    [Test]
+    [Arguments("transport")]
+    [Arguments("partial")]
+    [Arguments("both")]
+    [Arguments("live")]
+    [Arguments("timeout")]
+    [Arguments("limit")]
+    [Arguments("content")]
+    [Arguments("stale")]
+    [Arguments("diagnostic")]
+    [Arguments("automatic")]
+    public async Task OnlyAnExplicitRecoveryMayRetryOneDroppedReserveResponse(string scenario)
+    {
+        var group = new ServiceBalancer.Group("test",
+            [new("https://probe.test/first", 2, "text/plain"), new("https://probe.test/second", 2, "text/plain")],
+            ["a", "b"]) { Session = new() };
+        group.Configure(ServiceCheckMode.Manual, false);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        if (scenario != "automatic")
+        {
+            var waiting = group.WaitForNextAsync(false, limit.Token);
+            await Assert.That(group.RequestRetry(true, new(9, scenario == "diagnostic" ? null : () => scenario != "stale"))).IsTrue();
+            await waiting;
+        }
+        bool retry = scenario is "transport" or "partial";
+        var handler = new ReserveHandler(scenario);
+        using var client = new HttpClient(handler);
+        var score = await BalanceChannel.MeasureTargetsAsync(client, group, scenario != "live", limit.Token);
+        await Assert.That(handler.Calls).IsEqualTo(retry ? 3 : 2);
+        await Assert.That(score).IsEqualTo(retry ? 3 : scenario == "both" ? 0 : 1);
+        await Assert.That(group.Session.Snapshot().Count(e => e.Event == CheckEvent.AppProbeRetry && e.App == 9)).IsEqualTo(retry ? 1 : 0);
+        if (retry)
+        {
+            handler.Calls = 0;
+            await Assert.That(await BalanceChannel.MeasureTargetsAsync(client, group, true, limit.Token)).IsEqualTo(1);
+            await Assert.That(handler.Calls).IsEqualTo(2);
+        }
+    }
+
     private sealed class FailingHandler(Exception error) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)

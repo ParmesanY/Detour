@@ -263,7 +263,9 @@ public static class ConfigHandler
     /// </summary>
     /// <param name="config">Configuration object to be saved</param>
     /// <returns>0 if successful, -1 if failed</returns>
-    public static async Task<int> SaveConfig(Config config)
+    public static Task<int> SaveConfig(Config config) => SaveConfig(config, null, null);
+
+    internal static async Task<int> SaveConfig(Config config, RuleEdit? edit, Func<bool>? canSave)
     {
         string? tempPath = null;
         await _saveLock.WaitAsync();
@@ -273,9 +275,11 @@ public static class ConfigHandler
             tempPath = $"{resPath}.{Guid.NewGuid():N}.tmp";
 
             string? content;
+            Config draft;
             lock (ConnectionRulesManager.RulesLock)
             {
-                content = JsonUtils.Serialize(config, true, true);
+                draft = edit?.Prepare(config) ?? config;
+                content = JsonUtils.Serialize(draft, true, true);
             }
             if (content.IsNullOrEmpty())
             {
@@ -283,20 +287,30 @@ public static class ConfigHandler
             }
             await File.WriteAllTextAsync(tempPath, content);
 
-            File.Move(tempPath, resPath, true);
-            tempPath = null;
+            lock (ConnectionRulesManager.RulesLock)
+            {
+                // A queued draft stays out of the running configuration until the final guarded rename.
+                if (edit != null && (canSave?.Invoke() != true || !edit.Current(config))) return -1;
+                File.Move(tempPath, resPath, true);
+                tempPath = null;
+                if (edit != null)
+                {
+                    config.ConnectionRules = draft.ConnectionRules;
+                    config.ConnectionRulesOverride = draft.ConnectionRulesOverride;
+                }
+            }
         }
         catch (Exception ex)
         {
             Logging.SaveLog(_tag, ex);
-            if (tempPath != null)
-            {
-                try { File.Delete(tempPath); } catch { }
-            }
             return -1;
         }
         finally
         {
+            if (tempPath != null)
+            {
+                try { File.Delete(tempPath); } catch { }
+            }
             _saveLock.Release();
         }
 

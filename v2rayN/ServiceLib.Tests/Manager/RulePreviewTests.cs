@@ -165,6 +165,20 @@ public class RulePreviewTests
     }
 
     [Test]
+    public async Task PinnedNodePreviewNeverAdvertisesFallback()
+    {
+        var result = Predict(Rules("a.test +vpn = !Canada | ca.example.org"), "a.test");
+        var main = new ProfileItem { IndexId = "main", Subid = "sub" };
+        var text = new StringBuilder();
+        RulePreview.Describe(text, "Pin", result, main, [new("ca", "Canada", "sub", -1)], false);
+        await Assert.That(text.ToString().Contains("ca.example.org")).IsTrue();
+        await Assert.That(text.ToString().Contains(AppText.PreviewPinned)).IsTrue();
+        RulePreview.Describe(text.Clear(), "Missing", result, main, [], false);
+        await Assert.That(text.ToString().Contains(AppText.PreviewPinBlocked)).IsTrue();
+        await Assert.That(text.ToString().Contains(AppText.RuleServerMain)).IsFalse();
+    }
+
+    [Test]
     public async Task ServerNameAmbiguityNeverDependsOnProviderOrder()
     {
         var pool = new List<ServiceServerResolver.Candidate> {
@@ -217,6 +231,45 @@ public class RulePreviewTests
         var empty = Forecast("C; D", true);
         await Assert.That(empty.Contains($"→ {AppText.RuleServerMain}")).IsTrue();
         await Assert.That(empty.Contains(AppText.PreviewSelector)).IsFalse();
+    }
+
+    [Test, NotInParallel]
+    [Arguments("new-hold")]
+    [Arguments("cancel")]
+    [Arguments("profile-round-trip")]
+    [Arguments("rule-change")]
+    [Arguments("learning")]
+    [Arguments("override")]
+    public async Task DeferredRulesCannotReplaceAChangedConfigurationAtTheFinalWrite(string scenario)
+    {
+        var config = Rules("old.test +block");
+        config.IndexId = "active";
+        var edit = new RuleEdit(config, Rules("new.test +vpn"));
+        var pause = new SwitchPause();
+        var guard = pause.CaptureProfileGuard();
+        var path = Utils.GetConfigPath(Global.ConfigFileName);
+        var old = File.Exists(path) ? await File.ReadAllTextAsync(path) : null;
+        bool reviewed = false;
+        bool Recheck()
+        {
+            reviewed = config.ConnectionRules.Single().Target == "old.test";
+            switch (scenario)
+            {
+                case "new-hold": pause.SetApps([new(1, AppRoute.Unknown)]); break;
+                case "profile-round-trip": config.IndexId = "other"; config.IndexId = "active"; break;
+                case "rule-change": ConnectionRulesManager.ReplaceFromText(config, "external.test +block"); break;
+                case "learning": config.ConnectionRules[0].LearnedDomains = ["learned.test"]; break;
+                case "override": config.ConnectionRulesOverride = EConnectionMode.Direct; break;
+                case "cancel": return false;
+            }
+            return guard();
+        }
+        await Assert.That(await ConfigHandler.SaveConfig(config, edit, Recheck)).IsEqualTo(-1);
+        await Assert.That(reviewed).IsTrue();
+        var content = File.Exists(path) ? await File.ReadAllTextAsync(path) : null;
+        await Assert.That(content == old).IsTrue();
+        await Assert.That(config.ConnectionRules.Single().Target).IsEqualTo(scenario == "rule-change" ? "external.test" : "old.test");
+        if (scenario == "learning") await Assert.That(config.ConnectionRules.Single().LearnedDomains!.Single()).IsEqualTo("learned.test");
     }
 
     [Test]

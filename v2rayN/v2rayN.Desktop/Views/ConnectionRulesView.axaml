@@ -40,6 +40,8 @@
             <StackPanel DockPanel.Dock="Bottom">
                 <TextBlock Classes="body" FontWeight="SemiBold" Text="{Binding EditorWarning}"
                            IsVisible="{Binding EditorWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Classes="body" Margin="0,6,0,0" Text="{Binding ProtectionWarning}"
+                           IsVisible="{Binding ProtectionWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock
                     Margin="0,8,0,0"
                     Classes="body"
@@ -52,14 +54,17 @@
                     Foreground="{DynamicResource SemiColorSuccess}"
                     IsVisible="{Binding !HasErrors}"
                     Text="{Binding StatusText}" />
-                <StackPanel Margin="0,10,0,0" Classes="row">
+                <WrapPanel Margin="0,6,0,0">
+                    <Button Margin="0,4,8,0" Command="{Binding DeferCmd}" Content="{x:Static resx:AppText.RulesAfterSession}" IsVisible="{Binding CanDefer}" />
+                    <Button Margin="0,4,8,0" Command="{Binding CancelDeferredCmd}" Content="{x:Static resx:AppText.RulesCancelWait}" IsVisible="{Binding WaitingForSession}" />
                     <Button
+                        Margin="0,4,8,0"
                         Classes="Primary"
                         Command="{Binding SaveCmd}"
-                        Content="{x:Static resx:AppText.RulesSave}"
+                        Content="{Binding SaveCaption}"
                         Theme="{DynamicResource SolidButton}" />
-                    <Button Command="{Binding RevertCmd}" Content="{x:Static resx:AppText.RulesRevert}" />
-                </StackPanel>
+                    <Button Margin="0,4,0,0" Command="{Binding RevertCmd}" Content="{x:Static resx:AppText.RulesRevert}" />
+                </WrapPanel>
                 <Button Margin="0,8,0,0" Command="{Binding UndoCmd}" Content="{x:Static resx:AppText.RulesUndo}" IsVisible="{Binding CanUndo}" />
             </StackPanel>
 

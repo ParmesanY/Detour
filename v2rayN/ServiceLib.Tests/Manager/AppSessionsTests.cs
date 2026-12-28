@@ -66,7 +66,7 @@ public class AppSessionsTests
         await Assert.That(_apps.Read().Unknown).IsEqualTo(1);
         await Assert.That(_pause.Current.HoldsSelector("any")).IsTrue();
         _apps.Reset();
-        await Assert.That(_apps.Read().Protected).IsEqualTo(number);
+        await Assert.That(_apps.Read().Protected.Single()).IsEqualTo(number);
         Poll(a);
         await Assert.That(_apps.Read().Rows.Single().Number).IsEqualTo(number);
         await Assert.That(_pause.Current.HoldsSelector("any")).IsFalse();
@@ -79,7 +79,7 @@ public class AppSessionsTests
         await Assert.That(_apps.Protect(number)).IsFalse();
         await Assert.That(_apps.Protect(_apps.Read().Rows.Single().Number)).IsTrue();
         _apps.Reset(disconnect: true);
-        await Assert.That(_apps.Read().Protected).IsEqualTo(0);
+        await Assert.That(_apps.Read().Protected).IsEmpty();
     }
 
     [Test]
@@ -130,15 +130,15 @@ public class AppSessionsTests
             (_, _, _) => throw new InvalidOperationException(), _ => { }, default);
         for (int i = 0; i < 3; i++)
         {
-            _pause.Protect(new(1, AppRoute.Unknown));
-            _pause.Protect(new(1, new(AppPath.Web)));
+            _pause.SetApps([new(1, AppRoute.Unknown)]);
+            _pause.SetApps([new(1, new(AppPath.Web))]);
             await Assert.That(video.Delay(false)).IsEqualTo(TimeSpan.FromMinutes(2));
         }
         video.LastScore = 1;
         await Assert.That(video.Delay(false)).IsEqualTo(TimeSpan.Zero);
         video.LastScore = video.FullScore;
-        _pause.Protect(new(1, AppRoute.Unknown));
-        _pause.Protect(null);
+        _pause.SetApps([new(1, AppRoute.Unknown)]);
+        _pause.SetApps([]);
         await Assert.That(video.Delay(false)).IsEqualTo(TimeSpan.Zero);
     }
 
@@ -152,7 +152,7 @@ public class AppSessionsTests
             Recheck = _ =>
             {
                 reviews++;
-                pause.Protect(new(1, new(AppPath.Main)));
+                pause.SetApps([new(1, new(AppPath.Main))]);
                 return Task.FromResult(true);
             }
         };
@@ -160,7 +160,7 @@ public class AppSessionsTests
         {
             Pinned = "first", Pause = pause
         };
-        pause.Protect(new(1, new(AppPath.Web)));
+        pause.SetApps([new(1, new(AppPath.Web))]);
         int selections = 0;
         await ServiceBalancer.CheckAsync(video, (_, node, _) => Task.FromResult(node == "second" ? 3 : 1),
             (_, _, _) => { selections++; return Task.CompletedTask; }, _ => { }, default);
@@ -233,7 +233,7 @@ public class AppSessionsTests
         await Assert.That(_apps.CanClose("child")).IsFalse();
         _exited.Add(child);
         Poll();
-        await Assert.That(_pause.Current.App).IsNull();
+        await Assert.That(_pause.Current.Apps).IsEmpty();
     }
 
     [Test]
@@ -328,6 +328,239 @@ public class AppSessionsTests
         await Assert.That(_apps.Read().Rows.Single().Udp.Single()).IsEqualTo(Direction.Both);
     }
 
+    private ServiceBalancer.Group SplitRoutes()
+    {
+        var video = new ServiceBalancer.Group("PRIVATE-video", ServiceBalancer.Video, ["a", "b"]) { OnlyNetwork = "tcp" };
+        _progress.Groups = [video, new("web", ServiceBalancer.General, ["a", "b"]) { OnlyNetwork = "udp" }];
+        return video;
+    }
+
+    [Test]
+    public async Task ThreeHoldsReleaseIndependentlyAndDoNotWakePendingWorkEarly()
+    {
+        SplitRoutes();
+        _owners["third"] = new("third.exe", 30, 33);
+        var call = Flow("call") with { chains = [Global.ProxyTag, "servers: call"] };
+        var game = Flow("other", "tcp") with { chains = [Global.ProxyTag, "servers: game"] };
+        var direct = Flow("third") with { chains = [Global.DirectTag] };
+        Poll(call, game, direct);
+        var ids = _apps.Read().Rows.ToDictionary(r => r.Owners.Single().Pid, r => r.Number);
+        foreach (var id in ids.Values) await Assert.That(_apps.Protect(id)).IsTrue();
+        var state = _pause.Current;
+        var waiting = _pause.WaitForReleaseAsync();
+        await Assert.That(state.Apps.Length).IsEqualTo(3);
+        await Assert.That(state.Holds(CheckScope.Web) && state.Holds(CheckScope.Video)).IsTrue();
+        await Assert.That(state.HoldsSelector("servers: game") && state.HoldsSelector("servers: call")).IsTrue();
+        await Assert.That(state.HoldsSelector("servers: unrelated")).IsFalse();
+        Poll(direct, call, game);
+        await Assert.That(_pause.Current).IsEqualTo(state);
+        await Assert.That(_apps.Protect(ids[10])).IsFalse();
+        _apps.Release(ids[20]);
+        await Assert.That(_pause.Current.Holds(CheckScope.Video)).IsFalse();
+        await Assert.That(_pause.Current.Holds(CheckScope.Web)).IsTrue();
+        await Assert.That(_apps.CanClose("other")).IsTrue();
+        await Assert.That(_apps.CanClose("third") || _apps.CanClose("call")).IsFalse();
+        Poll(call);
+        await Assert.That(_apps.Read().Rows.Single(r => r.Number == ids[30]).Owners).IsEmpty();
+        await Assert.That(_pause.Current.Holds(CheckScope.Video)).IsTrue();
+        _exited.Add(Call);
+        Poll(direct);
+        await Assert.That(_apps.Read().Protected.Single()).IsEqualTo(ids[30]);
+        await Assert.That(waiting.IsCompleted).IsFalse();
+        _apps.Release(ids[30]);
+        await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+        await Assert.That(_pause.Current.ProfileHeld).IsFalse();
+    }
+
+    [Test]
+    [Arguments("idle")]
+    [Arguments("send")]
+    [Arguments("video")]
+    [Arguments("direct")]
+    [Arguments("web")]
+    [Arguments("other")]
+    [Arguments("both")]
+    [Arguments("reset")]
+    public async Task OnlyIncomingDataOnTheAppAndGroupThatChangedCounts(string kind)
+    {
+        var video = SplitRoutes();
+        _owners["direct"] = _owners["web"] = Call;
+        var media = Flow("call", "tcp") with { start = DateTime.UtcNow.AddSeconds(-20) };
+        var direct = Flow("direct", "tcp") with { chains = [Global.DirectTag] };
+        var web = Flow("web");
+        var other = Flow("other", "tcp");
+        Poll(media, direct, web, other);
+        var app = _apps.Read().Rows.Single(r => r.Owners.Contains(Call)).Number;
+        _history.Record(CheckEvent.Switched, video);
+        Poll(media, direct, web, other);
+        var count = kind is "video" or "both";
+        Poll(media with { download = count ? 5000UL : kind == "reset" ? 1UL : media.download, upload = kind == "send" ? 55UL : media.upload },
+            direct with { download = kind is "direct" or "both" ? 5000UL : direct.download },
+            web with { download = kind == "web" ? 5000UL : web.download },
+            other with { download = kind == "other" ? 5000UL : other.download });
+        var row = _apps.Read().Rows.Single(r => r.Number == app);
+        await Assert.That(row.Results[video.Scope].DataMs.HasValue).IsEqualTo(count);
+        await Assert.That(_history.Snapshot().Count(e => e.Event == CheckEvent.PathReceived && e.App == app && e.Scope == video.Scope))
+            .IsEqualTo(count ? 1 : 0);
+        await Assert.That(CheckReport.PathResult(row, video.Scope).Contains(AppText.PathWaiting)).IsEqualTo(!count);
+    }
+
+    [Test]
+    public async Task AReversionStartsANewWindowAndOnlyADeltaCanConfirmANewFlow()
+    {
+        var video = SplitRoutes();
+        var a = Flow("call", "tcp") with { start = DateTime.UtcNow.AddSeconds(-10) };
+        Poll(a);
+        var number = _apps.Read().Rows.Single().Number;
+        _history.Record(CheckEvent.Checked, video, number, elapsedMs: 42);
+        Poll(a);
+        Poll(a with { download = 4500 });
+        await Assert.That(_history.Snapshot()[0].Event).IsEqualTo(CheckEvent.PathReceived);
+        _history.Record(CheckEvent.Reverted, video);
+        var fresh = a with { start = _history.Snapshot()[0].At.UtcDateTime.AddMilliseconds(1) };
+        Poll(fresh);
+        await Assert.That(_apps.Read().Rows.Single().Results[video.Scope].DataMs).IsNull();
+        Poll(fresh with { download = 6000 });
+        Poll(fresh with { download = 7000 });
+        var entry = _history.Snapshot().Single(e => e.Event == CheckEvent.NewFlowReceived);
+        await Assert.That(entry.App).IsEqualTo(number);
+        await Assert.That(entry.ElapsedMs >= 0).IsTrue();
+        var report = CheckReport.Build(_history, ServiceCheckMode.Standard, _progress);
+        await Assert.That(report).Contains(string.Format(AppText.TimingMs, 42));
+        await Assert.That(report).Contains(AppText.CheckAction(CheckEvent.NewFlowReceived));
+        await Assert.That(report.Contains("PRIVATE") || report.Contains(".exe")).IsFalse();
+        _apps.Reset();
+        Poll(a);
+        await Assert.That(_apps.Read().Rows.Single().Results).IsEmpty();
+    }
+
+    [Test]
+    public async Task RecoveryRequiresAKnownExclusiveGroupAndHonorsBothProtections()
+    {
+        var video = SplitRoutes();
+        var media = Flow("call", "tcp");
+        var game = Flow("other");
+        Poll(media, game);
+        var app = _apps.Read().Rows.Single(r => r.Owners.Contains(Call)).Number;
+        AppSessions.Action Plan() => _apps.Read().Plan(app, video.Scope, _pause.Current);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Recover);
+        await Assert.That(_apps.Read().Plan(app, video.Scope, _pause.Current, [Call with { Started = 999 }]))
+            .IsEqualTo(AppSessions.Action.None);
+        Poll(media, game, Flow("unknown"));
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Uncertain);
+        var shared = Flow("other", "tcp") with { start = game.start.AddSeconds(1) };
+        Poll(media, shared);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Shared);
+        var other = _apps.Read().Rows.Single(r => r.Owners.Contains(Other)).Number;
+        _apps.Protect(other);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Protected);
+        Poll(media, game);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Recover);
+        _apps.Protect(app);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Protected);
+        _apps.Release();
+        _progress.Groups = [new("v", ServiceBalancer.Video, ["a", "b"]), new("w", ServiceBalancer.General, ["a", "b"])];
+        Poll(media);
+        await Assert.That(Plan()).IsEqualTo(AppSessions.Action.Uncertain);
+        _history.Record(CheckEvent.Switched, video);
+        Poll(media);
+        Poll(media with { download = 6000 });
+        await Assert.That(_history.Snapshot()[0].Event).IsEqualTo(CheckEvent.Switched);
+        _progress.Groups = [new("all", [.. ServiceBalancer.General, .. ServiceBalancer.Video], ["a", "b"])];
+        Poll(media);
+        await Assert.That(_apps.Read().Plan(app, CheckScope.Combined, _pause.Current)).IsEqualTo(AppSessions.Action.Shared);
+    }
+
+    [Test]
+    [Arguments("unknown-at-change")]
+    [Arguments("history-gap")]
+    [Arguments("another-process")]
+    [Arguments("path-changed")]
+    public async Task MissingAttributionCannotTurnIntoAConfirmedRecoveryOnTheNextPoll(string cause)
+    {
+        var video = SplitRoutes();
+        var media = Flow("call", "tcp");
+        Poll(media);
+        _history.Record(CheckEvent.Switched, video);
+        if (cause == "unknown-at-change") Poll(media with { chains = [] });
+        else Poll(media);
+        if (cause == "history-gap")
+            for (int i = 0; i <= CheckSession.Limit; i++) _history.Record(CheckEvent.Held);
+        if (cause == "another-process")
+        {
+            _owners["call"] = Call with { Pid = 777 };
+            media = media with { start = media.start.AddSeconds(1) };
+        }
+        if (cause == "path-changed") Poll(media with { chains = [Global.DirectTag] });
+        Poll(media with { download = 4500 });
+        Poll(media with { download = 5000 });
+        await Assert.That(_history.Snapshot().Any(e => e.Event is CheckEvent.PathReceived or CheckEvent.NewFlowReceived)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("recover")]
+    [Arguments("check")]
+    [Arguments("shared")]
+    [Arguments("failed-poll")]
+    [Arguments("no-reserve")]
+    [Arguments("changed-after")]
+    [Arguments("worse")]
+    public async Task AnAppRequestNeverChangesAnUnconfirmedRouteOrReleasesAPin(string scenario)
+    {
+        var commands = new List<string?>();
+        var valid = true;
+        var reviews = 0;
+        var group = SplitRoutes();
+        group.Pause = new()
+        {
+            Recheck = _ =>
+            {
+                reviews++;
+                if (scenario == "shared") valid = false;
+                return Task.FromResult(scenario != "failed-poll");
+            }
+        };
+        group.Session = _history;
+        group.Pinned = "a";
+        group.Configure(ServiceCheckMode.Manual, false);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var wait = group.WaitForNextAsync(false, limit.Token);
+        await Assert.That(group.RequestRetry(true, new(7, scenario == "check" ? null : () => valid))).IsTrue();
+        await wait;
+        int measurements = 0;
+        await ServiceBalancer.CheckAsync(group, (g, node, _) =>
+        {
+            measurements++;
+            if (scenario == "no-reserve") return Task.FromResult(0);
+            if (node == null && scenario == "worse") return Task.FromResult(0);
+            return Task.FromResult((node ?? g.Pinned) == "b" ? 3 : 1);
+        }, (_, node, _) =>
+        {
+            commands.Add(node);
+            if (scenario == "changed-after") valid = false;
+            return Task.CompletedTask;
+        }, _ => { }, limit.Token);
+        await Assert.That(reviews).IsEqualTo(scenario is "check" or "no-reserve" ? 0 : 1);
+        if (scenario == "check") await Assert.That(measurements).IsEqualTo(1);
+        if (scenario == "recover") await Assert.That(commands.Single()).IsEqualTo("b");
+        else if (scenario is "changed-after" or "worse") await Assert.That(commands.SequenceEqual(["b", "a"])).IsTrue();
+        else await Assert.That(commands).IsEmpty();
+        await Assert.That(group.Pinned).IsEqualTo(scenario == "recover" ? "b" : "a");
+        var result = _history.Snapshot().Single(e => e.Event == CheckEvent.Checked);
+        await Assert.That(result.App).IsEqualTo(7);
+        await Assert.That(result.ElapsedMs >= 0).IsTrue();
+        await Assert.That(result.Outcome).IsEqualTo(scenario switch
+        {
+            "recover" => CheckEvent.Switched,
+            "check" => CheckEvent.AppCheckOnly,
+            "shared" or "failed-poll" => CheckEvent.AppRecheckFailed,
+            "changed-after" or "worse" => CheckEvent.Reverted,
+            _ => CheckEvent.Checked
+        });
+        await Assert.That(_history.Snapshot().Any(e => e.Event == CheckEvent.AppRecheckFailed))
+            .IsEqualTo(scenario is "shared" or "changed-after" or "failed-poll");
+    }
+
     [Test]
     public async Task AReusedIdStartsANewWatchAndTheFirstPollAfterSwitchIsNotProof()
     {
@@ -338,11 +571,12 @@ public class AppSessionsTests
         w.Observe(now, [s]);
         w.Observe(now.AddSeconds(5), [s with { Upload = 20 }]);
         await Assert.That(w.Observe(now.AddSeconds(30), [s with { Upload = 40, Start = now.AddSeconds(29) }])).IsEmpty();
+        _progress.Groups = [new("main", [.. ServiceBalancer.General, .. ServiceBalancer.Video], ["a", "b"])];
         Poll(a);
-        _history.Record(CheckEvent.Switched, new("main", ServiceBalancer.Video, ["a", "b"]));
+        _history.Record(CheckEvent.Switched, _progress.Groups[0]);
         Poll(a with { download = 5000 });
         await Assert.That(_history.Snapshot().Length).IsEqualTo(1);
         Poll(a with { download = 6000 });
-        await Assert.That(_history.Snapshot()[0].Event).IsEqualTo(CheckEvent.AppReceived);
+        await Assert.That(_history.Snapshot()[0].Event).IsEqualTo(CheckEvent.PathReceived);
     }
 }

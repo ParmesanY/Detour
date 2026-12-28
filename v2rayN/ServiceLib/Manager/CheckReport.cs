@@ -82,6 +82,26 @@ internal static class CheckReport
         return string.Join(" · ", parts);
     }
 
+    internal static string PathResult(AppSessions.Row row, CheckScope scope)
+    {
+        if (!row.Results.TryGetValue(scope, out var result)) return "";
+        var check = result.Check;
+        var probe = check.Outcome switch
+        {
+            CheckEvent.Checked => AppText.ChecksKept,
+            CheckEvent.AppCheckOnly => AppText.ChecksOnly,
+            _ => AppText.CheckAction(check.Outcome)
+        };
+        if (check.Event != CheckEvent.CheckFailed && check.Total > 0)
+            probe += " · " + string.Format(AppText.ProbeReply, check.Passed, check.Total);
+        if (check.ElapsedMs >= 0) probe += " · " + string.Format(AppText.TimingMs, check.ElapsedMs);
+        var data = !result.Attributed || row.Ambiguous || !row.Scopes.Contains(scope) ? AppText.PathUncertain
+            : result.DataMs is not { } ms ? AppText.PathWaiting
+            : AppText.CheckAction(result.NewFlow ? CheckEvent.NewFlowReceived : CheckEvent.PathReceived)
+                + " · " + string.Format(AppText.PathDelay, ms);
+        return $"{check.At:HH:mm:ss}   {probe}{Environment.NewLine}{data}";
+    }
+
     internal static string History(CheckSession session)
     {
         var events = session.Snapshot();
@@ -90,11 +110,12 @@ internal static class CheckReport
         var shown = new HashSet<(CheckScope, DateTimeOffset)>();
         foreach (var e in events)
         {
-            if (e.Episode != null && !shown.Add((e.Scope, e.Episode.Started))) continue;
+            if (e.Episode != null && !shown.Add((e.Scope, e.Episode.Started)) && e.App == 0) continue;
             text.Append($"{e.At:HH:mm:ss}   ");
             if (e.App != 0) text.Append($"#{e.App} · ");
             if (e.Scope != CheckScope.None) text.Append(AppText.CheckName(e.Scope)).Append(" · ");
-            if (e.Episode != null)
+            if (e.ElapsedMs >= 0) text.Append(string.Format(AppText.TimingMs, e.ElapsedMs)).Append(" · ");
+            if (e.Episode != null && e.App == 0)
             {
                 text.Append(Outcome(e.Episode, e.Scope));
                 if (e.Event == CheckEvent.Checked) text.Append($" · {AppText.CheckAction(e.Event)} {e.Passed}/{e.Total}");

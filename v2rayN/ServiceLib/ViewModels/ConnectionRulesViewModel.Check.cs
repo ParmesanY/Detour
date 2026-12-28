@@ -96,7 +96,8 @@ public partial class ConnectionRulesViewModel
             ? BlockCheckManager.SetRuleLine(RulesText, r.Host, mode)
             : ConnectionRuleParser.Format(new ConnectionRule { Target = r.Host, Mode = mode })
               + (RulesText.Trim().Length > 0 ? Environment.NewLine + RulesText : string.Empty);
-        await SaveAsync();
+        if (!SwitchPause.Instance.Current.ProfileHeld) await SaveAsync();
+        else StatusText = AppText.RulesPresetDraft;
         HasSiteSuggestion = false;
     }
 

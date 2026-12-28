@@ -431,8 +431,8 @@ public partial class ConnectionPanelViewModel : MyReactiveObject
     private void RefreshProgress()
     {
         PauseCaption = SwitchPause.Instance.Caption;
-        SessionsCaption = SwitchPause.Instance.Current.App is { } app
-            ? $"{AppText.SessionsTitle} · #{app.Number} {AppText.Protected}" : AppText.SessionsTitle;
+        var count = SwitchPause.Instance.Current.Apps.Length;
+        SessionsCaption = count == 0 ? AppText.SessionsTitle : $"{AppText.SessionsTitle} · {string.Format(AppText.ProtectedCount, count)}";
         var core = CoreManager.Instance;
         var state = ConnectionProgress.Read(core.Progress, _config.IndexId, IsConnected, IsConnected && core.HasCoreDied, KillSwitchEngaged);
         var network = NetworkResumeManager.Instance;

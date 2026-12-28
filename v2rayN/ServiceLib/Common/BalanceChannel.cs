@@ -6,6 +6,7 @@ namespace ServiceLib.Common;
 /// <summary>One session-only authenticated loopback inbound for HTTPS checks and the Xray routing RPC.</summary>
 internal sealed class BalanceChannel
 {
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
     private readonly Dictionary<(string Tag, bool Group), string> _users = [];
     private readonly string _password = Guid.NewGuid().ToString("N");
     private readonly string _inbound = "detour-check-" + Guid.NewGuid().ToString("N");
@@ -89,8 +90,9 @@ internal sealed class BalanceChannel
             Proxy = new WebProxy(_proxy) { Credentials = new NetworkCredential(user, _password) },
             AllowAutoRedirect = false,
             UseCookies = false,
-            // The fifth probe must not reuse a proxy connection that is already closing.
-            PooledConnectionLifetime = candidate != null && group.AllDown ? TimeSpan.Zero : Timeout.InfiniteTimeSpan,
+            // Staged and repeated probes must not reuse a proxy connection that is already closing.
+            PooledConnectionLifetime = candidate != null && (group.AllDown || group.Request != null)
+                ? TimeSpan.Zero : Timeout.InfiniteTimeSpan,
             MaxResponseDrainSize = 0
         });
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0");
@@ -123,12 +125,13 @@ internal sealed class BalanceChannel
     {
         var first = candidate ? group.ProbeFirst : -1;
         var timing = candidate || group.Selecting ? null : group.Timing;
-        async Task<(CheckFailure Failure, bool Interrupted)> Probe(int index)
+        var started = Stopwatch.GetTimestamp();
+        async Task<(CheckFailure Failure, bool Interrupted)> Probe(int index, TimeSpan? budget = null)
         {
             if (group.Deferred(index, DateTimeOffset.UtcNow) is { } wait)
                 return (wait.Reason, false);
             var result = await ReadAsync(client, group.Targets[index], token, group.Session,
-                (failure, until) => group.Defer(index, failure, until)).ConfigureAwait(false);
+                (failure, until) => group.Defer(index, failure, until), budget).ConfigureAwait(false);
             if (result.Failure == CheckFailure.None && !token.IsCancellationRequested) timing?.Route();
             return result;
         }
@@ -166,6 +169,18 @@ internal sealed class BalanceChannel
         }
         var results = await Task.WhenAll(checks).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        // A single dropped response can hide a good reserve. Never relax the final live-route check.
+        if (candidate && group.Request is { } request && !group.CheckOnly && !group.Held
+            && results.Count(r => r.Failure != CheckFailure.None) == 1)
+        {
+            var missing = Array.FindIndex(results, r => r.Failure is CheckFailure.Transport or CheckFailure.Incomplete);
+            var left = ProbeTimeout - Stopwatch.GetElapsedTime(started);
+            if (missing >= 0 && left > TimeSpan.Zero && request.TryRepeatProbe())
+            {
+                group.Session?.Record(CheckEvent.AppProbeRetry, app: request.Number, scope: group.Scope);
+                results[missing] = await Probe(missing, left).ConfigureAwait(false);
+            }
+        }
         if (!candidate)
         {
             group.Interrupted = results.Any(r => r.Interrupted);
@@ -187,10 +202,10 @@ internal sealed class BalanceChannel
 
     internal static async Task<(CheckFailure Failure, bool Interrupted)> ReadAsync(HttpClient client,
         ServiceBalancer.Target target, CancellationToken token, CheckSession? session,
-        Action<CheckFailure, DateTimeOffset>? defer = null)
+        Action<CheckFailure, DateTimeOffset>? defer = null, TimeSpan? budget = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        deadline.CancelAfter(budget ?? ProbeTimeout);
         bool headers = false;
         try
         {

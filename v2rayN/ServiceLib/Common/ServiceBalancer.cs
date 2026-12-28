@@ -19,6 +19,15 @@ internal sealed class ServiceBalancer
         new("https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg", 8192, "image/", "YouTube CDN"),
     ];
 
+    internal sealed record AppCheck(int Number, Func<bool>? CanSwitch)
+    {
+        private readonly long _start = Environment.TickCount64;
+        private int _retried;
+        internal long ElapsedMs => Environment.TickCount64 - _start;
+        internal CheckEvent Outcome { get; set; } = CheckEvent.Checked;
+        internal bool TryRepeatProbe() => CanSwitch?.Invoke() == true && Interlocked.Exchange(ref _retried, 1) == 0;
+    }
+
     internal sealed class Group(string tag, Target[] targets, string[] candidates, bool blockedFallback = false)
     {
         public string Tag => tag;
@@ -112,8 +121,12 @@ internal sealed class ServiceBalancer
         internal void Decision(CheckEvent action)
         {
             if (Episode is { } episode) Episode = episode with { Decision = action };
-            Session?.Record(action, this);
+            if (Request != null) Request.Outcome = action;
+            Record(action);
         }
+
+        internal void Record(CheckEvent action) =>
+            Session?.Record(action, this, Request?.Number ?? 0, elapsedMs: Request?.ElapsedMs ?? -1);
 
         internal void BeginPass()
         {
@@ -140,7 +153,7 @@ internal sealed class ServiceBalancer
                         Decision = Held && LastScore != FullScore && episode.Decision == CheckEvent.Checked
                             ? CheckEvent.Held : episode.Decision
                     };
-                Session?.Record(CheckEvent.Checked, this);
+                Record(CheckEvent.Checked);
             }
             Checking = false;
         }
@@ -150,6 +163,7 @@ internal sealed class ServiceBalancer
         private volatile bool _paused;
         internal volatile bool Held;
         internal volatile bool CheckOnly;
+        internal AppCheck? Request { get; private set; }
         internal long WarmupUntil;
         internal volatile int HoldRevision;
         internal int PassRevision { get; private set; }
@@ -163,12 +177,18 @@ internal sealed class ServiceBalancer
         internal bool Manual => _mode == ServiceCheckMode.Manual;
         internal bool CanCheck => !_paused && _retry is { Task.IsCompleted: false } && DeferredMask != FullScore;
         internal bool CanRetry => CanCheck && LastScore != FullScore && (LastScore >= 0 || Manual);
-        internal bool RequestRetry(bool individual = false)
+        internal bool RequestRetry(bool individual = false, AppCheck? app = null)
         {
             lock (_gate)
             {
                 if (!(individual ? CanCheck : CanRetry)) return false;
-                CheckOnly = Held;
+                Request = app;
+                CheckOnly = Held || app is { CanSwitch: null };
+                if (app != null)
+                {
+                    if (CheckOnly) app.Outcome = CheckEvent.AppCheckOnly;
+                    Session?.Record(CheckOnly ? CheckEvent.AppCheckOnly : CheckEvent.AppRecovery, app: app.Number, scope: Scope);
+                }
                 return _retry!.TrySetResult();
             }
         }
@@ -281,6 +301,7 @@ internal sealed class ServiceBalancer
             Early = false;
             _firstStall = null;
             CheckOnly = false;
+            Request = null;
             _retry = retry;
             try
             {
@@ -494,7 +515,7 @@ internal sealed class ServiceBalancer
         {
             group.Recent.Remember(null, 0);
             if (!group.Selecting || group.LastScore < 0) group.LastScore = 0;
-            group.Session?.Record(CheckEvent.CheckFailed, group);
+            group.Record(CheckEvent.CheckFailed);
             throw;
         }
         finally
@@ -513,7 +534,20 @@ internal sealed class ServiceBalancer
     {
         var all = group.FullScore;
         var timing = group.Timing;
-        bool Held() => group.Held || group.CheckOnly || group.HoldRevision != group.PassRevision;
+        var request = group.Request;
+        bool Held(bool failedReview = false)
+        {
+            if (group.CheckOnly) return true;
+            if (!failedReview && !group.Held && group.HoldRevision == group.PassRevision
+                && request?.CanSwitch?.Invoke() != false) return false;
+            if (request != null)
+            {
+                group.CheckOnly = true;
+                request.Outcome = CheckEvent.AppRecheckFailed;
+                group.Session?.Record(CheckEvent.AppRecheckFailed, app: request.Number, scope: group.Scope);
+            }
+            return true;
+        }
         var recent = group.FirstCheck ? group.Recent.Read(Environment.TickCount64) : null;
         group.FirstCheck = false;
         if (recent == group.Pinned || !group.Candidates.Contains(recent)) recent = null;
@@ -597,12 +631,12 @@ internal sealed class ServiceBalancer
                 catch (OperationCanceledException) when (checks.IsCancellationRequested) { }
             }
         }
-        if (Held() || (current | group.DeferredMask) == all || next == null && (current != 0 || group.Pinned == null)) return;
+        if (Held() || (current | group.DeferredMask) == all || next == null && (request != null || current != 0 || group.Pinned == null)) return;
         token.ThrowIfCancellationRequested();
         // Even a sequential search can finish after the current route recovers.
         current |= await Current().ConfigureAwait(false);
         if (Held() || (current | group.DeferredMask) == all || current != 0 && (current == best || (current & best) != current)) return;
-        var fallback = current == 0 ? null : group.Pinned;
+        var fallback = current == 0 && request == null ? null : group.Pinned;
         var previous = group.Pinned;
         async Task Switch(string? tag)
         {
@@ -625,7 +659,8 @@ internal sealed class ServiceBalancer
         try
         {
             token.ThrowIfCancellationRequested();
-            if (!await group.Pause.ConfirmAsync(token).ConfigureAwait(false) || Held() || group.Pause.Current.Holds(group.Scope)) return;
+            var confirmed = await group.Pause.ConfirmAsync(token, request != null).ConfigureAwait(false);
+            if (Held(!confirmed) || group.Pause.Current.Holds(group.Scope)) return;
             token.ThrowIfCancellationRequested();
             await Switch(next).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();

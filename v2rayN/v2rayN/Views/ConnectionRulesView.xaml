@@ -82,6 +82,17 @@
 
             <StackPanel DockPanel.Dock="Bottom">
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontWeight="SemiBold" Text="{Binding EditorWarning}" />
+                <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" Text="{Binding ProtectionWarning}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ProtectionWarning}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <ui:InfoBar
                     Margin="0,12,0,0"
                     IsClosable="True"
@@ -98,17 +109,22 @@
                         </Style>
                     </ui:InfoBar.Style>
                 </ui:InfoBar>
-                <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                <WrapPanel Margin="0,8,0,0">
+                    <ui:Button Margin="0,4,8,0" Command="{Binding DeferCmd}" Content="{x:Static resx:AppText.RulesAfterSession}"
+                               Visibility="{Binding CanDefer, Converter={StaticResource BoolToVis}}" />
+                    <ui:Button Margin="0,4,8,0" Command="{Binding CancelDeferredCmd}" Content="{x:Static resx:AppText.RulesCancelWait}"
+                               Visibility="{Binding WaitingForSession, Converter={StaticResource BoolToVis}}" />
                     <ui:Button
+                        Margin="0,4,8,0"
                         Appearance="Primary"
                         Command="{Binding SaveCmd}"
-                        Content="{x:Static resx:AppText.RulesSave}"
+                        Content="{Binding SaveCaption}"
                         Icon="{ui:SymbolIcon Checkmark24}" />
                     <ui:Button
-                        Margin="8,0,0,0"
+                        Margin="0,4,0,0"
                         Command="{Binding RevertCmd}"
                         Content="{x:Static resx:AppText.RulesRevert}" />
-                </StackPanel>
+                </WrapPanel>
                 <ui:Button Margin="0,8,0,0" Command="{Binding UndoCmd}" Content="{x:Static resx:AppText.RulesUndo}"
                            Visibility="{Binding CanUndo, Converter={StaticResource BoolToVis}}" />
             </StackPanel>

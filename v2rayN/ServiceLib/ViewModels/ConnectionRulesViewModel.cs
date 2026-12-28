@@ -50,9 +50,10 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
 
     private string _savedText = string.Empty;
 
-    public ConnectionRulesViewModel()
+    public ConnectionRulesViewModel(Func<Func<bool>, Task<bool>>? reloadAfterSession = null)
     {
         _config = AppManager.Instance.Config;
+        _reloadAfterSession = reloadAfterSession;
 
         Presets = ConnectionPresets.AllWithComposite
             .Select(p => new PresetCardModel(p.Target, p.Name, AppText.ModeName(p.RecommendedMode), p.Why,
@@ -64,6 +65,7 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         AddPresetCmd = ReactiveCommand.Create<string>(AddPreset);
         LearnCmd = ReactiveCommand.CreateFromTask(LearnAsync, this.WhenAnyValue(x => x.IsLearning).Select(l => !l));
 
+        InitDeferred();
         InitPreview();
 
         var hasSelected = this.WhenAnyValue(x => x.SelectedProfile).Select(p => p.IsNotEmpty());
@@ -101,7 +103,13 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
     private async Task SaveProfileAsync()
     {
         // Save what is in the editor, so unsaved edits are not lost into the old rules.
-        if (IsDirty)
+        var source = _config;
+        if (IsDirty && SwitchPause.Instance.Current.ProfileHeld)
+        {
+            if (ReadEdit() is not { } edit) return;
+            source = edit.Prepare(_config);
+        }
+        else if (IsDirty)
         {
             await SaveAsync();
             if (HasErrors || IsDirty)
@@ -110,7 +118,8 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
             }
         }
         var name = NewProfileName.Trim();
-        ConnectionRulesManager.SaveProfile(_config, name);
+        ConnectionRulesManager.SaveProfile(source, name);
+        _config.ConnectionRuleProfiles = source.ConnectionRuleProfiles;
         await ConfigHandler.SaveConfig(_config);
         RefreshProfiles();
         SelectedProfile = name;
@@ -124,7 +133,17 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         var editor = (RulesText, OverrideMode);
         var before = _config.RuleDraft();
         var draft = before.RuleDraft();
-        if (!ConnectionRulesManager.LoadProfile(draft, name) || !await CommitAsync(before, draft)) return;
+        if (!ConnectionRulesManager.LoadProfile(draft, name)) return;
+        CancelDeferred();
+        if (SwitchPause.Instance.Current.ProfileHeld)
+        {
+            _preset = draft;
+            RulesText = ConnectionRulesManager.ToText(draft);
+            StatusText = AppText.RulesPresetDraft;
+            UpdateDirty();
+            return;
+        }
+        if (!await CommitAsync(new(before, draft))) return;
         RefreshAfterWrite(editor);
         StatusText = string.Format(AppText.RulesProfileLoaded, name);
         AppEvents.CoreReloadRequested.Publish();
@@ -138,10 +157,15 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         SelectedProfile = null;
     }
 
-    private void Load() => RefreshAfterWrite((RulesText, OverrideMode));
+    private void Load()
+    {
+        CancelDeferred();
+        RefreshAfterWrite((RulesText, OverrideMode));
+    }
 
     private void RefreshAfterWrite((string Text, string Mode) previous)
     {
+        _preset = null;
         lock (ConnectionRulesManager.RulesLock)
         {
             _savedText = ConnectionRulesManager.ToText(_config);
@@ -175,23 +199,30 @@ public partial class ConnectionRulesViewModel : MyReactiveObject
         RulesText = RulesText.TrimEnd() + (RulesText.Trim().Length > 0 ? Environment.NewLine : "") + line;
     }
 
-    private async Task SaveAsync()
+    private RuleEdit? ReadEdit()
     {
         var before = _config.RuleDraft();
         if (ConnectionRulesManager.ToText(before) != _savedText || (before.ConnectionRulesOverride?.ToString() ?? "") != _savedMode)
         {
             FailSave();
-            return;
+            return null;
         }
         var draft = Draft(before, out var errors);
         if (errors.Count > 0)
         {
             HasErrors = true;
             StatusText = AppText.RulesErrors + Environment.NewLine + string.Join(Environment.NewLine, errors);
-            return;
+            return null;
         }
+        return new(before, draft);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (ReadEdit() is not { } edit) return;
+        CancelDeferred();
         var editor = (RulesText, OverrideMode);
-        if (!await CommitAsync(before, draft)) return;
+        if (!await CommitAsync(edit)) return;
         RefreshAfterWrite(editor);
 
         var warnings = ConnectionRuleCompiler.Compile(_config.ConnectionRules).Warnings;

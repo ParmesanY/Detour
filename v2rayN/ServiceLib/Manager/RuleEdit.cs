@@ -24,14 +24,28 @@ internal sealed class RuleEdit
 
     private readonly Snapshot _before;
     private readonly Snapshot _after;
+    private readonly long _revision;
+    private readonly string _profile;
 
     internal RuleEdit(Config before, Config after)
     {
+        _revision = before.RecoveryRevision;
+        _profile = before.IndexId;
         _before = Snapshot.Read(before);
         _after = Snapshot.Read(after);
     }
 
     internal bool Changed => _before != _after;
+
+    internal bool Current(Config config, bool applied = false) =>
+        config.IndexId == _profile && config.RecoveryRevision == _revision && Snapshot.Read(config) == (applied ? _after : _before);
+
+    internal Config Prepare(Config config)
+    {
+        var draft = config.RuleDraft();
+        _after.Restore(draft);
+        return draft;
+    }
 
     internal async Task<bool> ApplyAsync(Config config, bool undo = false, Func<Config, Task<int>>? save = null)
     {
