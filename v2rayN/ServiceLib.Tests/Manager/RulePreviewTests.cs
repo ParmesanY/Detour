@@ -165,20 +165,6 @@ public class RulePreviewTests
     }
 
     [Test]
-    public async Task PinnedNodePreviewNeverAdvertisesFallback()
-    {
-        var result = Predict(Rules("a.test +vpn = !Canada | ca.example.org"), "a.test");
-        var main = new ProfileItem { IndexId = "main", Subid = "sub" };
-        var text = new StringBuilder();
-        RulePreview.Describe(text, "Pin", result, main, [new("ca", "Canada", "sub", -1)], false);
-        await Assert.That(text.ToString().Contains("ca.example.org")).IsTrue();
-        await Assert.That(text.ToString().Contains(AppText.PreviewPinned)).IsTrue();
-        RulePreview.Describe(text.Clear(), "Missing", result, main, [], false);
-        await Assert.That(text.ToString().Contains(AppText.PreviewPinBlocked)).IsTrue();
-        await Assert.That(text.ToString().Contains(AppText.RuleServerMain)).IsFalse();
-    }
-
-    [Test]
     public async Task ServerNameAmbiguityNeverDependsOnProviderOrder()
     {
         var pool = new List<ServiceServerResolver.Candidate> {

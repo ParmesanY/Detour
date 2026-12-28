@@ -211,7 +211,6 @@ public static partial class AppText
         "spotify.com +warp         — через Cloudflare WARP (страница WARP)\n" +
         "@telegram +vpn            — готовый набор\n" +
         "@youtube +vpn = Германия 1 — через свой сервер (= авто — лучший по пингу)\n" +
-        "@google +vpn = !Канада | ca.example.org — один узел профиля Xray в TUN, без резерва\n" +
         "# строка                  — выключенное правило или комментарий",
         "Discord.exe +zapret+vpn   — app: zapret first, VPN if it doesn't work\n" +
         "youtube.com +zapret       — domain and subdomains through zapret\n" +
@@ -221,7 +220,6 @@ public static partial class AppText
         "spotify.com +warp         — through Cloudflare WARP (WARP page)\n" +
         "@telegram +vpn            — preset\n" +
         "@youtube +vpn = Germany 1 — through its own server (= auto — best ping)\n" +
-        "@google +vpn = !Canada | ca.example.org — one Xray profile endpoint in TUN, no fallback\n" +
         "# line                    — switched-off rule or comment");
     public static string RulesPresets => T("Готовые наборы", "Presets");
     public static string RulesPresetsHint => T("Рекомендованный режим уже подставлен, его можно поменять в тексте.",

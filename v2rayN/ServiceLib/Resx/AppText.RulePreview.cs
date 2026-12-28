@@ -52,8 +52,6 @@ public static partial class AppText
     public static string PreviewPartial => T("частичное совпадение", "partial match");
     public static string PreviewAmbiguous => T("неоднозначное имя", "ambiguous name");
     public static string PreviewMissing => T("сервер не найден", "server missing");
-    public static string PreviewPinned => T("Только этот узел. Если он недоступен, подключение не переключится на другой сервер.", "Only this endpoint is allowed. Connections will not switch servers if it is unavailable.");
-    public static string PreviewPinBlocked => T("Закреплённый профиль не найден однозначно. Подключение заблокировано.", "No unique match for the pinned profile. Connection blocked.");
     public static string PreviewFailed => T("не прошёл последнюю проверку", "last check failed");
     public static string PreviewSelector => T("Указан первый сервер при запуске. Во время работы возможен переход на резерв.", "Shows the initial server. Failover can switch to a reserve at runtime.");
     public static string RulesUndo => T("Вернуть предыдущие правила", "Restore previous rules");
