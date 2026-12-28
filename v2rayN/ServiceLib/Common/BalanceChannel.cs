@@ -85,14 +85,14 @@ internal sealed class BalanceChannel
     internal async Task<int> MeasureAsync(ServiceBalancer.Group group, string? candidate, CancellationToken token)
     {
         var user = candidate == null ? _users[(group.Tag, true)] : _users[(candidate, false)];
+        var fresh = candidate != null ? group.AllDown || group.Request != null : group.Request?.Verifying == true;
         using var client = new HttpClient(new SocketsHttpHandler
         {
             Proxy = new WebProxy(_proxy) { Credentials = new NetworkCredential(user, _password) },
             AllowAutoRedirect = false,
             UseCookies = false,
             // Staged and repeated probes must not reuse a proxy connection that is already closing.
-            PooledConnectionLifetime = candidate != null && (group.AllDown || group.Request != null)
-                ? TimeSpan.Zero : Timeout.InfiniteTimeSpan,
+            PooledConnectionLifetime = fresh ? TimeSpan.Zero : Timeout.InfiniteTimeSpan,
             MaxResponseDrainSize = 0
         });
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/142.0");
@@ -169,16 +169,20 @@ internal sealed class BalanceChannel
         }
         var results = await Task.WhenAll(checks).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        // A single dropped response can hide a good reserve. Never relax the final live-route check.
-        if (candidate && group.Request is { } request && !group.CheckOnly && !group.Held
+        // A reserve and its confirmation share one retry. A partial live response still requires rollback.
+        if (group.Request is { } request && (candidate || request.Verifying) && !group.CheckOnly && !group.Held
             && results.Count(r => r.Failure != CheckFailure.None) == 1)
         {
-            var missing = Array.FindIndex(results, r => r.Failure is CheckFailure.Transport or CheckFailure.Incomplete);
+            var missing = Array.FindIndex(results, r => r.Failure == CheckFailure.Transport
+                || candidate && r.Failure == CheckFailure.Incomplete);
             var left = ProbeTimeout - Stopwatch.GetElapsedTime(started);
             if (missing >= 0 && left > TimeSpan.Zero && request.TryRepeatProbe())
             {
                 group.Session?.Record(CheckEvent.AppProbeRetry, app: request.Number, scope: group.Scope);
-                results[missing] = await Probe(missing, left).ConfigureAwait(false);
+                if (candidate) results[missing] = await Probe(missing, left).ConfigureAwait(false);
+                // Never combine successes from different live passes to justify a switch.
+                else results = await Task.WhenAll(Enumerable.Range(0, results.Length).Select(i => Probe(i, left))).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
             }
         }
         if (!candidate)

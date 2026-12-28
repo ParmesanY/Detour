@@ -31,7 +31,9 @@ public class NetworkChecksTests
         {
             var call = Interlocked.Increment(ref Calls);
             bool missing = (request.RequestUri!.AbsolutePath == "/second" || failure == "both") && call <= 2;
-            if (missing && failure == "transport") throw new IOException();
+            if (missing && failure is "transport" or "moved" or "twice") throw new IOException();
+            if (call > 2 && (failure == "moved" && request.RequestUri.AbsolutePath == "/first"
+                || failure == "twice" && request.RequestUri.AbsolutePath == "/second")) throw new IOException();
             if (missing && failure == "timeout") throw new TimeoutException();
             var response = new HttpResponseMessage(missing && failure == "limit" ? HttpStatusCode.TooManyRequests : HttpStatusCode.OK)
             {
@@ -79,6 +81,53 @@ public class NetworkChecksTests
             await Assert.That(await BalanceChannel.MeasureTargetsAsync(client, group, true, limit.Token)).IsEqualTo(1);
             await Assert.That(handler.Calls).IsEqualTo(2);
         }
+    }
+
+    [Test]
+    [Arguments("transport")]
+    [Arguments("moved")]
+    [Arguments("twice")]
+    [Arguments("used")]
+    [Arguments("stale")]
+    [Arguments("partial")]
+    [Arguments("timeout")]
+    [Arguments("limit")]
+    [Arguments("content")]
+    public async Task SwitchConfirmationRequiresOneCompleteLivePass(string scenario)
+    {
+        var group = new ServiceBalancer.Group("test",
+            [new("https://probe.test/first", 2, "text/plain"), new("https://probe.test/second", 2, "text/plain")],
+            ["a", "b"]) { Pinned = "a", Session = new(), Pause = new() { Recheck = _ => Task.FromResult(true) } };
+        group.Configure(ServiceCheckMode.Manual, false);
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var ready = true;
+        var waiting = group.WaitForNextAsync(false, limit.Token);
+        await Assert.That(group.RequestRetry(true, new(9, () => ready))).IsTrue();
+        await waiting;
+        var handler = new ReserveHandler(scenario is "used" or "stale" ? "transport" : scenario);
+        using var live = new HttpClient(handler);
+        using var reserve = new HttpClient(new ReserveHandler("transport"));
+        var switches = new List<string?>();
+        await ServiceBalancer.CheckAsync(group, (g, node, token) =>
+        {
+            if (node != null) return scenario == "used"
+                ? BalanceChannel.MeasureTargetsAsync(reserve, g, true, token) : Task.FromResult(3);
+            if (g.Pinned == "a") return Task.FromResult(1);
+            if (scenario == "stale") ready = false;
+            return BalanceChannel.MeasureTargetsAsync(live, g, false, token);
+        }, (_, node, _) =>
+        {
+            switches.Add(node);
+            return Task.CompletedTask;
+        }, _ => { }, limit.Token);
+
+        var repeat = scenario is "transport" or "moved" or "twice";
+        await Assert.That(handler.Calls).IsEqualTo(repeat ? 4 : 2);
+        await Assert.That(group.Session.Snapshot().Count(e => e.Event == CheckEvent.AppProbeRetry))
+            .IsEqualTo(repeat || scenario == "used" ? 1 : 0);
+        await Assert.That(group.Request!.Verifying).IsFalse();
+        if (scenario == "transport") await Assert.That(switches.Single()).IsEqualTo("b");
+        else await Assert.That(switches.SequenceEqual(["b", "a"])).IsTrue();
     }
 
     private sealed class FailingHandler(Exception error) : HttpMessageHandler

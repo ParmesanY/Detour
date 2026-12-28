@@ -25,6 +25,7 @@ internal sealed class ServiceBalancer
         private int _retried;
         internal long ElapsedMs => Environment.TickCount64 - _start;
         internal CheckEvent Outcome { get; set; } = CheckEvent.Checked;
+        internal bool Verifying { get; set; }
         internal bool TryRepeatProbe() => CanSwitch?.Invoke() == true && Interlocked.Exchange(ref _retried, 1) == 0;
     }
 
@@ -665,7 +666,9 @@ internal sealed class ServiceBalancer
             await Switch(next).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             // A successful routing RPC doesn't guarantee a working path through the group.
-            verified = Held() ? 0 : await Current().ConfigureAwait(false);
+            if (request != null) request.Verifying = true;
+            try { verified = Held() ? 0 : await Current().ConfigureAwait(false); }
+            finally { if (request != null) request.Verifying = false; }
             if (Held())
             {
                 await Switch(previous).ConfigureAwait(false);
