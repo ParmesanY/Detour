@@ -273,10 +273,8 @@ public partial class ProfilesView
         var item = lstProfiles.SelectedItem as ProfileItemModel;
         var empty = lstProfiles.Items.Count == 0;
         emptyList.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        emptyList.Text = ViewModel?.FavoritesOnly == true ? AppText.PanoramaNoFavorites : AppText.PanoramaNoMatches;
         chooseProfile.Visibility = item == null ? Visibility.Visible : Visibility.Collapsed;
-        chooseProfile.Text = empty && string.IsNullOrEmpty(txtServerFilter.Text) && ViewModel?.FavoritesOnly != true
-            ? AppText.ConnNoServer : AppText.PanoramaChoose;
+        (emptyList.Text, chooseProfile.Text) = AppText.PanoramaHints(empty, ViewModel?.FavoritesOnly == true, txtServerFilter.Text);
         if (_inTable || item == null)
         {
             card.Visibility = Visibility.Collapsed;

@@ -289,10 +289,8 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         var item = lstProfiles.SelectedItem as ProfileItemModel;
         var empty = ViewModel?.ProfileItems.Count is null or 0;
         emptyList.IsVisible = empty;
-        emptyList.Text = ViewModel?.FavoritesOnly == true ? AppText.PanoramaNoFavorites : AppText.PanoramaNoMatches;
         chooseProfile.IsVisible = item == null;
-        chooseProfile.Text = empty && string.IsNullOrEmpty(txtServerFilter.Text) && ViewModel?.FavoritesOnly != true
-            ? AppText.ConnNoServer : AppText.PanoramaChoose;
+        (emptyList.Text, chooseProfile.Text) = AppText.PanoramaHints(empty, ViewModel?.FavoritesOnly == true, txtServerFilter.Text);
         if (_inTable || item == null)
         {
             card.IsVisible = false;

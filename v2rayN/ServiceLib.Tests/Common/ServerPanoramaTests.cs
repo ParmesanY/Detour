@@ -3,6 +3,19 @@ namespace ServiceLib.Tests.Common;
 public class ServerPanoramaTests
 {
     [Test]
+    public async Task EmptyListsOfferTheRightNextStep()
+    {
+        var favorites = AppText.PanoramaHints(true, true, "");
+        var filtered = AppText.PanoramaHints(true, true, "Tokyo");
+        await Assert.That(favorites.List).IsEqualTo(AppText.PanoramaNoFavorites);
+        await Assert.That(favorites.Preview).IsNotEqualTo(AppText.PanoramaChoose);
+        await Assert.That(filtered.List).IsEqualTo(AppText.PanoramaNoMatches);
+        await Assert.That(filtered.Preview).IsNotEqualTo(favorites.Preview);
+        await Assert.That(AppText.PanoramaHints(true, false, null).Preview).IsEqualTo(AppText.ConnNoServer);
+        await Assert.That(AppText.PanoramaHints(false, false, null).Preview).IsEqualTo(AppText.PanoramaChoose);
+    }
+
+    [Test]
     [Arguments("🇳🇱 Amsterdam · 02", "NL")]
     [Arguments("🇷🇺 → 🇸🇪 КВН 3", "SE")]
     [Arguments("🇷🇺 🇩🇪 Frankfurt-05", "DE-frankfurt")]

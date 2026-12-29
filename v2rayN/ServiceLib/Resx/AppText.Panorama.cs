@@ -25,4 +25,15 @@ public static partial class AppText
     public static string PanoramaMore => T("Ещё", "More");
     public static string PanoramaApps => T("Приложения", "Apps");
     public static string PanoramaFind => T("Найти сервер", "Find server");
+
+    public static (string List, string Preview) PanoramaHints(bool empty, bool favoritesOnly, string? search)
+    {
+        if (!empty) return (string.Empty, PanoramaChoose);
+        if (!string.IsNullOrEmpty(search))
+            return (PanoramaNoMatches, T("Измените запрос или очистите поле поиска.", "Try another name or clear the search box."));
+        if (favoritesOnly)
+            return (PanoramaNoFavorites, T("Нажмите звезду над списком, чтобы увидеть все серверы.",
+                "Click the star above the list to see all servers."));
+        return (PanoramaNoMatches, ConnNoServer);
+    }
 }
