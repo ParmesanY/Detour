@@ -38,6 +38,8 @@ public sealed class NetworkResumeManager
 
     public bool IsRecovering => _recovering;
     internal int NetworkGeneration => Volatile.Read(ref _networkGeneration);
+    private int _linkRevision;
+    internal int LinkRevision => Volatile.Read(ref _linkRevision);
     internal bool HasPending => _pending != null;
     internal bool MissingLink => (CheckEvent)_stage is CheckEvent.NoInterface or CheckEvent.WaitingAddress;
     internal string Detail => _stage switch
@@ -185,6 +187,7 @@ public sealed class NetworkResumeManager
             _pending = null;
             _stage = -1;
             generation = Interlocked.Increment(ref _networkGeneration);
+            Interlocked.Increment(ref _linkRevision);
             CheckNetworkChanged?.Invoke(reason);
             RecoveryStarted?.Invoke();
         }
@@ -344,15 +347,17 @@ public sealed class NetworkResumeManager
     private static string? CardOf(string? fingerprint) => fingerprint?.Split('|')[0];
     private CheckEvent _missing = CheckEvent.NoInterface;
 
-    private string? Fingerprint()
+    private string? Fingerprint() => PhysicalLink(out _missing);
+
+    internal static string? PhysicalLink(out CheckEvent missing)
     {
+        missing = CheckEvent.NoInterface;
         try
         {
-            _missing = CheckEvent.NoInterface;
             if (NetworkUtils.GetDefaultPhysicalInterface() is not { OperationalStatus: OperationalStatus.Up } card)
                 return null;
             var properties = card.GetIPProperties();
-            _missing = CheckEvent.WaitingAddress;
+            missing = CheckEvent.WaitingAddress;
             return Link(card.Id, properties.GatewayAddresses.Select(g => g.Address),
                 properties.UnicastAddresses.Select(a => a.Address));
         }

@@ -12,6 +12,7 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     public EventChannel<RxVoid> ReloadRequested { get; } = new();
     public EventChannel<RxVoid> RefreshServersRequested { get; } = new();
+    internal Func<ServerTrial.Change, Task<bool>>? TrialReload { get; set; }
 
     #region private prop
 

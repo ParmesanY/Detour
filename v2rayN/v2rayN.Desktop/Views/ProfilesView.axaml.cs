@@ -46,11 +46,13 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         };
         btnExpand.Click += (_, _) => ExpandPhoto(listPanel.IsVisible);
         btnStar.Click += (_, _) => ViewModel?.ToggleFavorite();
+        btnCompare.Click += (_, _) => ShowQuality(false);
+        btnHistory.Click += (_, _) => ShowQuality(true);
         btnFavorites.Click += (_, _) => ViewModel?.ShowFavorites(!ViewModel.FavoritesOnly);
         SizeChanged += (_, e) =>
         {
             lstGroup.Width = e.NewSize.Width < 632 ? 130 : 180;
-            txtServerFilter.Width = e.NewSize.Width < 632 ? 130 : 195;
+            txtServerFilter.Width = e.NewSize.Width < 745 ? 108 : 152;
         };
         previewPanel.SizeChanged += (_, e) =>
         {
@@ -305,7 +307,7 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         var caption = scene == null ? item.DisplayName : $"{item.DisplayName}\n{AppText.PanoramaPhoto} · {scene.City}, {scene.Country}";
         ToolTip.SetTip(panorama, caption);
         AutomationProperties.SetName(panorama, caption);
-        ShowFlag(code);
+        ShowFlag(flag, code);
         country.Text = scene?.Country ?? code;
         country.IsVisible = code != null;
         groupName.Text = string.IsNullOrWhiteSpace(item.SubRemarks) ? "—" : item.SubRemarks;
@@ -318,7 +320,7 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         LoadPhoto(scene);
     }
 
-    private void ShowFlag(string? code)
+    internal static void ShowFlag(Image flag, string? code)
     {
         if (flag.Tag as string == code) return;
         flag.Tag = code;
@@ -337,10 +339,21 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         flag.IsVisible = flag.Source != null;
     }
 
-    private async void LoadPhoto(ServerPanorama? scene)
+    private async void ShowQuality(bool history)
+    {
+        if (ViewModel == null || TopLevel.GetTopLevel(this) is not Window parent) return;
+        await new QualityWindow(ViewModel, history).ShowDialog(parent);
+    }
+
+    private void LoadPhoto(ServerPanorama? scene)
     {
         if (_photo == scene) return;
         _photo = scene;
+        DisplayPhoto(scene, panorama, brandWatermark, () => _photo == scene);
+    }
+
+    internal static async void DisplayPhoto(ServerPanorama? scene, Image panorama, Image brandWatermark, Func<bool> current)
+    {
         var old = panorama.Source as Bitmap;
         panorama.Source = null;
         old?.Dispose();
@@ -350,13 +363,13 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         try
         {
             await Task.Delay(60);
-            if (_photo != scene) return;
+            if (!current()) return;
             var bitmap = await Task.Run(() =>
             {
                 using var stream = typeof(ProfilesView).Assembly.GetManifestResourceStream(scene.ResourceName);
                 return stream == null ? null : new Bitmap(stream);
             });
-            if (_photo != scene)
+            if (!current())
             {
                 bitmap?.Dispose();
                 return;
@@ -367,7 +380,7 @@ public partial class ProfilesView : ReactiveUserControl<ProfilesViewModel>
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or ArgumentException)
         {
-            if (_photo == scene) brandWatermark.IsVisible = true;
+            if (current()) brandWatermark.IsVisible = true;
             Logging.SaveLog(_tag, ex);
         }
     }

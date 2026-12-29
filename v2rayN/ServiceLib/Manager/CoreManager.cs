@@ -133,7 +133,8 @@ public class CoreManager
     public Task LoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext)
         => TryLoadCore(mainContext, preContext, null);
 
-    internal async Task<bool> TryLoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, Func<bool>? canApply, bool networkRecovery = false)
+    internal async Task<bool> TryLoadCore(CoreConfigContext? mainContext, CoreConfigContext? preContext, Func<bool>? canApply, bool networkRecovery = false,
+        ServerTrial.Change? trial = null)
     {
         await _coreGate.WaitAsync();
         try
@@ -142,6 +143,7 @@ public class CoreManager
             // A full reload can replace config.json before it stops the previous processes.
             await StopRecoveryAsync();
             if (canApply?.Invoke() == false) return false;
+            if (trial != null && !await trial.CommitAsync(_config)) return false;
             if (!networkRecovery) NetworkResumeManager.Instance.CancelPending();
             await StopBalanceAsync();
             await LoadCoreLocked(mainContext, preContext, networkRecovery);
@@ -149,7 +151,7 @@ public class CoreManager
         }
         catch
         {
-            if (Progress != null) Progress.Phase = ConnectionProgress.Stage.Failed;
+            if (Progress != null && trial is not { Applied: false }) Progress.Phase = ConnectionProgress.Stage.Failed;
             throw;
         }
         finally
@@ -334,10 +336,12 @@ public class CoreManager
         return await RunProcess(coreInfo, fileName, true, false);
     }
 
-    public async Task<ProcessService?> LoadCoreConfigSpeedtest(List<ServerTestItem> selecteds)
+    public Task<ProcessService?> LoadCoreConfigSpeedtest(List<ServerTestItem> selecteds)
+        => LoadCoreConfigSpeedtest(selecteds, string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false)));
+
+    internal async Task<ProcessService?> LoadCoreConfigSpeedtest(List<ServerTestItem> selecteds, string fileName)
     {
         var coreType = selecteds.FirstOrDefault()?.CoreType == ECoreType.sing_box ? ECoreType.sing_box : ECoreType.Xray;
-        var fileName = string.Format(Global.CoreSpeedtestConfigFileName, Utils.GetGuid(false));
         var configPath = Utils.GetBinConfigPath(fileName);
         var result = await CoreConfigHandler.GenerateClientSpeedtestConfig(_config, configPath, selecteds, coreType);
         await UpdateFunc(false, result.Msg);

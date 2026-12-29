@@ -102,6 +102,8 @@
                 VerticalAlignment="Top"
                 DockPanel.Dock="Right"
                 Orientation="Horizontal">
+                <ui:Button x:Name="btnCompare" Margin="0,0,6,0" Height="34" Padding="12,4" Appearance="Secondary"
+                           Content="{x:Static resx:AppText.QualityCompare}" ToolTip="{x:Static resx:AppText.QualityTitle}" />
                 <ui:Button x:Name="btnLayout" Margin="0,0,12,0" Height="34" Padding="12,4" Appearance="Secondary" />
                 <ui:TextBox
                     x:Name="txtServerFilter"
@@ -569,6 +571,8 @@
                                 </Border.Background>
                             </Border>
                             <StackPanel Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal">
+                                <Button x:Name="btnHistory" Width="84" Content="{x:Static resx:AppText.QualityHistory}"
+                                        Style="{StaticResource PhotoButton}" />
                                 <Button x:Name="btnStar" FontFamily="Segoe UI Symbol" FontSize="20" Style="{StaticResource PhotoButton}" />
                                 <Button x:Name="btnExpand" Style="{StaticResource PhotoButton}" ToolTip="{x:Static resx:AppText.PanoramaExpand}">
                                     <ui:SymbolIcon Symbol="FullScreenMaximize24" FontSize="17" Foreground="White" />

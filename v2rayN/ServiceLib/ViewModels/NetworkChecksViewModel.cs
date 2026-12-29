@@ -109,7 +109,8 @@ public sealed partial class NetworkChecksViewModel : ReactiveObject, IDisposable
         UsageHint = _core.Checks.Skipped > 0
             ? AppText.ChecksScope + Environment.NewLine + string.Format(AppText.ChecksSkipped, _core.Checks.Skipped)
             : AppText.ChecksScope;
-        Timeline = CheckReport.History(_core.Checks);
+        var events = CheckReport.History(_core.Checks);
+        Timeline = ServiceJournal.Instance.LastTrial is { } trial ? $"{trial.Summary}\n{events}" : events;
     }
 
     public string Preview()

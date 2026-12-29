@@ -27,6 +27,8 @@ public partial class ProfilesView
         };
         btnExpand.Click += (_, _) => ExpandPhoto(listPanel.Visibility == Visibility.Visible);
         btnStar.Click += (_, _) => ViewModel?.ToggleFavorite();
+        btnCompare.Click += (_, _) => ShowQuality(false);
+        btnHistory.Click += (_, _) => ShowQuality(true);
         btnFavorites.Click += (_, _) => ViewModel?.ShowFavorites(!ViewModel.FavoritesOnly);
         PreviewKeyDown += (_, e) =>
         {
@@ -301,10 +303,21 @@ public partial class ProfilesView
         LoadPhoto(scene);
     }
 
-    private async void LoadPhoto(ServerPanorama? scene)
+    private void ShowQuality(bool history)
+    {
+        if (ViewModel == null || Window.GetWindow(this) is not Window parent) return;
+        new QualityWindow(ViewModel, history) { Owner = parent }.ShowDialog();
+    }
+
+    private void LoadPhoto(ServerPanorama? scene)
     {
         if (_photo == scene) return;
         _photo = scene;
+        DisplayPhoto(scene, panorama, brandWatermark, () => _photo == scene);
+    }
+
+    internal static async void DisplayPhoto(ServerPanorama? scene, Image panorama, Image brandWatermark, Func<bool> current)
+    {
         panorama.Source = null;
         brandWatermark.Visibility = scene == null ? Visibility.Visible : Visibility.Collapsed;
         if (scene == null) return;
@@ -312,7 +325,7 @@ public partial class ProfilesView
         {
             // Coalesce keyboard repeats. Never install a decoded image for a stale selection.
             await Task.Delay(60);
-            if (_photo != scene) return;
+            if (!current()) return;
             var bitmap = await Task.Run(() =>
             {
                 using var stream = typeof(ProfilesView).Assembly.GetManifestResourceStream(scene.ResourceName);
@@ -325,7 +338,7 @@ public partial class ProfilesView
                 image.Freeze();
                 return image;
             });
-            if (_photo != scene) return;
+            if (!current()) return;
             panorama.Source = bitmap;
             if (bitmap == null) brandWatermark.Visibility = Visibility.Visible;
             if (SystemParameters.ClientAreaAnimation)
@@ -333,7 +346,7 @@ public partial class ProfilesView
         }
         catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException)
         {
-            if (_photo == scene) brandWatermark.Visibility = Visibility.Visible;
+            if (current()) brandWatermark.Visibility = Visibility.Visible;
             Logging.SaveLog(_tag, ex);
         }
     }

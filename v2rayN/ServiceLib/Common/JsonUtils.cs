@@ -276,6 +276,7 @@ public class JsonUtils
 [JsonSerializable(typeof(List<int>))]
 [JsonSerializable(typeof(List<VpnStrategy>))]
 [JsonSerializable(typeof(List<FrozenNetwork>))]
+[JsonSerializable(typeof(QualityHistory.Archive))]
 [JsonSerializable(typeof(PresetListManager.Cache))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(Dictionary<string, NetworkProfile>))]

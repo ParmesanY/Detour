@@ -39,6 +39,7 @@ public sealed partial class ServiceCenterViewModel : ReactiveObject, IDisposable
     private ServiceCard _selected;
     private IReadOnlyList<ServiceDecision> _decisions = [];
     private long _sequence = -1;
+    private ServerTrial.Review? _trial;
 
     public ServiceCard[] Choices { get; } = ConnectionPresets.Services.Select(p => new ServiceCard(p)).ToArray();
     [Reactive] public partial IReadOnlyList<ServiceCard> Pins { get; set; } = [];
@@ -49,6 +50,7 @@ public sealed partial class ServiceCenterViewModel : ReactiveObject, IDisposable
         {
             if (value == null || value == _selected) return;
             this.RaiseAndSetIfChanged(ref _selected, value);
+            _sequence = -1;
             this.RaisePropertyChanged(nameof(SelectedPin));
             Refresh();
         }
@@ -193,11 +195,21 @@ public sealed partial class ServiceCenterViewModel : ReactiveObject, IDisposable
         var decisions = _journal.Decisions();
         var events = _core.Checks.Snapshot();
         var seq = events.FirstOrDefault().Sequence;
-        if (seq != _sequence || !_decisions.SequenceEqual(decisions))
+        var trial = _journal.LastTrial;
+        if (seq != _sequence || !_decisions.SequenceEqual(decisions) || trial != _trial)
         {
             _decisions = decisions;
             _sequence = seq;
-            History = CheckReport.ServiceHistory(decisions, events);
+            _trial = trial;
+            var history = CheckReport.ServiceHistory(decisions, events);
+            if (trial != null)
+            {
+                var id = Selected.Preset.Id;
+                var observed = trial.Media.Contains(id) ? AppText.QualityMedia : trial.Services.Contains(id)
+                    ? AppText.QualityData : AppText.QualityNoData;
+                history = $"{trial.Summary}\n{Selected.Name} · {observed}\n{history}";
+            }
+            History = history;
         }
         var rules = SiteAutoFixPolicy.AddedRules(_config);
         if (!AutoRules.Select(r => r.Rule).SequenceEqual(rules)) AutoRules = rules.Select(r => new AutoServiceRule(r)).ToArray();

@@ -217,7 +217,14 @@ internal sealed class AppSessions(SwitchPause pause, CheckSession history, Func<
                             row.Services[key] = start;
                     }
                 }
-                else if (route.Affects(CheckScope.Combined)) row.Ambiguous = true;
+                else if (route.Affects(CheckScope.Combined))
+                {
+                    row.Ambiguous = true;
+                    // A plain profile has no balancer scope, but a known main flow can still receive data.
+                    if (progress.Groups.Count == 0 && !route.Uncertain && owner.Pid > 0 && last?.Route == route
+                        && last.Service == service && last.Media == media && direction is Direction.In or Direction.Both)
+                        row.Services[key] = c.start.ToUniversalTime();
+                }
                 if (c.download > 0 && c.upload > 0 && !route.Uncertain && route.Affects(CheckScope.Combined)
                     && (c.start.ToUniversalTime() >= timing.Started || direction is Direction.In or Direction.Both))
                     timing.App(direction is Direction.In or Direction.Both);

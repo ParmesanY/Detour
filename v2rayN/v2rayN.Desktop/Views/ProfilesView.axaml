@@ -73,6 +73,8 @@
                         </Button.Content>
                     </Button>
 
+                    <Button x:Name="btnCompare" Margin="4,0" Content="{x:Static resx:AppText.QualityCompare}"
+                            ToolTip.Tip="{x:Static resx:AppText.QualityTitle}" />
                     <Button x:Name="btnLayout" Margin="4,0" />
                     <TextBox
                         x:Name="txtServerFilter"
@@ -399,6 +401,7 @@
                                     </Border.Background>
                                 </Border>
                                 <StackPanel Margin="10" VerticalAlignment="Top" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="btnHistory" Classes="photo" Width="84" Content="{x:Static resx:AppText.QualityHistory}" />
                                     <Button x:Name="btnStar" Classes="photo" FontSize="18" />
                                     <Button x:Name="btnExpand" Classes="photo" ToolTip.Tip="{x:Static resx:AppText.PanoramaExpand}">
                                         <PathIcon Foreground="White" Width="16" Height="16" Data="M0 0 H6 V2 H2 V6 H0Z M10 0 H16 V6 H14 V2 H10Z M0 10 H2 V14 H6 V16 H0Z M14 10 H16 V16 H10 V14 H14Z" />

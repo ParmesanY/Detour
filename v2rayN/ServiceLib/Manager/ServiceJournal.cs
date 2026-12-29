@@ -18,6 +18,7 @@ public sealed class ServiceJournal
     public static ServiceJournal Instance { get; } = new();
     public static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(5);
     public const int Limit = 50;
+    internal volatile ServerTrial.Review? LastTrial;
     private readonly object _gate = new();
     private readonly List<ServiceDecision> _decisions = [];
     private readonly Dictionary<string, (DateTime At, EConnectionMode? Route)> _connections = [];

@@ -59,7 +59,9 @@ public static class NetworkProfiles
     }
 
     /// <summary>The network Detour's physical traffic goes through now; null without one (or off Windows).</summary>
-    public static NetworkId? Current()
+    public static NetworkId? Current() => Current(true);
+
+    internal static NetworkId? Current(bool probeGateway)
     {
         if (!Utils.IsWindows())
         {
@@ -77,7 +79,7 @@ public static class NetworkProfiles
             var gateway = ni.GetIPProperties().GatewayAddresses
                 .Select(g => g.Address)
                 .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
-            return IdFor(ssid, gateway is null ? null : GatewayMac(gateway), ni.Name);
+            return IdFor(ssid, gateway is null || !probeGateway ? null : GatewayMac(gateway), ni.Name);
         }
         catch (Exception ex)
         {

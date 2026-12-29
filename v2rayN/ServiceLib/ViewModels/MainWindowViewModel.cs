@@ -161,6 +161,7 @@ public partial class MainWindowViewModel : MyReactiveObject
     public MainWindowViewModel()
     {
         _config = AppManager.Instance.Config;
+        ProfilesViewModel.TrialReload = ReloadTrialAsync;
         _reloadBatch = new(TimeSpan.FromMilliseconds(350), guard =>
             Signal.FromAsync(() => Reload(guard)).SubscribeOn(RxSchedulers.MainThreadScheduler).ToTask());
         BlIsWindows = Utils.IsWindows();
@@ -1015,7 +1016,22 @@ public partial class MainWindowViewModel : MyReactiveObject
 
     public Task Reload() => Reload(null);
 
-    private async Task<bool> Reload(Func<bool>? canApply, bool networkRecovery = false)
+    private async Task<bool> ReloadTrialAsync(ServerTrial.Change change)
+    {
+        bool loaded;
+        try { loaded = await Reload(change.Current, trial: change); }
+        catch (Exception ex)
+        {
+            Logging.SaveLog($"Server trial: {ex.GetType().Name}");
+            loaded = false;
+        }
+        if (!change.Applied || _config.IndexId != change.Target.IndexId) return false;
+        var saved = await ConfigHandler.SaveConfig(_config);
+        await ProfilesViewModel.RefreshServers();
+        return loaded && saved == 0;
+    }
+
+    private async Task<bool> Reload(Func<bool>? canApply, bool networkRecovery = false, ServerTrial.Change? trial = null)
     {
         // A scheduled reload must keep its guard instead of queuing an unconditional reload.
         if (!await _reloadSemaphore.WaitAsync(canApply == null ? 0 : Timeout.Infinite))
@@ -1032,7 +1048,7 @@ public partial class MainWindowViewModel : MyReactiveObject
             return false;
         }
 
-        var deferred = false;
+        var deferred = trial != null;
         try
         {
             SetReloadEnabled(false);
@@ -1044,7 +1060,7 @@ public partial class MainWindowViewModel : MyReactiveObject
                     TabMainSelectedIndex = 0;
                 }
             });
-            var profileItem = await ConfigHandler.GetDefaultServer(_config);
+            var profileItem = trial?.Target ?? await ConfigHandler.GetDefaultServer(_config);
             if (profileItem == null)
             {
                 CoreManager.Instance.Progress = new(_config.IndexId) { Phase = ConnectionProgress.Stage.Failed };
@@ -1052,16 +1068,18 @@ public partial class MainWindowViewModel : MyReactiveObject
                 return false;
             }
             Logging.SaveLog($"Reload: start, server {profileItem.Remarks}");
-            var allResult = await CoreConfigContextBuilder.BuildAll(_config, profileItem);
+            var buildConfig = trial == null ? _config : _config.RuleDraft();
+            if (trial != null) buildConfig.IndexId = profileItem.IndexId;
+            var allResult = await CoreConfigContextBuilder.BuildAll(buildConfig, profileItem);
             if (NoticeManager.Instance.NotifyValidatorResult(allResult.CombinedValidatorResult) && !allResult.Success)
             {
-                CoreManager.Instance.Progress = new(profileItem.IndexId) { Phase = ConnectionProgress.Stage.Failed };
+                if (trial == null) CoreManager.Instance.Progress = new(profileItem.IndexId) { Phase = ConnectionProgress.Stage.Failed };
                 return false;
             }
 
             deferred = !await Task.Run(async () =>
             {
-                if (!await CoreManager.Instance.TryLoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context, canApply, networkRecovery))
+                if (!await CoreManager.Instance.TryLoadCore(allResult.MainResult.Context, allResult.PreSocksResult?.Context, canApply, networkRecovery, trial))
                     return false;
                 await SysProxyHandler.UpdateSysProxy(_config, false);
                 await Task.Delay(1000);
@@ -1110,7 +1128,7 @@ public partial class MainWindowViewModel : MyReactiveObject
         }
         finally
         {
-            if (!deferred)
+            if (!deferred || trial?.Applied == true)
             {
                 FailoverManager.Instance.NotifyReloaded();
                 SiteAutoFixManager.Instance.NotifyCoreReloaded();
