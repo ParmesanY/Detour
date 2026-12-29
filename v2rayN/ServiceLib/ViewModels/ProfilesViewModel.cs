@@ -42,6 +42,38 @@ public partial class ProfilesViewModel : MyReactiveObject
     [Reactive]
     public partial string ServerFilter { get; set; }
 
+    [Reactive]
+    public partial bool FavoritesOnly { get; set; }
+
+    [Reactive]
+    public partial bool IsFavorite { get; set; }
+
+    public void ShowFavorites(bool only)
+    {
+        if (FavoritesOnly == only) return;
+        FavoritesOnly = only;
+        _pendingSelectIndexId = SelectedProfile?.IndexId;
+        RefreshServersRequested.Publish();
+    }
+
+    public void ToggleFavorite()
+    {
+        if (SelectedProfile is not { IndexId.Length: > 0 } profile) return;
+        var ids = _config.UiItem.FavoriteProfileIds ??= [];
+        if (!ids.Remove(profile.IndexId))
+        {
+            ids.Add(profile.IndexId);
+            IsFavorite = true;
+            return;
+        }
+        IsFavorite = false;
+        if (FavoritesOnly)
+        {
+            ProfileItems.Remove(profile);
+            SelectedProfile = ProfileItems.FirstOrDefault();
+        }
+    }
+
     #endregion ObservableCollection
 
     #region Menu
@@ -103,6 +135,10 @@ public partial class ProfilesViewModel : MyReactiveObject
         var canEditRemove = this.WhenAnyValue(
            x => x.SelectedProfile,
            selectedSource => selectedSource != null && !selectedSource.IndexId.IsNullOrEmpty());
+
+        this.WhenAnyValue(x => x.SelectedProfile)
+            .Subscribe(profile => IsFavorite = profile != null
+                && _config.UiItem.FavoriteProfileIds?.Contains(profile.IndexId) == true);
 
         this.WhenAnyValue(x => x.SelectedSub)
             .Where(y => y != null && !y.Remarks.IsNullOrEmpty() && _config.SubIndexId != y.Id)
@@ -369,6 +405,11 @@ public partial class ProfilesViewModel : MyReactiveObject
     {
         var lstModel = await GetProfileItemsEx(_config.SubIndexId, _serverFilter);
 
+        if (FavoritesOnly && lstModel != null)
+        {
+            var ids = _config.UiItem.FavoriteProfileIds?.ToHashSet();
+            lstModel.RemoveAll(p => ids?.Contains(p.IndexId) != true);
+        }
         ProfileItems.ReplaceRange(lstModel ?? []);
         if (lstModel?.Count > 0)
         {
@@ -380,6 +421,11 @@ public partial class ProfilesViewModel : MyReactiveObject
             }
             selected ??= lstModel.FirstOrDefault(t => t.IndexId == _config.IndexId);
             SelectedProfile = selected ?? lstModel.First();
+        }
+        else
+        {
+            SelectedProfile = null;
+            _pendingSelectIndexId = null;
         }
 
         await DispatcherRefreshServersBizInteraction.HandleSafe(RxVoid.Default);
@@ -657,6 +703,7 @@ public partial class ProfilesViewModel : MyReactiveObject
 
     public async Task ShareServerAsync()
     {
+        if (SelectedProfile == null) return;
         var item = await AppManager.Instance.GetProfileItem(SelectedProfile.IndexId);
         if (item is null)
         {
@@ -741,7 +788,7 @@ public partial class ProfilesViewModel : MyReactiveObject
     public async Task MoveServer(EMove eMove)
     {
         var lstProfile = ProfileItems?.Select(t => t.IndexId).ToList() ?? [];
-        var index = lstProfile.IndexOf(SelectedProfile.IndexId);
+        var index = lstProfile.IndexOf(SelectedProfile?.IndexId);
         if (index < 0)
         {
             NoticeManager.Instance.Enqueue(ResUI.PleaseSelectServer);

@@ -29,6 +29,14 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         _manager = new WindowNotificationManager(TopLevel.GetTopLevel(this)) { MaxItems = 3, Position = NotificationPosition.TopRight };
 
         KeyDown += MainWindow_KeyDown;
+        pageServers.SizeChanged += (_, e) => panelScroll.MaxHeight = Math.Max(135, e.NewSize.Height - 220);
+        SizeChanged += (_, e) => brandText.IsVisible = e.NewSize.Width >= 740;
+        btnLog.Click += (_, _) =>
+        {
+            navList.SelectedIndex = 0;
+            UpdateWorkspace();
+        };
+        gridMain.SizeChanged += (_, _) => UpdateWorkspace();
         BrowserBridgeManager.Instance.ServiceRequested += OnServiceRequested;
         Closed += (_, _) => BrowserBridgeManager.Instance.ServiceRequested -= OnServiceRequested;
         menuSettingsSetUWP.Click += MenuSettingsSetUWP_Click;
@@ -251,6 +259,15 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         {
             switch (e.Key)
             {
+                case Key.K:
+                    navList.SelectedIndex = 0;
+                    if (ViewModel?.MainGirdOrientation == EGirdOrientation.Tab) tabStripV.SelectedIndex = 0;
+                    btnLog.IsChecked = false;
+                    UpdateWorkspace();
+                    _profilesView?.FocusSearch();
+                    e.Handled = true;
+                    break;
+
                 case Key.V:
                     await AddServerViaClipboardAsync();
                     break;
@@ -600,8 +617,8 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
                         }
                         else
                         {
-                            tabStripV.IsVisible = false;
-                            tabStripV.ItemsSource = new List<string>();
+                            tabStripV.IsVisible = true;
+                            tabStripV.ItemsSource = new[] { ResUI.menuServers, ResUI.MsgInformationTitle };
                         }
                     }).DisposeWith(currentLayoutDisposables);
                 tabStripV.GetObservable(SelectingItemsControl.SelectedIndexProperty)
@@ -620,6 +637,28 @@ public partial class MainWindow : WindowBase<MainWindowViewModel>
         }
 
         RestoreUI();
+        UpdateWorkspace();
+    }
+
+    private void UpdateWorkspace()
+    {
+        if (ViewModel == null) return;
+        var orientation = ViewModel.MainGirdOrientation;
+        var tabs = orientation == EGirdOrientation.Tab;
+        var horizontal = orientation == EGirdOrientation.Horizontal;
+        var log = btnLog.IsChecked == true;
+        // The saved split remains available. Give each view the full space on narrow windows.
+        var split = log && !tabs && (horizontal ? gridMain.Bounds.Width >= 1120 : gridMain.Bounds.Height >= 470);
+        btnLog.IsVisible = !tabs;
+        gridSplitter.IsVisible = split;
+        tabDockPanel.IsVisible = tabs || log;
+        tabProfiles.IsVisible = !tabs && (!log || split);
+        Grid.SetColumnSpan(tabProfiles, horizontal && !split ? 3 : 1);
+        Grid.SetRowSpan(tabProfiles, !tabs && !horizontal && !split ? 3 : 1);
+        Grid.SetColumn(tabDockPanel, horizontal && split ? 2 : 0);
+        Grid.SetRow(tabDockPanel, !horizontal && split ? 2 : 0);
+        Grid.SetColumnSpan(tabDockPanel, horizontal && !split ? 3 : 1);
+        Grid.SetRowSpan(tabDockPanel, !tabs && !horizontal && !split ? 3 : 1);
     }
 
     private void AddHelpMenuItem()

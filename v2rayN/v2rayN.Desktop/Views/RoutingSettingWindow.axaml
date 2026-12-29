@@ -7,6 +7,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    Classes="detour"
     Title="{x:Static resx:ResUI.menuRoutingSetting}"
     Width="900"
     Height="600"
@@ -70,10 +71,11 @@
                 <DataGrid
                     x:Name="lstRoutings"
                     AutoGenerateColumns="False"
-                    Background="Transparent"
+                    Background="{DynamicResource DetourPanelBrush}"
                     BorderThickness="1"
                     CanUserResizeColumns="True"
-                    GridLinesVisibility="All"
+                    GridLinesVisibility="Horizontal"
+                    RowHeight="36"
                     HeadersVisibility="Column"
                     IsReadOnly="True"
                     ItemsSource="{Binding RoutingItems}">

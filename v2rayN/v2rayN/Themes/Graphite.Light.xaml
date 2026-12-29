@@ -13,7 +13,7 @@
     <SolidColorBrush x:Key="DetourPanelHeaderBrush" Color="#F6F7F9" />
     <SolidColorBrush x:Key="DetourLineBrush" Color="#DDE1E6" />
     <SolidColorBrush x:Key="DetourGridBrush" Color="#EEF0F3" />
-    <SolidColorBrush x:Key="DetourLabelBrush" Color="#7A838F" />
+    <SolidColorBrush x:Key="DetourLabelBrush" Color="#576477" />
     <SolidColorBrush x:Key="DetourSidebarBrush" Color="#ECEEF1" />
 
     <!--  WPF-UI overrides  -->

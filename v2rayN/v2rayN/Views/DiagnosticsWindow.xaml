@@ -27,6 +27,8 @@
             TextWrapping="Wrap" />
         <TextBox
             x:Name="txtReport"
+            Padding="12,10" Background="{DynamicResource DetourPanelBrush}"
+            BorderBrush="{DynamicResource DetourLineBrush}" BorderThickness="1"
             Grid.Row="2"
             Margin="16,0,16,0"
             AcceptsReturn="True"
@@ -36,7 +38,7 @@
             IsReadOnly="True"
             TextWrapping="NoWrap"
             VerticalScrollBarVisibility="Auto" />
-        <StackPanel
+        <WrapPanel
             Grid.Row="3"
             Margin="16,12,16,16"
             HorizontalAlignment="Right"
@@ -85,6 +87,6 @@
                 Appearance="Primary"
                 Click="BtnCopy_Click"
                 Content="{x:Static resx:AppText.DiagCopy}" />
-        </StackPanel>
+        </WrapPanel>
     </Grid>
 </ui:FluentWindow>

@@ -1,3 +1,6 @@
+using System.Windows.Automation;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -15,7 +18,23 @@ public partial class ProfilesView
     public ProfilesView()
     {
         InitializeComponent();
-        lstGroup.MaxHeight = Math.Floor(SystemParameters.WorkArea.Height * 0.20 / 40) * 40;
+        _tableName = nameColumn.CellTemplate;
+        _inTable = true;
+        btnLayout.Click += (_, _) =>
+        {
+            if (_inTable) StorageUI();
+            SetTable(_config.UiItem.ShowServerTable = !_inTable);
+        };
+        btnExpand.Click += (_, _) => ExpandPhoto(listPanel.Visibility == Visibility.Visible);
+        btnStar.Click += (_, _) => ViewModel?.ToggleFavorite();
+        btnFavorites.Click += (_, _) => ViewModel?.ShowFavorites(!ViewModel.FavoritesOnly);
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || listPanel.Visibility == Visibility.Visible) return;
+            ExpandPhoto(false);
+            lstProfiles.Focus();
+            e.Handled = true;
+        };
 
         _config = AppManager.Instance.Config;
 
@@ -23,6 +42,11 @@ public partial class ProfilesView
         txtServerFilter.PreviewKeyDown += TxtServerFilter_PreviewKeyDown;
         lstProfiles.PreviewKeyDown += LstProfiles_PreviewKeyDown;
         lstProfiles.SelectionChanged += LstProfiles_SelectionChanged;
+        lstProfiles.SizeChanged += (_, e) =>
+        {
+            if (!_inTable && e.NewSize.Height < e.PreviousSize.Height && lstProfiles.SelectedItem is { } selected)
+                lstProfiles.ScrollIntoView(selected, null);
+        };
         lstProfiles.LoadingRow += LstProfiles_LoadingRow;
         lstProfiles.MouseDoubleClick += LstProfiles_MouseDoubleClick;
         menuSelectAll.Click += menuSelectAll_Click;
@@ -46,6 +70,24 @@ public partial class ProfilesView
             this.Bind(ViewModel, vm => vm.ServerFilter, v => v.txtServerFilter.Text).DisposeWith(disposables);
             this.BindCommand(ViewModel, vm => vm.AddSubCmd, v => v.btnAddSub).DisposeWith(disposables);
             this.BindCommand(ViewModel, vm => vm.EditSubCmd, v => v.btnEditSub).DisposeWith(disposables);
+
+            this.BindCommand(ViewModel, vm => vm.SetDefaultServerCmd, v => v.btnSwitch).DisposeWith(disposables);
+            this.OneWayBind(ViewModel, vm => vm.SelectedProfile.Delay, v => v.latency.Text,
+                delay => ServerPanorama.Latency(delay)).DisposeWith(disposables);
+            ViewModel.WhenAnyValue(vm => vm.IsFavorite).Subscribe(starred =>
+            {
+                btnStar.Content = starred ? "★" : "☆";
+                btnStar.Foreground = starred ? Brushes.Gold : Brushes.White;
+                btnStar.ToolTip = starred ? AppText.PanoramaUnfavorite : AppText.PanoramaFavorite;
+                AutomationProperties.SetName(btnStar, (string)btnStar.ToolTip);
+            }).DisposeWith(disposables);
+            ViewModel.WhenAnyValue(vm => vm.FavoritesOnly).Subscribe(only =>
+            {
+                btnFavorites.Content = only ? "★" : "☆";
+                btnFavorites.ToolTip = only ? AppText.PanoramaAll : AppText.PanoramaFavorites;
+                AutomationProperties.SetName(btnFavorites, (string)btnFavorites.ToolTip);
+                listTitle.Text = only ? AppText.PanoramaFavorites : AppText.NavServers;
+            }).DisposeWith(disposables);
 
             //servers delete
             this.BindCommand(ViewModel, vm => vm.EditServerCmd, v => v.menuEditServer).DisposeWith(disposables);
@@ -156,6 +198,146 @@ public partial class ProfilesView
         });
 
         RestoreUI();
+        SetTable(_config.UiItem.ShowServerTable);
+    }
+
+    private readonly Dictionary<DataGridColumn, Visibility> _tableColumns = [];
+    private readonly DataTemplate _tableName;
+    private DataGridLength _tableWidth;
+    private bool _inTable;
+    private ServerPanorama? _photo;
+
+    internal void FocusSearch()
+    {
+        txtServerFilter.Focus();
+        txtServerFilter.SelectAll();
+    }
+
+    private void SetTable(bool table)
+    {
+        if (_inTable != table)
+        {
+            if (!table)
+            {
+                _tableWidth = nameColumn.Width;
+                foreach (var column in lstProfiles.Columns) _tableColumns[column] = column.Visibility;
+            }
+            nameColumn.Visibility = Visibility.Visible;
+            foreach (var column in lstProfiles.Columns)
+            {
+                if (column != nameColumn)
+                    column.Visibility = table ? _tableColumns[column] : Visibility.Collapsed;
+            }
+            nameColumn.CellTemplate = table ? _tableName : (DataTemplate)Resources["NameTemplate"];
+            nameColumn.Width = table ? _tableWidth : new DataGridLength(1, DataGridLengthUnitType.Star);
+            nameColumn.Visibility = table ? _tableColumns[nameColumn] : Visibility.Visible;
+            _inTable = table;
+        }
+        lstProfiles.HeadersVisibility = table ? DataGridHeadersVisibility.Column : DataGridHeadersVisibility.None;
+        lstProfiles.GridLinesVisibility = table ? DataGridGridLinesVisibility.Horizontal : DataGridGridLinesVisibility.None;
+        lstProfiles.RowHeight = table ? 38 : 42;
+        lstProfiles.CanUserResizeColumns = table;
+        lstProfiles.Margin = table ? default : new Thickness(5);
+        if (table)
+        {
+            lstProfiles.ClearValue(DataGrid.RowStyleProperty);
+            lstProfiles.ClearValue(DataGrid.CellStyleProperty);
+        }
+        else
+        {
+            lstProfiles.RowStyle = (Style)Resources["NameRow"];
+            lstProfiles.CellStyle = (Style)Resources["NameCell"];
+        }
+        btnAutofitColumnWidth.Visibility = table ? Visibility.Visible : Visibility.Collapsed;
+        btnLayout.Content = table ? AppText.PanoramaView : AppText.PanoramaTable;
+        Grid.SetColumnSpan(listPanel, table ? 2 : 1);
+        previewPanel.Visibility = table ? Visibility.Collapsed : Visibility.Visible;
+        ExpandPhoto(false);
+        RefreshServersBiz();
+    }
+
+    private void ExpandPhoto(bool expanded)
+    {
+        listPanel.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumn(previewPanel, expanded ? 0 : 1);
+        Grid.SetColumnSpan(previewPanel, expanded ? 2 : 1);
+        previewPanel.Margin = expanded ? default : new Thickness(12, 0, 0, 0);
+        btnExpand.ToolTip = expanded ? AppText.PanoramaRestore : AppText.PanoramaExpand;
+        AutomationProperties.SetName(btnExpand, (string)btnExpand.ToolTip);
+        ((Wpf.Ui.Controls.SymbolIcon)btnExpand.Content).Symbol = expanded
+            ? Wpf.Ui.Controls.SymbolRegular.FullScreenMinimize24 : Wpf.Ui.Controls.SymbolRegular.FullScreenMaximize24;
+    }
+
+    private void UpdatePreview()
+    {
+        var item = lstProfiles.SelectedItem as ProfileItemModel;
+        var empty = lstProfiles.Items.Count == 0;
+        emptyList.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        emptyList.Text = ViewModel?.FavoritesOnly == true ? AppText.PanoramaNoFavorites : AppText.PanoramaNoMatches;
+        chooseProfile.Visibility = item == null ? Visibility.Visible : Visibility.Collapsed;
+        chooseProfile.Text = empty && string.IsNullOrEmpty(txtServerFilter.Text) && ViewModel?.FavoritesOnly != true
+            ? AppText.ConnNoServer : AppText.PanoramaChoose;
+        if (_inTable || item == null)
+        {
+            card.Visibility = Visibility.Collapsed;
+            ExpandPhoto(false);
+            LoadPhoto(null);
+            return;
+        }
+
+        card.Visibility = Visibility.Visible;
+        var scene = ServerPanorama.Find(item.Remarks);
+        var code = scene?.Code ?? ServerNameFormatter.ExitCountry(item.Remarks);
+        profileTitle.Text = item.DisplayName;
+        panorama.ToolTip = scene == null ? item.Remarks : $"{item.DisplayName}\n{AppText.PanoramaPhoto} · {scene.City}, {scene.Country}";
+        AutomationProperties.SetName(panorama, (string)panorama.ToolTip);
+        flag.Source = Converters.ServerFlagConverter.GetFlag(code);
+        flag.Visibility = flag.Source == null ? Visibility.Collapsed : Visibility.Visible;
+        country.Text = scene?.Country ?? code;
+        location.Visibility = code == null ? Visibility.Collapsed : Visibility.Visible;
+        groupName.ToolTip = groupName.Text = string.IsNullOrWhiteSpace(item.SubRemarks) ? "—" : item.SubRemarks;
+        protocol.ToolTip = protocol.Text = ServerPanorama.Protocol(item);
+        latency.Text = ServerPanorama.Latency(item.Delay);
+        current.Visibility = item.IsActive ? Visibility.Visible : Visibility.Collapsed;
+        btnSwitch.Visibility = item.IsActive ? Visibility.Collapsed : Visibility.Visible;
+        LoadPhoto(scene);
+    }
+
+    private async void LoadPhoto(ServerPanorama? scene)
+    {
+        if (_photo == scene) return;
+        _photo = scene;
+        panorama.Source = null;
+        brandWatermark.Visibility = scene == null ? Visibility.Visible : Visibility.Collapsed;
+        if (scene == null) return;
+        try
+        {
+            // Coalesce keyboard repeats. Never install a decoded image for a stale selection.
+            await Task.Delay(60);
+            if (_photo != scene) return;
+            var bitmap = await Task.Run(() =>
+            {
+                using var stream = typeof(ProfilesView).Assembly.GetManifestResourceStream(scene.ResourceName);
+                if (stream == null) return null;
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.StreamSource = stream;
+                image.EndInit();
+                image.Freeze();
+                return image;
+            });
+            if (_photo != scene) return;
+            panorama.Source = bitmap;
+            if (bitmap == null) brandWatermark.Visibility = Visibility.Visible;
+            if (SystemParameters.ClientAreaAnimation)
+                panorama.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(165)));
+        }
+        catch (Exception ex) when (ex is IOException or NotSupportedException or FileFormatException)
+        {
+            if (_photo == scene) brandWatermark.Visibility = Visibility.Visible;
+            Logging.SaveLog(_tag, ex);
+        }
     }
 
     #region Event
@@ -174,7 +356,8 @@ public partial class ProfilesView
 
     public void RefreshServersBiz()
     {
-        if (lstProfiles.SelectedIndex > 0)
+        UpdatePreview();
+        if (lstProfiles.SelectedIndex >= 0)
         {
             lstProfiles.ScrollIntoView(lstProfiles.SelectedItem, null);
         }
@@ -186,6 +369,7 @@ public partial class ProfilesView
         {
             ViewModel.SelectedProfiles = lstProfiles.SelectedItems.Cast<ProfileItemModel>().ToList();
         }
+        UpdatePreview();
     }
 
     private void LstProfiles_LoadingRow(object? sender, DataGridRowEventArgs e)
@@ -314,6 +498,7 @@ public partial class ProfilesView
 
     private void AutofitColumnWidth()
     {
+        if (!_inTable) return;
         try
         {
             foreach (var it in lstProfiles.Columns)
@@ -381,6 +566,7 @@ public partial class ProfilesView
 
     private void StorageUI()
     {
+        if (!_inTable) return;
         try
         {
             List<ColumnItem> lvColumnItem = [];

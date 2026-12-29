@@ -5,6 +5,7 @@
     xmlns:conv="using:v2rayN.Desktop.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:dd="clr-namespace:v2rayN.Desktop.DesignData"
+    xmlns:dto="using:ServiceLib.Models.Dto"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
@@ -16,30 +17,41 @@
     mc:Ignorable="d">
     <UserControl.Resources>
         <conv:DelayColorConverter x:Key="DelayColorConverter" />
+        <DataTemplate x:Key="NameTemplate" x:DataType="dto:ProfileItemModel">
+            <TextBlock Margin="9,0" VerticalAlignment="Center" Text="{Binding DisplayName}" FontSize="14"
+                       TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Remarks}" />
+        </DataTemplate>
     </UserControl.Resources>
+    <UserControl.Styles>
+        <Style Selector="Button.photo">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="Background" Value="#AA090F1B" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="BorderBrush" Value="#50FFFFFF" />
+        </Style>
+        <Style Selector="TextBlock.caption">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,0,0,3" />
+            <Setter Property="FontFamily" Value="Cascadia Mono, Menlo, DejaVu Sans Mono, monospace" />
+            <Setter Property="Foreground" Value="{DynamicResource SemiColorText2}" />
+        </Style>
+    </UserControl.Styles>
     <Grid>
         <DockPanel>
-            <WrapPanel Margin="2" DockPanel.Dock="Top">
-                <ListBox
-                    x:Name="lstGroup"
-                    Margin="{StaticResource MarginLr4}"
-                    DisplayMemberBinding="{Binding Remarks}"
-                    ItemsSource="{Binding SubItems}"
-                    Theme="{DynamicResource PureCardRadioGroupListBox}">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-
-                    <ListBox.ContextMenu>
+            <WrapPanel Margin="0,6,0,0" DockPanel.Dock="Top">
+                <ComboBox x:Name="lstGroup" Width="170" DisplayMemberBinding="{Binding Remarks}"
+                          ItemsSource="{Binding SubItems}" AutomationProperties.Name="{x:Static resx:ResUI.menuSubscription}">
+                    <ComboBox.ContextMenu>
                         <ContextMenu>
                             <MenuItem x:Name="menuSubEdit" Header="{x:Static resx:ResUI.menuSubEdit}" />
                             <MenuItem x:Name="menuSubAdd" Header="{x:Static resx:ResUI.menuSubAdd}" />
                             <MenuItem x:Name="menuSubDelete" Header="{x:Static resx:ResUI.menuSubDelete}" />
                         </ContextMenu>
-                    </ListBox.ContextMenu>
-                </ListBox>
+                    </ComboBox.ContextMenu>
+                </ComboBox>
 
                 <StackPanel Orientation="Horizontal">
                     <Button
@@ -61,13 +73,14 @@
                         </Button.Content>
                     </Button>
 
+                    <Button x:Name="btnLayout" Margin="4,0" />
                     <TextBox
                         x:Name="txtServerFilter"
-                        Width="200"
+                        Width="168"
                         Margin="{StaticResource MarginLr4}"
                         VerticalContentAlignment="Center"
-                        PlaceholderText="{x:Static resx:ResUI.MsgServerTitle}"
-                        ToolTip.Tip="{x:Static resx:ResUI.MsgServerTitle}" />
+                        PlaceholderText="{x:Static resx:AppText.PanoramaFind}"
+                        ToolTip.Tip="{x:Static resx:AppText.FilterServers}" />
 
                     <Button
                         x:Name="btnFastRealPing"
@@ -92,8 +105,23 @@
 
             </WrapPanel>
 
+            <Grid ColumnDefinitions="3*,7*" Margin="0,6,0,0">
+                <Border x:Name="listPanel" Classes="card" Margin="0" Padding="0" CornerRadius="4" ClipToBounds="True">
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource SemiColorBorder}" BorderThickness="0,0,0,1" Padding="10,4,5,4">
+                            <DockPanel>
+                                <Button x:Name="btnFavorites" DockPanel.Dock="Right" FontSize="18" Width="32" Padding="0"
+                                        HorizontalContentAlignment="Center" />
+                                <TextBlock x:Name="listTitle" Text="{x:Static resx:AppText.NavServers}" FontWeight="SemiBold"
+                                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Margin="7,0" VerticalAlignment="Center" FontSize="12"
+                                           Foreground="{DynamicResource SemiColorText2}" Text="{Binding ProfileItems.Count}" />
+                            </DockPanel>
+                        </Border>
+                        <Panel>
             <DataGrid
                 x:Name="lstProfiles"
+                AutomationProperties.Name="{x:Static resx:AppText.NavServers}"
                 AutoGenerateColumns="False"
                 BorderThickness="1"
                 CanUserAddRows="False"
@@ -338,6 +366,76 @@
                         Tag="TotalDown" />
                 </DataGrid.Columns>
             </DataGrid>
+                            <TextBlock x:Name="emptyList" Margin="12" TextAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SemiColorText2}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                        </Panel>
+                    </DockPanel>
+                </Border>
+                <Border x:Name="previewPanel" Grid.Column="1" Classes="card" Margin="10,0,0,0" Padding="0" CornerRadius="4" ClipToBounds="True">
+                    <Panel>
+                        <TextBlock x:Name="chooseProfile" Text="{x:Static resx:AppText.PanoramaChoose}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource SemiColorText2}" Margin="16" TextWrapping="Wrap" TextAlignment="Center" />
+                        <Grid x:Name="card" RowDefinitions="*,Auto" IsVisible="False">
+                            <Panel ClipToBounds="True">
+                                <Panel.Background>
+                                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,80%">
+                                        <GradientStop Offset="0" Color="#122742" />
+                                        <GradientStop Offset="1" Color="#294675" />
+                                    </LinearGradientBrush>
+                                </Panel.Background>
+                                <Image x:Name="brandWatermark" Source="/Assets/logo.png" Opacity="0.35" Margin="22" HorizontalAlignment="Right" />
+                                <Image x:Name="panorama" Stretch="UniformToFill" RenderOptions.BitmapInterpolationMode="HighQuality">
+                                    <Image.Transitions>
+                                        <Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.16" /></Transitions>
+                                    </Image.Transitions>
+                                </Image>
+                                <Border IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                            <GradientStop Offset="0" Color="#18070F1C" />
+                                            <GradientStop Offset="0.4" Color="#06070F1C" />
+                                            <GradientStop Offset="1" Color="#E8070F1C" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <StackPanel Margin="10" VerticalAlignment="Top" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="btnStar" Classes="photo" FontSize="18" />
+                                    <Button x:Name="btnExpand" Classes="photo" ToolTip.Tip="{x:Static resx:AppText.PanoramaExpand}">
+                                        <PathIcon Foreground="White" Width="16" Height="16" Data="M0 0 H6 V2 H2 V6 H0Z M10 0 H16 V6 H14 V2 H10Z M0 10 H2 V14 H6 V16 H0Z M14 10 H16 V16 H10 V14 H14Z" />
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Margin="16,0,96,12" VerticalAlignment="Bottom" IsHitTestVisible="False">
+                                    <TextBlock x:Name="profileTitle" FontSize="27" FontWeight="SemiBold" Foreground="White"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <DockPanel>
+                                        <Image x:Name="flag" Width="20" Height="18" Margin="0,3,7,0" IsVisible="False" />
+                                        <TextBlock x:Name="country" Margin="0,3,0,0" FontSize="14" FontWeight="SemiBold"
+                                                   Foreground="White" TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Panel>
+                            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto" Margin="12,10">
+                                <StackPanel x:Name="groupPane" Width="116" Margin="0,0,8,0" VerticalAlignment="Center">
+                                    <TextBlock Classes="caption" Text="{x:Static resx:AppText.PanoramaGroup}" />
+                                    <TextBlock x:Name="groupName" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="0,0,8,0" VerticalAlignment="Center">
+                                    <TextBlock Classes="caption" Text="{x:Static resx:AppText.PanoramaProtocol}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="protocol" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Margin="0,0,13,0" VerticalAlignment="Center">
+                                    <TextBlock Classes="caption" Text="{x:Static resx:AppText.PanoramaLatency}" />
+                                    <TextBlock x:Name="latency" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                                <TextBlock x:Name="current" Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource SemiColorPrimary}" Text="{x:Static resx:AppText.PanoramaCurrent}" />
+                                <Button x:Name="btnSwitch" Grid.Column="3" Classes="Primary" Theme="{DynamicResource SolidButton}"
+                                        VerticalAlignment="Center" Content="{x:Static resx:AppText.PanoramaSwitch}" />
+                            </Grid>
+                        </Grid>
+                    </Panel>
+                </Border>
+            </Grid>
         </DockPanel>
     </Grid>
 </UserControl>

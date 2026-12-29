@@ -6,7 +6,7 @@
     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
     x:DataType="vms:ConnectionRulesViewModel">
     <!--  The editor fills the height; the side column scrolls on its own.  -->
-    <Grid Margin="28,20,12,12" ColumnDefinitions="*,20,340" RowDefinitions="Auto,*">
+    <Grid Margin="16,16,12,10" ColumnDefinitions="*,14,340" RowDefinitions="Auto,*">
         <StackPanel Grid.ColumnSpan="3" Margin="0,0,16,4">
             <TextBlock Classes="title" Text="{x:Static resx:AppText.RulesTitle}" />
             <TextBlock Classes="subtitle" Text="{x:Static resx:AppText.RulesSubtitle}" />

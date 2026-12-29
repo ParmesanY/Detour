@@ -15,6 +15,8 @@
     x:TypeArguments="vms:RoutingSettingViewModel"
     ResizeMode="CanResize"
     ShowInTaskbar="False"
+    Background="{DynamicResource ApplicationBackgroundBrush}"
+    Foreground="{DynamicResource TextFillColorPrimaryBrush}"
     Style="{StaticResource WindowGlobal}"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
@@ -24,12 +26,13 @@
         </ResourceDictionary>
     </Window.Resources>
     <DockPanel>
-        <ToolBarTray DockPanel.Dock="Top">
+        <ToolBarTray Margin="10,10,10,4" DockPanel.Dock="Top" Background="{DynamicResource DetourPanelHeaderBrush}">
             <ToolBar
                 HorizontalAlignment="Center"
                 VerticalAlignment="Center"
                 ClipToBounds="True"
-                Style="{StaticResource MaterialDesignToolBar}">
+                Background="{DynamicResource DetourPanelHeaderBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                    Style="{StaticResource MaterialDesignToolBar}">
                 <Button x:Name="menuRoutingAdvancedAdd2">
                     <StackPanel Orientation="Horizontal">
                         <materialDesign:PackIcon
@@ -111,7 +114,11 @@
                     CanUserResizeRows="False"
                     CanUserSortColumns="False"
                     EnableRowVirtualization="True"
-                    GridLinesVisibility="All"
+                    GridLinesVisibility="Horizontal"
+                HorizontalGridLinesBrush="{DynamicResource DetourLineBrush}"
+                Background="{DynamicResource DetourPanelBrush}"
+                BorderBrush="{DynamicResource DetourLineBrush}"
+                MinRowHeight="36"
                     HeadersVisibility="Column"
                     IsReadOnly="True"
                     Style="{StaticResource DefDataGrid}">

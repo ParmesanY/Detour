@@ -8,7 +8,7 @@
     <Color x:Key="DetourAccentColor">#4F8CFF</Color>
     <SolidColorBrush x:Key="DetourAccentBrush" Color="#4F8CFF" />
     <SolidColorBrush x:Key="DetourAccentSoftBrush" Color="#264F8CFF" />
-    <SolidColorBrush x:Key="DetourOnAccentBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="DetourOnAccentBrush" Color="#081527" />
     <SolidColorBrush x:Key="DetourWarnBrush" Color="#E0A040" />
     <SolidColorBrush x:Key="DetourErrorBrush" Color="#F0524F" />
     <SolidColorBrush x:Key="DetourIdleBrush" Color="#5C6470" />
@@ -16,7 +16,7 @@
     <SolidColorBrush x:Key="DetourPanelHeaderBrush" Color="#181C22" />
     <SolidColorBrush x:Key="DetourLineBrush" Color="#262B33" />
     <SolidColorBrush x:Key="DetourGridBrush" Color="#1C2027" />
-    <SolidColorBrush x:Key="DetourLabelBrush" Color="#6E7783" />
+    <SolidColorBrush x:Key="DetourLabelBrush" Color="#97A4B5" />
     <SolidColorBrush x:Key="DetourSidebarBrush" Color="#0B0D10" />
 
     <!--  WPF-UI overrides  -->

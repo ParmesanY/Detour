@@ -6,6 +6,10 @@ public partial class ProfileItemModel : ReactiveObject
     public string IndexId { get; set; }
     public EConfigType ConfigType { get; set; }
     public string Remarks { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore, SQLite.Ignore]
+    public string DisplayName => ServerPanorama.DisplayName(Remarks, ConfigType);
+
     public string Address { get; set; }
     public int Port { get; set; }
     public string Network { get; set; }

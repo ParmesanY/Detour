@@ -90,15 +90,21 @@ public partial class MainWindow
         pageTelegram.Content = new TgWsProxyView { ViewModel = new TgWsProxyViewModel() };
         pageWarp.Content = new WarpView { ViewModel = new WarpViewModel() };
         pageHelp.Content = new HelpView();
-        foreach (var (nav, page) in new (RadioButton, FrameworkElement)[]
+        navServers.Checked += (_, _) => ShowPage(pageServers);
+        navRules.Checked += (_, _) => ShowPage(pageRules);
+        navLog.Checked += (_, _) => ShowPage(pageLog);
+        foreach (var (nav, page) in new (MenuItem, FrameworkElement)[]
                  {
-                     (navServers, pageServers), (navRules, pageRules), (navZapret, pageZapret), (navTelegram, pageTelegram),
-                     (navWarp, pageWarp),
-                     (navConnections, pageConnections), (navGroups, pageGroups), (navLog, pageLog),
-                     (navHelp, pageHelp),
+                     (navZapret, pageZapret), (navTelegram, pageTelegram), (navWarp, pageWarp),
+                     (navConnections, pageConnections), (navGroups, pageGroups), (navHelp, pageHelp),
                  })
         {
-            nav.Checked += (_, _) => ShowPage(page);
+            nav.Click += (_, _) =>
+            {
+                navServers.IsChecked = navRules.IsChecked = navLog.IsChecked = false;
+                ShowPage(page);
+                navMore.SetResourceReference(ForegroundProperty, "DetourAccentBrush");
+            };
         }
 
         this.WhenActivated(disposables =>
@@ -326,6 +332,12 @@ public partial class MainWindow
         {
             switch (e.Key)
             {
+                case Key.K:
+                    navServers.IsChecked = true;
+                    if (tabProfiles.Content is ProfilesView profiles) profiles.FocusSearch();
+                    e.Handled = true;
+                    break;
+
                 case Key.V:
                     if (Keyboard.FocusedElement is TextBox)
                     {
@@ -436,7 +448,17 @@ public partial class MainWindow
         ConfigHandler.SaveWindowSizeItem(_config, GetType().Name, Width, Height);
     }
 
-    /// <summary>Hosts the existing views in the sidebar pages.</summary>
+    private void WindowSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) brandText.Visibility = e.NewSize.Width < 980 ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void ServersSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        // Keep the list reachable when the user expands settings or several warnings are visible.
+        panelScroll.MaxHeight = Math.Max(150, e.NewSize.Height - 218);
+    }
+
     private void BindPages(MultipleDisposable disposables)
     {
         this.WhenAnyValue(v => v.ViewModel.ProfilesViewModel)
@@ -485,6 +507,7 @@ public partial class MainWindow
 
     private void ShowPage(FrameworkElement page)
     {
+        navMore.ClearValue(ForegroundProperty);
         foreach (var p in new FrameworkElement[] { pageServers, pageRules, pageZapret, pageTelegram, pageWarp, pageConnections, pageGroups, pageLog, pageHelp })
         {
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;

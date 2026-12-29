@@ -3,6 +3,7 @@
     xmlns="https://github.com/avaloniaui"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
+    Classes="detour"
     Title="{x:Static resx:AppText.DiagTitle}"
     Width="860"
     Height="640"
@@ -41,6 +42,7 @@
         </StackPanel>
         <TextBox
             x:Name="txtReport"
+            Background="{DynamicResource DetourPanelBrush}" BorderBrush="{DynamicResource DetourLineBrush}" BorderThickness="1" Padding="12,10"
             AcceptsReturn="True"
             FontFamily="Cascadia Mono, Menlo, DejaVu Sans Mono, monospace"
             FontSize="12"

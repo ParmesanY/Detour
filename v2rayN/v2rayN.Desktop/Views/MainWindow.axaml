@@ -8,10 +8,12 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    Classes="detour"
     Title="Detour"
     Width="1200"
     Height="800"
     MinWidth="600"
+    MinHeight="560"
     x:DataType="vms:MainWindowViewModel"
     Design.DataContext="{x:Static dd:DesignData.MainWindow}"
     Icon="/Assets/NotifyIcon1.ico"
@@ -115,28 +117,34 @@
 
             <ContentControl x:Name="contentStatusBarView" DockPanel.Dock="Bottom" />
 
-            <!--  Detour: sidebar with the pages  -->
-            <ListBox
-                x:Name="navList"
-                Width="160"
-                Margin="8,0,0,8"
-                Classes="nav"
-                DockPanel.Dock="Left"
-                SelectedIndex="0">
+            <DockPanel DockPanel.Dock="Top" Margin="10,0,10,8">
+                <Border Width="32" Height="32" Margin="0,0,8,0" CornerRadius="5"
+                        BorderThickness="1" BorderBrush="{DynamicResource SemiColorBorder}">
+                    <Image Source="/Assets/logo.png" />
+                </Border>
+                <TextBlock x:Name="brandText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="17" Margin="0,0,18,0" Text="Detour" />
+                <ToggleButton x:Name="btnLog" Content="{x:Static resx:AppText.NavLog}" DockPanel.Dock="Right" VerticalAlignment="Center" />
+                <ListBox x:Name="navList" Classes="nav" SelectedIndex="0" BorderThickness="0" Background="Transparent">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
                 <ListBoxItem Content="{x:Static resx:AppText.NavServers}" />
-                <ListBoxItem Content="{x:Static resx:AppText.NavRules}" />
+                <ListBoxItem Content="{x:Static resx:AppText.PanoramaApps}" ToolTip.Tip="{x:Static resx:AppText.NavRules}" />
                 <ListBoxItem Content="{x:Static resx:AppText.NavZapret}" />
                 <ListBoxItem Content="{x:Static resx:AppText.NavWarp}" />
                 <ListBoxItem Content="{x:Static resx:AppText.NavHelp}" />
-            </ListBox>
+                </ListBox>
+            </DockPanel>
 
             <Panel>
             <ContentControl x:Name="pageRules" IsVisible="False" />
             <ContentControl x:Name="pageZapret" IsVisible="False" />
             <ContentControl x:Name="pageWarp" IsVisible="False" />
             <ContentControl x:Name="pageHelp" IsVisible="False" />
-            <DockPanel x:Name="pageServers">
-            <ContentControl x:Name="connectionPanel" Margin="8,0,8,8" DockPanel.Dock="Top" />
+            <DockPanel x:Name="pageServers" Margin="10,0,10,8">
+            <ScrollViewer x:Name="panelScroll" DockPanel.Dock="Top" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <ContentControl x:Name="connectionPanel" />
+            </ScrollViewer>
             <Grid
                 x:Name="gridMain"
                 ColumnDefinitions="1*,10,1*"

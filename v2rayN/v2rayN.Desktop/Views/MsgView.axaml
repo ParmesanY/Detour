@@ -12,11 +12,8 @@
     Design.DataContext="{x:Static dd:DesignData.Msg}"
     mc:Ignorable="d">
     <DockPanel Margin="2">
-        <WrapPanel
-            Margin="{StaticResource Margin4}"
-            VerticalAlignment="Center"
-            DockPanel.Dock="Top"
-            Orientation="Horizontal">
+        <Border Classes="card" Padding="4,8" DockPanel.Dock="Top">
+        <WrapPanel VerticalAlignment="Center" Orientation="Horizontal">
 
             <TextBox
                 x:Name="cmbMsgFilter"
@@ -67,10 +64,12 @@
                 IsChecked="True"
                 Theme="{DynamicResource SimpleToggleSwitch}" />
         </WrapPanel>
+        </Border>
 
         <avaloniaEdit:TextEditor
             Name="txtMsg"
-            Margin="{StaticResource Margin8}"
+            Background="{DynamicResource DetourPanelBrush}" Padding="12,10"
+            FontFamily="Cascadia Mono, Menlo, DejaVu Sans Mono, monospace"
             IsReadOnly="True"
             VerticalScrollBarVisibility="Auto"
             WordWrap="True">

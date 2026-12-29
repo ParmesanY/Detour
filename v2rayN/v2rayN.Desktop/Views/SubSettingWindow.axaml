@@ -8,6 +8,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:resx="clr-namespace:ServiceLib.Resx;assembly=ServiceLib"
     xmlns:vms="clr-namespace:ServiceLib.ViewModels;assembly=ServiceLib"
+    Classes="detour"
     Title="{x:Static resx:ResUI.menuSubSetting}"
     Width="900"
     Height="600"
@@ -34,7 +35,7 @@
                 AutoGenerateColumns="False"
                 BorderThickness="1"
                 CanUserResizeColumns="True"
-                GridLinesVisibility="All"
+                GridLinesVisibility="Horizontal" Background="{DynamicResource DetourPanelBrush}" RowHeight="36"
                 HeadersVisibility="Column"
                 IsReadOnly="True"
                 ItemsSource="{Binding SubItems}">

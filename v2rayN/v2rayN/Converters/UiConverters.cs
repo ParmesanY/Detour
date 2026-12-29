@@ -51,7 +51,7 @@ public class ServerFlagConverter : IValueConverter
             System.Windows.Media.ImageSource? image = null;
             try
             {
-                var uri = new Uri($"pack://application:,,,/Resources/Flags/{code!.ToLowerInvariant()}.png");
+                var uri = new Uri($"pack://application:,,,/Detour;component/Resources/Flags/{code!.ToLowerInvariant()}.png");
                 if (Application.GetResourceStream(uri) != null)
                 {
                     var bmp = new System.Windows.Media.Imaging.BitmapImage();

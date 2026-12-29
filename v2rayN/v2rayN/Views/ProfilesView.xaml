@@ -21,38 +21,69 @@
         <conv:ServerFlagConverter x:Key="ServerFlag" />
         <conv:NotEmptyToBoolConverter x:Key="NotEmpty" />
 
-        <!--  Group filter: pill buttons  -->
-        <Style x:Key="GroupPill" TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="0,0,6,6" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+        <DataTemplate x:Key="NameTemplate">
+            <Grid Height="42" ToolTip="{Binding Remarks}">
+                <Border Width="3" Height="26" HorizontalAlignment="Left" CornerRadius="1.5">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource DetourAccentBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                </Border>
+                <TextBlock Margin="12,0,8,0" VerticalAlignment="Center" FontSize="14" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                           Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+            </Grid>
+        </DataTemplate>
+
+        <Style x:Key="NameRow" TargetType="DataGridRow">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DetourAccentSoftBrush}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="NameCell" TargetType="DataGridCell">
             <Setter Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border
-                            x:Name="bd"
-                            Padding="12,5"
-                            Background="{DynamicResource ControlFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource ControlStrokeColorDefaultBrush}"
-                            BorderThickness="1"
-                            CornerRadius="4">
-                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource ControlFillColorSecondaryBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="bd" Property="Background" Value="{DynamicResource DetourAccentSoftBrush}" />
-                                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource DetourAccentBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource DetourAccentBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <ContentPresenter VerticalAlignment="Center" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <Style x:Key="PhotoButton" TargetType="Button">
+            <Setter Property="Width" Value="36" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="Foreground" Value="White" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Background" Value="#AA090F1B" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="#50FFFFFF" BorderThickness="1" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#DF090F1B" />
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="ToolIcon" BasedOn="{StaticResource {x:Type ui:Button}}" TargetType="ui:Button">
@@ -66,11 +97,12 @@
 
     <DockPanel>
         <!--  Toolbar: groups, search, tests  -->
-        <DockPanel Margin="12,4,12,8" DockPanel.Dock="Top">
+        <DockPanel Margin="0,0,0,9" DockPanel.Dock="Top">
             <StackPanel
                 VerticalAlignment="Top"
                 DockPanel.Dock="Right"
                 Orientation="Horizontal">
+                <ui:Button x:Name="btnLayout" Margin="0,0,12,0" Height="34" Padding="12,4" Appearance="Secondary" />
                 <ui:TextBox
                     x:Name="txtServerFilter"
                     Width="230"
@@ -78,7 +110,8 @@
                     AutomationProperties.Name="{x:Static resx:ResUI.MsgServerTitle}"
                     ClearButtonEnabled="True"
                     Icon="{ui:SymbolIcon Search24}"
-                    PlaceholderText="{x:Static resx:AppText.FilterServers}" />
+                    PlaceholderText="{x:Static resx:AppText.FilterServers}"
+                    ToolTip="Ctrl+K" />
                 <ui:Button
                     x:Name="btnFastRealPing"
                     Icon="{ui:SymbolIcon Flash24}"
@@ -102,26 +135,9 @@
                     ToolTip="{x:Static resx:ResUI.menuProfileAutofitColumnWidth}" />
             </StackPanel>
 
-            <WrapPanel>
-                <ListBox
-                    x:Name="lstGroup"
-                    MaxHeight="200"
-                    Background="Transparent"
-                    BorderThickness="0"
-                    AutomationProperties.Name="{x:Static resx:ResUI.menuSubscription}"
-                    ItemContainerStyle="{StaticResource GroupPill}"
-                    ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding Remarks}" />
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+            <StackPanel Orientation="Horizontal">
+                <ComboBox x:Name="lstGroup" Width="218" Height="34" Margin="0,0,6,0" DisplayMemberPath="Remarks"
+                          AutomationProperties.Name="{x:Static resx:ResUI.menuSubscription}" />
                 <ui:Button
                     x:Name="btnEditSub"
                     VerticalAlignment="Top"
@@ -136,10 +152,34 @@
                     Icon="{ui:SymbolIcon Add24}"
                     Style="{StaticResource ToolIcon}"
                     ToolTip="{x:Static resx:ResUI.menuSubAdd}" />
-            </WrapPanel>
+            </StackPanel>
         </DockPanel>
 
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="listColumn" Width="3*" MinWidth="238" />
+                <ColumnDefinition x:Name="previewColumn" Width="7*" />
+            </Grid.ColumnDefinitions>
+
+            <Border x:Name="listPanel" Style="{StaticResource DetourPanel}">
+                <DockPanel>
+                    <Border x:Name="nameHeader" Padding="12,3,5,3"
+                            Background="{DynamicResource DetourPanelHeaderBrush}"
+                            BorderBrush="{DynamicResource DetourLineBrush}" BorderThickness="0,0,0,1" DockPanel.Dock="Top">
+                        <DockPanel>
+                            <ui:Button x:Name="btnFavorites" DockPanel.Dock="Right" FontSize="20"
+                                       FontFamily="Segoe UI Symbol" Style="{StaticResource ToolIcon}" />
+                            <TextBlock x:Name="listTitle" VerticalAlignment="Center" FontWeight="SemiBold"
+                                       Text="{x:Static resx:AppText.NavServers}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                       Style="{StaticResource DetourLabel}" Text="{Binding Items.Count, ElementName=lstProfiles}" />
+                        </DockPanel>
+                    </Border>
+                    <Grid>
+                        <TextBlock x:Name="emptyList" Margin="12" TextAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         <DataGrid
+            AutomationProperties.Name="{x:Static resx:AppText.NavServers}"
             x:Name="lstProfiles"
             AutoGenerateColumns="False"
             Background="Transparent"
@@ -336,7 +376,7 @@
 
             <DataGrid.Columns>
                 <!--  Server: active marker, country badge (from the flag emoji), name  -->
-                <base:MyDGTemplateColumn
+                <base:MyDGTemplateColumn x:Name="nameColumn"
                     Width="300"
                     ExName="Remarks"
                     Header="{x:Static resx:AppText.ColServer}"
@@ -495,5 +535,83 @@
                     Header="{x:Static resx:ResUI.LvTotalDownloadDataAmount}" />
             </DataGrid.Columns>
         </DataGrid>
+                    </Grid>
+                </DockPanel>
+            </Border>
+
+            <Border x:Name="previewPanel" Grid.Column="1" Margin="12,0,0,0" Style="{StaticResource DetourPanel}">
+                <Grid>
+                    <TextBlock x:Name="chooseProfile" Margin="24" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                               Text="{x:Static resx:AppText.PanoramaChoose}" />
+                    <Grid x:Name="card" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid ClipToBounds="True">
+                            <Grid.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.8">
+                                    <GradientStop Color="#122742" Offset="0" />
+                                    <GradientStop Color="#294675" Offset="1" />
+                                </LinearGradientBrush>
+                            </Grid.Background>
+                            <Image x:Name="brandWatermark" Margin="24" HorizontalAlignment="Right"
+                                   Opacity="0.35" Source="/Detour;component/Resources/logo.png" />
+                            <Image x:Name="panorama" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                            <Border IsHitTestVisible="False">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                        <GradientStop Offset="0" Color="#18070F1C" />
+                                        <GradientStop Offset="0.4" Color="#06070F1C" />
+                                        <GradientStop Offset="1" Color="#E8070F1C" />
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                            </Border>
+                            <StackPanel Margin="12" HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Horizontal">
+                                <Button x:Name="btnStar" FontFamily="Segoe UI Symbol" FontSize="20" Style="{StaticResource PhotoButton}" />
+                                <Button x:Name="btnExpand" Style="{StaticResource PhotoButton}" ToolTip="{x:Static resx:AppText.PanoramaExpand}">
+                                    <ui:SymbolIcon Symbol="FullScreenMaximize24" FontSize="17" Foreground="White" />
+                                </Button>
+                            </StackPanel>
+                            <StackPanel Margin="20,0,104,15" VerticalAlignment="Bottom" IsHitTestVisible="False">
+                                <TextBlock x:Name="profileTitle" FontSize="30" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis" />
+                                <DockPanel x:Name="location" Margin="0,4,0,0">
+                                    <Image x:Name="flag" Width="22" Height="18" Margin="0,0,8,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="country" FontSize="14" FontWeight="SemiBold" Foreground="White"
+                                               TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Grid.Row="1" Margin="16,11,14,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="1.25*" />
+                                <ColumnDefinition Width="0.85*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource DetourLabel}" Text="{x:Static resx:AppText.PanoramaGroup}" />
+                                <TextBlock x:Name="groupName" Margin="0,4,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource DetourLabel}" Text="{x:Static resx:AppText.PanoramaProtocol}" />
+                                <TextBlock x:Name="protocol" Margin="0,4,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Center">
+                                <TextBlock Style="{StaticResource DetourLabel}" Text="{x:Static resx:AppText.PanoramaLatency}" />
+                                <TextBlock x:Name="latency" Margin="0,4,0,0" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock x:Name="current" Grid.Column="3" VerticalAlignment="Center" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource DetourAccentBrush}" Text="{x:Static resx:AppText.PanoramaCurrent}" />
+                            <Button x:Name="btnSwitch" Grid.Column="3" Height="36" MinWidth="118" Padding="14,6"
+                                    Style="{StaticResource DetourConnectButton}" FontFamily="Segoe UI" FontSize="14"
+                                    Content="{x:Static resx:AppText.PanoramaSwitch}" />
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
     </DockPanel>
 </reactiveui:ReactiveUserControl>

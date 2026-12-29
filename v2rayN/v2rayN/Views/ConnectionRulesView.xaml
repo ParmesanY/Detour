@@ -26,10 +26,10 @@
     </UserControl.Resources>
 
     <!--  The page itself does not scroll: the editor fills the height, the side column scrolls on its own.  -->
-    <Grid Margin="32,24,16,16">
+    <Grid Margin="16,16,12,10">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" MinWidth="360" />
-            <ColumnDefinition Width="24" />
+            <ColumnDefinition Width="14" />
             <ColumnDefinition Width="360" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
@@ -130,10 +130,7 @@
             </StackPanel>
 
             <Border
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="8">
+                Style="{StaticResource DetourPanel}">
                 <TextBox
                     x:Name="txtRules"
                     Padding="14,12"
@@ -142,7 +139,7 @@
                     AcceptsTab="False"
                     Background="Transparent"
                     BorderThickness="0"
-                    FontFamily="Cascadia Mono, Consolas"
+                    FontFamily="{StaticResource DetourMonoFont}"
                     FontSize="13"
                     HorizontalScrollBarVisibility="Auto"
                     SpellCheck.IsEnabled="False"
@@ -203,7 +200,7 @@
                 </Grid>
                 <TextBlock
                     Margin="0,8,0,0"
-                    FontFamily="Cascadia Mono, Consolas"
+                    FontFamily="{StaticResource DetourMonoFont}"
                     FontSize="12"
                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                     Text="{Binding SiteResult}"
@@ -235,7 +232,7 @@
                 </StackPanel>
                 <TextBlock
                     Margin="0,8,0,0"
-                    FontFamily="Cascadia Mono, Consolas"
+                    FontFamily="{StaticResource DetourMonoFont}"
                     FontSize="12"
                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                     Text="{Binding CheckStatus}"
@@ -246,15 +243,12 @@
                             <Border
                                 Margin="0,0,0,6"
                                 Padding="10,6"
-                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
+                                Style="{StaticResource DetourPanel}"
                                 ToolTip="{Binding Verdict}">
                                 <StackPanel>
                                     <TextBlock FontWeight="SemiBold" Text="{Binding Name}" />
                                     <TextBlock
-                                        FontFamily="Cascadia Mono, Consolas"
+                                        FontFamily="{StaticResource DetourMonoFont}"
                                         FontSize="11"
                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                         Text="{Binding Paths}" />
@@ -339,10 +333,7 @@
                             <Border
                                 Margin="3"
                                 Padding="10,6,4,6"
-                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
+                                Style="{StaticResource DetourPanel}"
                                 ToolTip="{Binding Why}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -400,7 +391,7 @@
                     Header="{x:Static resx:AppText.RulesSyntaxTitle}"
                     Icon="{ui:SymbolIcon QuestionCircle24}">
                     <TextBlock
-                        FontFamily="Cascadia Mono, Consolas"
+                        FontFamily="{StaticResource DetourMonoFont}"
                         FontSize="11"
                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                         Text="{x:Static resx:AppText.RulesSyntax}"

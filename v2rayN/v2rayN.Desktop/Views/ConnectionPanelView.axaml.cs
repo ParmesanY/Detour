@@ -5,6 +5,11 @@ public partial class ConnectionPanelView : UserControl
     public ConnectionPanelView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) =>
+        {
+            traffic.IsVisible = e.NewSize.Width >= 860;
+            traffic.Width = Math.Max(250, e.NewSize.Width - 620);
+        };
         // The kill switch is built on the Windows firewall.
         tglKillSwitch.IsVisible = Utils.IsWindows();
         btnServices.Click += (_, _) => (TopLevel.GetTopLevel(this) as MainWindow)?.ShowServices();

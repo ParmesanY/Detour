@@ -1,22 +1,42 @@
 <Styles xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!--  Detour pages (rules, zapret, WARP, help): cards, titles, hints. Colours come from the Semi theme.  -->
+    <Styles.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="DetourWindowBrush" Color="#ECEEF1" />
+                    <SolidColorBrush x:Key="DetourPanelBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="DetourLineBrush" Color="#DDE1E6" />
+                    <SolidColorBrush x:Key="DetourAccentBrush" Color="#2F6FE8" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="DetourWindowBrush" Color="#0B0D10" />
+                    <SolidColorBrush x:Key="DetourPanelBrush" Color="#14171C" />
+                    <SolidColorBrush x:Key="DetourLineBrush" Color="#262B33" />
+                    <SolidColorBrush x:Key="DetourAccentBrush" Color="#4F8CFF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Styles.Resources>
+    <Style Selector="Window.detour">
+        <Setter Property="Background" Value="{DynamicResource DetourWindowBrush}" />
+    </Style>
     <Style Selector="Border.card">
-        <Setter Property="Background" Value="{DynamicResource SemiColorFill0}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource SemiColorBorder}" />
+        <Setter Property="Background" Value="{DynamicResource DetourPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource DetourLineBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Padding" Value="14,12" />
         <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
     <Style Selector="Border.note">
         <Setter Property="Background" Value="{DynamicResource SemiColorPrimaryLight}" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Padding" Value="14,10" />
         <Setter Property="Margin" Value="0,8,0,8" />
     </Style>
     <Style Selector="Border.warn">
         <Setter Property="Background" Value="{DynamicResource SemiColorWarningLight}" />
-        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Padding" Value="14,10" />
         <Setter Property="Margin" Value="0,0,0,8" />
     </Style>
@@ -48,7 +68,7 @@
     </Style>
     <Style Selector="ListBox.nav ListBoxItem">
         <Setter Property="Padding" Value="14,9" />
-        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="CornerRadius" Value="4" />
         <Setter Property="Margin" Value="0,1" />
     </Style>
 </Styles>

@@ -10,11 +10,12 @@
 		<CETCompat>false</CETCompat>
 		<Product>Detour</Product>
 		<!-- Detour's own version and repository (self-update check); CI sets them from the tag. -->
-		<DetourVersion Condition="'$(DetourVersion)' == ''">0.8.0</DetourVersion>
+		<DetourVersion Condition="'$(DetourVersion)' == ''">0.8.1</DetourVersion>
 		<DetourRepo Condition="'$(DetourRepo)' == ''"></DetourRepo>
 	</PropertyGroup>
 
 	<ItemGroup>
+		<EmbeddedResource Include="..\Panoramas\*.jpg" LogicalName="Detour.Panoramas.%(Filename).jpg" />
 		<AssemblyMetadata Include="DetourVersion" Value="$(DetourVersion)" />
 		<AssemblyMetadata Include="DetourRepo" Value="$(DetourRepo)" />
 	</ItemGroup>
@@ -44,6 +45,8 @@
 	<ItemGroup>
 		<ProjectCapability Include="Avalonia" />
 		<AvaloniaResource Include="Assets\**" />
+		<AvaloniaResource Include="..\v2rayN\Resources\logo.png" Link="Assets\logo.png" />
+		<AvaloniaResource Include="..\v2rayN\Resources\Flags\*.png" Link="Assets\Flags\%(Filename)%(Extension)" />
 		<ProjectReference Include="..\GlobalHotKeys\src\GlobalHotKeys\GlobalHotKeys.csproj" />
 		<ProjectReference Include="..\ServiceLib\ServiceLib.csproj" />
 	</ItemGroup>
