@@ -62,8 +62,10 @@ $project = if ($isWin) { 'v2rayN\v2rayN\v2rayN.csproj' } else { 'v2rayN\v2rayN.D
 if (-not $SkipPublish) {
     Write-Host "Publishing Detour ($Rid)"
     if (Test-Path $app) { Remove-Item $app -Recurse -Force }
+    # Untagged builds inherit DetourVersion from the desktop project.
+    $versionArgs = @(if ($Version) { "-p:DetourVersion=$($Version.TrimStart('v'))" })
     dotnet publish (Join-Path $root $project) -c Release -r $Rid --self-contained true -o $app `
-        "-p:DetourVersion=$(if ($Version) { $Version.TrimStart('v') } else { '0.2.0' })" "-p:DetourRepo=$Repo"
+        @versionArgs "-p:DetourRepo=$Repo"
     if ($LASTEXITCODE) { throw 'dotnet publish failed' }
     if (-not $isWin) {
         Move-Item (Join-Path $app 'v2rayN') (Join-Path $app 'Detour') -Force
